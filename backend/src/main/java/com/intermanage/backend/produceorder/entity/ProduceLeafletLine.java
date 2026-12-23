@@ -52,7 +52,7 @@ public class ProduceLeafletLine {
     private BigDecimal basePrice;
 
     /** Cena bazowa po korekcie zapowiedzianej w formularzu; puste = bez korekty. */
-    @Column(name = "corrected_base_price", precision = 10, scale = 2, updatable = false)
+    @Column(name = "corrected_base_price", precision = 10, scale = 2)
     private BigDecimal correctedBasePrice;
 
     @Column(name = "sale_price", precision = 10, scale = 2, updatable = false)
@@ -65,7 +65,7 @@ public class ProduceLeafletLine {
     private String shelfCode;
 
     /** Uwaga formularza do artykułu. */
-    @Column(length = 300, updatable = false)
+    @Column(length = 300)
     private String note;
 
     @ManyToOne(fetch = FetchType.LAZY)
@@ -102,6 +102,12 @@ public class ProduceLeafletLine {
         this.note = note;
         this.kind = kind;
         this.nameKeys = List.copyOf(nameKeys);
+    }
+
+    /** Korekta i uwaga z ponownego odczytu; reszta pozycji, też ręcznie zmieniony rodzaj, zostaje. */
+    public void correct(BigDecimal correctedBasePrice, String note) {
+        this.correctedBasePrice = correctedBasePrice;
+        this.note = note;
     }
 
     /** Ręczna zmiana rodzaju; artykuły dobrane w poprzednim rodzaju już nie pasują. */

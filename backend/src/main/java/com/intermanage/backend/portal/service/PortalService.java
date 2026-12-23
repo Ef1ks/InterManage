@@ -515,10 +515,15 @@ public class PortalService {
             }
         });
         // PDF już mamy, ale poprzednim razem się nie odczytał (np. model nie odpowiadał).
-        List<UUID> failed = unread.isEmpty() ? List.of()
-                : files.findFailedNetworkFiles(PortalTaskKind.PRODUCE_LEAFLETS, unread);
-        if (!failed.isEmpty()) {
-            Thread.ofVirtual().name("portal-import").start(() -> failed.forEach(id -> importFile(id, storeId)));
+        List<UUID> again = new ArrayList<>(unread.isEmpty() ? List.of()
+                : files.findFailedNetworkFiles(PortalTaskKind.PRODUCE_LEAFLETS, unread));
+        // Odczytane, zanim odczyt znał korekty ceny bazowej: uzupełnienie z zapisanego PDF-a.
+        Set<String> uncorrected = forms.isEmpty() ? Set.of() : produceLeaflets.needingCorrections(forms.keySet());
+        if (!uncorrected.isEmpty()) {
+            again.addAll(files.findNetworkFiles(PortalTaskKind.PRODUCE_LEAFLETS, uncorrected));
+        }
+        if (!again.isEmpty()) {
+            Thread.ofVirtual().name("portal-import").start(() -> again.forEach(id -> importFile(id, storeId)));
         }
         int page = PortalPages.producePageNumber(url);
         String following = pages.nextProducePage(html, page);

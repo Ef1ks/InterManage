@@ -51,7 +51,15 @@ export type TransferDraft = {
   warnings: string[]
 }
 
-export type TransferProposal = { id: string; transfer: TransferDraft; request: TransferRequest | null }
+/** `print`: osoba poprosiła o wydruk danych transakcji; brak = bez wydruku. */
+export type TransferProposal = {
+  id: string
+  transfer: TransferDraft
+  print?: boolean | null
+  request: TransferRequest | null
+}
+
+const withPrint = (proposals: TransferProposal[]) => proposals.some(({ print }) => print === true)
 
 const path = (storeId: string) => `/stores/${storeId}/stock-transfers`
 
@@ -71,6 +79,7 @@ function useTransferActions(storeId: string) {
             to: to.itm8,
             toQuantity: to.quantity,
           })),
+          print: withPrint(proposals),
         },
       }),
     onError: showError,
@@ -176,7 +185,9 @@ export function TransferQuestion({
       }
       note={
         canEdit
-          ? 'Ceny są orientacyjne, z ostatniego zakupu. Dokładną wartość (FIFO) przenosi Mercalys.'
+          ? `Ceny są orientacyjne, z ostatniego zakupu. Dokładną wartość (FIFO) przenosi Mercalys. ${
+              withPrint(proposals) ? 'Dane transakcji się wydrukują.' : 'Bez wydruku.'
+            }`
           : 'Stany przenosi osoba z edycją Wprowadzania danych.'
       }
     >

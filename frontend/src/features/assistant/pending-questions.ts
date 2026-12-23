@@ -1,6 +1,7 @@
 import { todayIso } from '@/lib/dates'
 
 import type { AssistantChoice, AssistantMessage, QuestionKind } from './api'
+import type { DeleteProposal } from './article-deletions'
 import type { CodeProposal } from './code-links'
 import type { ArticleProposal } from './new-articles-api'
 import type { PluCode, PluProposal } from './plu-codes'
@@ -15,6 +16,7 @@ export type PendingQuestion = { messageId: string; kind: QuestionKind } & (
   | { kind: 'PLU'; proposals: PluProposal[] }
   | { kind: 'PROMOTIONS'; proposals: PromoProposal[] }
   | { kind: 'SALE_FIX'; proposals: SaleFixProposal[] }
+  | { kind: 'ARTICLE_DELETE'; proposals: DeleteProposal[] }
   | { kind: 'TRANSFER'; proposals: TransferProposal[] }
   | { kind: 'TRANSFER_NOTE'; note: TransferNote }
   | { kind: 'LABELS'; requests: PluCode[] }
@@ -27,9 +29,32 @@ const LABELS_WINDOW_MS = 2 * 24 * 60 * 60 * 1000
 const IN_PROGRESS = new Set(['LINKING', 'WAITING', 'RUNNING'])
 
 /**
+ * Pytanie z odpowiedziami z ostatniej wiadomości dotyczyło MM (np. „Który artykuł?”), a osoba tymczasem ją utworzyła
+ * albo odrzuciła. Gdy ta wiadomość nie ma MM, liczy się MM z poprzedniej odpowiedzi, utworzona już po pytaniu.
+ */
+export function choiceSettledByNote(messages: AssistantMessage[]) {
+  const [last, previous] = messages
+    .filter(({ role }) => role === 'ASSISTANT')
+    .slice(-2)
+    .reverse()
+  if (!last) return false
+  const own = last.transferNotes?.notes ?? []
+  const notes = own.length > 0 ? own : (previous?.transferNotes?.notes ?? [])
+  const asked = new Date(last.createdAt).getTime()
+  return (
+    notes.length > 0 &&
+    notes.every(({ status, approvedAt }) =>
+      approvedAt
+        ? status !== 'DRAFT' && new Date(approvedAt).getTime() > asked
+        : own.length > 0 && status === 'CANCELLED',
+    )
+  )
+}
+
+/**
  * Pytania rozmowy czekające na kliknięcie, od najnowszego. Propozycja powtórzona w nowszej odpowiedzi zastępuje starszą,
  * a pytanie, na które osoba odpowiedziała „Nie”, nie wraca. Pytanie z odpowiedziami do wyboru żyje do następnej
- * wiadomości.
+ * wiadomości albo do utworzenia MM, której dotyczyło.
  */
 export function pendingQuestions(messages: AssistantMessage[]): PendingQuestion[] {
   const result: PendingQuestion[] = []
@@ -46,7 +71,7 @@ export function pendingQuestions(messages: AssistantMessage[]): PendingQuestion[
     const messageId = message.id
     const open = (kind: QuestionKind) => !message.answered.includes(kind)
 
-    if (message.choice && index === messages.length - 1 && open('CHOICE')) {
+    if (message.choice && index === messages.length - 1 && open('CHOICE') && !choiceSettledByNote(messages)) {
       result.push({ messageId, kind: 'CHOICE', choice: message.choice })
     }
     const promotions = fresh(
@@ -72,6 +97,14 @@ export function pendingQuestions(messages: AssistantMessage[]): PendingQuestion[
     )
     if (transfers.length > 0 && open('TRANSFER')) {
       result.push({ messageId, kind: 'TRANSFER', proposals: transfers })
+    }
+    const deletions = fresh(
+      message.deleteProposals,
+      ({ deletion }) => `delete:${deletion.itm8}`,
+      ({ request }) => !request,
+    )
+    if (deletions.length > 0 && open('ARTICLE_DELETE')) {
+      result.push({ messageId, kind: 'ARTICLE_DELETE', proposals: deletions })
     }
     const notes = fresh(
       message.transferNotes?.notes ?? [],

@@ -31,6 +31,7 @@ const KIND_LABELS: Record<AgentMacroJob['kind'], string> = {
   MARKDOWN: 'Przeceny z karty artykułu',
   CODE_LINK: 'Dopięcie kodów (asystent, przyjęcie dostaw)',
   SALE_FIX: 'Naprawa kart artykułów z czatu asystenta',
+  ARTICLE_DELETE: 'Usunięcie artykułów z czatu asystenta',
   STOCK_TRANSFER: 'Przeniesienie stanów (czat asystenta i Wprowadzanie danych)',
   BASE_CARDS: 'Kaucje i przejście na kasy z dostawy z bazy',
   BASE_RECEIVE: 'Wprowadzenie dostawy z bazy',

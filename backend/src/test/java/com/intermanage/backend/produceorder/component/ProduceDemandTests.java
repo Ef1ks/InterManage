@@ -182,6 +182,30 @@ class ProduceDemandTests {
         assertThat(forecast.sum(WEEK)).isGreaterThan(7 * 10 * 5);
     }
 
+    /** Ziemniaki luzem z września 2026: tanieją bez żadnej promocji i nikt nie wie, do kiedy. */
+    @Test
+    void lowPriceWithoutPromotionGoesOn() {
+        Set<LocalDate> cheap = Set.copyOf(LAST.minusDays(5).datesUntil(LAST.plusDays(1)).toList());
+        ToDoubleFunction<LocalDate> sales = day -> cheap.contains(day) ? 60 : 10;
+        assertThat(cheaper(sales, cheap, Set.of()).sum(WEEK)).isGreaterThan(70 * 2.5);
+        // Ta sama obniżka z listy promocji, która skończyła się wczoraj: od jutra zwykła cena.
+        Forecast ended = cheaper(sales, cheap, cheap);
+        assertThat(ended.sum(WEEK)).isCloseTo(70, within(7d));
+        assertThat(ended.promoFactor()).isEqualTo(1);
+        // Cena już wróciła albo towaru od kilku dni nie ma.
+        Set<LocalDate> before = Set.copyOf(LAST.minusDays(9).datesUntil(LAST.minusDays(3)).toList());
+        assertThat(cheaper(day -> before.contains(day) ? 60 : 10, before, Set.of()).sum(WEEK)).isCloseTo(70, within(7d));
+        assertThat(cheaper(day -> before.contains(day) ? 60 : day.isAfter(LAST.minusDays(4)) ? 0 : 10, before, Set.of())
+                .promoFactor()).isEqualTo(1);
+    }
+
+    private static Forecast cheaper(ToDoubleFunction<LocalDate> kind, Set<LocalDate> discounts,
+            Set<LocalDate> promotions) {
+        StoreSales sales = store(kind, promotions);
+        return forecast(new StoreSales(sales.department(), sales.kinds(), sales.promotions(), Map.of(KIND, discounts),
+                Map.of()), List.of(), null);
+    }
+
     @Test
     void singleHugePurchaseDoesNotRaiseTheOrder() {
         LocalDate company = LAST.minusDays(2);

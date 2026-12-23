@@ -585,7 +585,7 @@ sealed partial class Player
             string problem;
 
             // Komunikat błędu z numerem linii (z podsumowaniem wcześniejszych etapów albo bez, jak w player.ahk).
-            string StopAt(string text) => text + "\n\nMakro zatrzymane na linii " + index + ":\n" + line;
+            string StopAt(string text) => text + (Ahk.Has(text, "Otwarte strony Mercalys") ? "" : OpenMessages()) + "\n\nMakro zatrzymane na linii " + index + ":\n" + line;
 
             bool JumpTo(string label)
             {
@@ -1484,7 +1484,7 @@ sealed partial class Player
                     break;
                 case "STOP":
                     // STOP|komunikat: kończy makro błędem
-                    MacroBox(report + (parts.Count >= 2 ? parts.P(2) : "Makro zatrzymane.") + "\n\nMakro zatrzymane na linii " + index + ".", "Błąd makra", MessageBoxIcon.Warning);
+                    MacroBox(report + (parts.Count >= 2 ? parts.P(2) : "Makro zatrzymane.") + OpenMessages() + "\n\nMakro zatrzymane na linii " + index + ".", "Błąd makra", MessageBoxIcon.Warning);
                     return "";
                 case "WEBVATCODE":
                     // WEBVATCODE|EAN|kod stawki: stawka artykułu dla WEBFIXCN; linia bez EAN-u czyści listę

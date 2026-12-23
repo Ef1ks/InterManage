@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import type { AiUsageSummary } from '@/lib/types'
 
+import type { DeleteProposal } from './article-deletions'
 import type { CodeProposal } from './code-links'
 import type { ArticleProposal } from './new-articles-api'
 import type { PluProposal } from './plu-codes'
@@ -51,7 +52,16 @@ export type AssistantChoice = { question: string; options: string[] }
 
 /** Rodzaj pytania nad polem tekstu; `LABELS`: cenówki z założonymi kodami PLU. */
 export type QuestionKind =
-  'CODES' | 'ARTICLES' | 'PLU' | 'PROMOTIONS' | 'SALE_FIX' | 'TRANSFER' | 'TRANSFER_NOTE' | 'LABELS' | 'CHOICE'
+  | 'CODES'
+  | 'ARTICLES'
+  | 'PLU'
+  | 'PROMOTIONS'
+  | 'SALE_FIX'
+  | 'ARTICLE_DELETE'
+  | 'TRANSFER'
+  | 'TRANSFER_NOTE'
+  | 'LABELS'
+  | 'CHOICE'
 
 /** Raport aplikacji przy odpowiedzi: adres z filtrami i filtry słowami. */
 export type AssistantReport = { path: string; title: string; details: string }
@@ -89,6 +99,7 @@ export type AssistantMessage = {
   promoProposals: PromoProposal[]
   saleFixProposals: SaleFixProposal[]
   transferProposals: TransferProposal[]
+  deleteProposals: DeleteProposal[]
   transferNotes: AssistantTransferNotes | null
   choice: AssistantChoice | null
   /** Pytania, na które osoba odpowiedziała „Nie” albo które już załatwiła. */

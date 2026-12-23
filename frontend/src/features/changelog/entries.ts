@@ -36,6 +36,47 @@ export const CHANGELOG: Release[] = [
       {
         kind: 'added',
         area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Asystent usuwa artykuły z Mercalys: napisz „usuń ten artykuł” i zatwierdź „Tak, usuń”. Może też od razu dopiąć jego kod EAN do innego artykułu: „usuń ten artykuł i dodaj jego kod do tamtego”. Kod przechodzi dopiero wtedy, gdy artykuł jest usunięty.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Przeniesienie stanu',
+        text: 'Po przeniesieniu stanu na komputerze sklepu (z asystenta i z Wprowadzania danych) nie zostaje już otwarty PDF i nic się nie drukuje. Gdy potrzebujesz wydruku, napisz asystentowi „z wydrukiem”.',
+      },
+      {
+        kind: 'changed',
+        area: 'RetiloDo',
+        text: 'RetiloDo 1.45: gdy makro stanie, w wyniku widać treść i przyciski komunikatu, który wyskoczył w Mercalys.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Zamówienie warzyw',
+        text: 'Formularze SOWA odczytane przed 22 grudnia też pokażą zapowiedzianą korektę ceny zakupu (np. jabłka 2,75 zł zamiast 2,95 zł). Uzupełnią się przy najbliższym pobraniu z SOWA albo po kliknięciu „Odśwież”.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Ustaw promocje',
+        text: 'Gdy Mercalys wolno wczytuje artykuł, makro promocji czeka na niego, a wpisy, które przepadły, wpisuje drugi raz. Dotąd stawało na błędzie. Gdy Mercalys działa sprawnie, każdy artykuł idzie trochę szybciej.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Po utworzeniu albo odrzuceniu MM znika pytanie asystenta o wybór artykułu. Dotąd zostawało, choć MM była już gotowa.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja mobilna',
+        topic: 'Asystent AI',
+        text: 'Po utworzeniu albo odrzuceniu MM znika pytanie asystenta o wybór artykułu. Dotąd zostawało, choć MM była już gotowa.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
         topic: 'Blokada ekranu',
         text: 'Odchodzisz od komputera? Naciśnij F9: ekran od razu się zablokuje i pokaże Twoje tło z zegarem, a powrót wymaga PIN-u (bez PIN-u: hasła). To samo robi „Zablokuj ekran” w menu konta. Zapisz wcześniej to, co wpisujesz, bo niezapisane pola mogą zniknąć.',
       },
@@ -60,6 +101,12 @@ export const CHANGELOG: Release[] = [
       {
         kind: 'fixed',
         area: 'RetiloDo',
+        topic: 'Zamknij faktury',
+        text: 'RetiloDo 1.44: przy drukowaniu kilku bonów program czeka, aż bon pójdzie do drukarki, a potem go zamyka i drukuje następny. Dotąd okienko postępu drukowania mogło zatrzymać wydruk, a reszta bonów zostawała otwarta.',
+      },
+      {
+        kind: 'fixed',
+        area: 'RetiloDo',
         topic: 'Protokoły',
         text: 'RetiloDo 1.43: przy wydruku protokołu w 2 lub 3 kopiach program czeka, aż poprzednia kopia pójdzie do drukarki, zanim wyśle następną. Dotąd kolejne kopie mogły się nie wydrukować.',
       },
@@ -80,6 +127,18 @@ export const CHANGELOG: Release[] = [
         area: 'Aplikacja',
         topic: 'Zamówienie warzyw',
         text: 'Propozycja bierze pod uwagę cenę promocyjną, także z kartą: im większa obniżka, tym więcej towaru. Dotąd przy dużych obniżkach, np. marchwi po 0,99 zł, wychodziło go za mało.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Zamówienie warzyw',
+        text: 'Gdy formularz SOWA wymienia kilka odmian, a sklep sprzedaje je pod jednym kodem (np. jabłka luz, pomelo), propozycja liczy promocję raz. Dotąd dodawała każdą odmianę osobno i zamawiała za dużo.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Zamówienie warzyw',
+        text: 'Gdy warzywo mocno potanieje bez promocji w gazetce, propozycja od razu zakłada, że niska cena trwa dalej. Dotąd przez kilka tygodni zamawiała tyle, co przy starej cenie, np. ziemniaków za mało.',
       },
       {
         kind: 'fixed',

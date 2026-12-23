@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -12,6 +13,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
@@ -47,7 +49,10 @@ public class ProduceLeafletService {
             LocalDate validTo, LocalDateTime orderUntil, List<LocalDate> dispatches) {
     }
 
-    private record Prepared(boolean read, String title, List<ProduceKind> kinds,
+    /** Zapowiedź korekty ceny w tekście PDF-a, który gubi część polskich liter. */
+    private static final Pattern CORRECTION = Pattern.compile("skoryg|korekt|korygow", Pattern.CASE_INSENSITIVE);
+
+    private record Prepared(boolean read, boolean needsCorrections, String title, List<ProduceKind> kinds,
             Map<UUID, List<ProduceKindName>> names) {
     }
 
@@ -91,6 +96,13 @@ public class ProduceLeafletService {
                 .collect(Collectors.toSet());
     }
 
+    /** Formularze odczytane, zanim odczyt znał korekty ceny bazowej. */
+    @Transactional(readOnly = true)
+    public Set<String> needingCorrections(Collection<String> sourceKeys) {
+        return forms.findBySourceKeyIn(sourceKeys).stream().filter(ProduceLeafletForm::needsCorrections)
+                .map(ProduceLeafletForm::getSourceKey).collect(Collectors.toSet());
+    }
+
     /**
      * Odczyt pobranego PDF-a; model pracuje poza transakcją. Błąd zostaje przy pliku, a następne sprawdzenie portalu
      * próbuje znowu.
@@ -102,9 +114,10 @@ public class ProduceLeafletService {
             Map<UUID, List<ProduceKindName>> byKind = names.findAllWithKind().stream()
                     .filter(name -> name.getKind() != null && name.getKind().getDeletedAt() == null)
                     .collect(Collectors.groupingBy(name -> name.getKind().getId()));
-            return new Prepared(form.getReadAt() != null, form.getTitle(), kinds.findActive(), byKind);
+            return new Prepared(form.getReadAt() != null, form.needsCorrections(), form.getTitle(), kinds.findActive(),
+                    byKind);
         });
-        if (prepared.read()) {
+        if (prepared.read() && !prepared.needsCorrections()) {
             return;
         }
         if (prepared.kinds().isEmpty()) {
@@ -122,10 +135,19 @@ public class ProduceLeafletService {
         if (text.isBlank()) {
             throw ApiException.badRequest("PDF formularza IMC nie ma tekstu");
         }
+        if (prepared.read() && !CORRECTION.matcher(text).find()) {
+            transaction.executeWithoutResult(
+                    status -> forms.findBySourceKey(sourceKey).orElseThrow().correctionsChecked());
+            return;
+        }
         List<ProduceLeafletModel.Item> items = model.read(prepared.title(), text,
                 prepared.kinds().stream().map(ProduceKind::getName).toList());
         if (items.isEmpty()) {
             throw ApiException.badRequest("W PDF-ie formularza IMC nie znaleziono artykułów");
+        }
+        if (prepared.read()) {
+            addCorrections(sourceKey, items);
+            return;
         }
         Map<String, ProduceKind> kindByKey = new HashMap<>();
         prepared.kinds().forEach(kind -> kindByKey.put(ProduceCalendarService.key(kind.getName()), kind));
@@ -146,6 +168,19 @@ public class ProduceLeafletService {
                         kind == null ? null : kinds.getReferenceById(kind.getId()), nameKeys.get(i)));
             }
             form.read();
+        });
+    }
+
+    /** Dopisuje korekty i uwagi do zapisanych pozycji: po kodzie z formularza, a bez kodu po nazwie. */
+    private void addCorrections(String sourceKey, List<ProduceLeafletModel.Item> items) {
+        transaction.executeWithoutResult(status -> {
+            ProduceLeafletForm form = forms.findBySourceKey(sourceKey).orElseThrow();
+            for (ProduceLeafletLine line : lines.findByFormIdOrderByLineNo(form.getId())) {
+                items.stream().filter(item -> line.getCode() != null ? line.getCode().equals(item.code())
+                        : ProduceCalendarService.key(line.getName()).equals(ProduceCalendarService.key(item.name())))
+                        .findFirst().ifPresent(item -> line.correct(item.correctedBasePrice(), item.note()));
+            }
+            form.correctionsChecked();
         });
     }
 

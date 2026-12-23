@@ -71,11 +71,17 @@ class PromoLiftTests {
         assertThat(lifts(articles, List.of(leaflet("LOOSE", 1))).get(DAY)).isCloseTo(0.1 + 0.9 * 1.05 * 3, CLOSE);
     }
 
+    /** Osiem odmian jabłek z formularza to dla sklepu jedno „JABŁKO LUZ”. */
     @Test
-    void newArticleSellsLikeAnAverageOne() {
-        // Cena zwykła z listy, a bez niej średnia rodzaju.
-        assertThat(lifts(List.of(CARROT), List.of(list("NEW", 2, 4))).get(DAY)).isCloseTo(1 + 1.05 * 2, CLOSE);
-        assertThat(lifts(List.of(CARROT), List.of(leaflet("NEW", 2))).get(DAY)).isCloseTo(1 + 1.05 * 1.5, CLOSE);
+    void unsoldArticlesCountOnceAsTheMainOne() {
+        List<Article> apples = List.of(new Article("LOOSE", 90, 3), new Article("TRAY", 10, 7), new Article("GALA", 0, 4));
+        double once = 0.1 + 0.9 * 1.05 * 1.5;
+        assertThat(lifts(apples, List.of(leaflet("GALA", 2))).get(DAY)).isCloseTo(once, CLOSE);
+        assertThat(lifts(apples, List.of(leaflet("GALA", 2), leaflet("IDARED", 2), leaflet("LIGOL", 2))).get(DAY))
+                .isCloseTo(once, CLOSE);
+        // Główny artykuł ma własną cenę, a droższa odmiana niczego nie dolicza.
+        assertThat(lifts(apples, List.of(leaflet("LOOSE", 2), leaflet("GALA", 1))).get(DAY)).isCloseTo(once, CLOSE);
+        assertThat(lifts(apples, List.of(leaflet("GALA", 9))).get(DAY)).isCloseTo(0.1 + 0.9 * 1.05, CLOSE);
     }
 
     @Test

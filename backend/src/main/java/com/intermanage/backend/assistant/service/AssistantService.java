@@ -46,6 +46,7 @@ import com.intermanage.backend.assistant.dto.AssistantStatus;
 import com.intermanage.backend.assistant.dto.AssistantTable;
 import com.intermanage.backend.assistant.dto.AssistantToolCall;
 import com.intermanage.backend.assistant.dto.AssistantTransferNotes;
+import com.intermanage.backend.assistant.dto.AssistantDeleteProposal;
 import com.intermanage.backend.assistant.dto.AssistantTransferProposal;
 import com.intermanage.backend.assistant.entity.AssistantConversation;
 import com.intermanage.backend.assistant.entity.AssistantMessage;
@@ -72,6 +73,9 @@ import com.intermanage.backend.salefix.service.SaleFixService;
 import com.intermanage.backend.sales.service.SalesReportService;
 import com.intermanage.backend.stocktransfer.dto.StockTransferDraft;
 import com.intermanage.backend.stocktransfer.dto.StockTransferResponse;
+import com.intermanage.backend.articledelete.dto.ArticleDeletionDraft;
+import com.intermanage.backend.articledelete.dto.ArticleDeletionResponse;
+import com.intermanage.backend.articledelete.service.ArticleDeletionService;
 import com.intermanage.backend.stocktransfer.service.StockTransferService;
 import com.intermanage.backend.transfernote.service.TransferNoteService;
 
@@ -125,6 +129,9 @@ public class AssistantService {
     private static final TypeReference<List<AssistantTransferProposal>> TRANSFERS = new TypeReference<>() {
     };
 
+    private static final TypeReference<List<AssistantDeleteProposal>> DELETIONS = new TypeReference<>() {
+    };
+
     private static final TypeReference<List<AssistantReport>> REPORTS = new TypeReference<>() {
     };
     private static final TypeReference<List<AssistantTable>> TABLES = new TypeReference<>() {
@@ -141,6 +148,7 @@ public class AssistantService {
     private final PromotionRequestService promotionRequests;
     private final SaleFixService saleFixes;
     private final StockTransferService stockTransfers;
+    private final ArticleDeletionService articleDeletions;
     private final TransferNoteService transferNotes;
     private final AssistantConversationRepository conversations;
     private final AssistantMessageRepository messages;
@@ -152,7 +160,8 @@ public class AssistantService {
             AssistantPhotos photos, AssistantPhotoRepository photoRepository, ProductCodeLinkService codeLinks,
             NewArticleService newArticles, PluCodeService pluCodeRequests,
             PromotionRequestService promotionRequests, SaleFixService saleFixes,
-            StockTransferService stockTransfers, TransferNoteService transferNotes,
+            StockTransferService stockTransfers, ArticleDeletionService articleDeletions,
+            TransferNoteService transferNotes,
             AssistantConversationRepository conversations, AssistantMessageRepository messages,
             AssistantMapper mapper, SalesReportService salesReports, JsonMapper json) {
         this.model = model;
@@ -166,6 +175,7 @@ public class AssistantService {
         this.promotionRequests = promotionRequests;
         this.saleFixes = saleFixes;
         this.stockTransfers = stockTransfers;
+        this.articleDeletions = articleDeletions;
         this.transferNotes = transferNotes;
         this.conversations = conversations;
         this.messages = messages;
@@ -291,7 +301,7 @@ public class AssistantService {
         conversations.save(conversation);
         AssistantMessage asked = messages.save(
                 new AssistantMessage(conversation.getId(), AssistantRole.USER, question, null, null, null, null,
-                        null, null, null, null, null, null, null, null, null));
+                        null, null, null, null, null, null, null, null, null, null));
         List<UUID> photoIds = photos.save(asked.getId(), prepared, photoKeys);
         AssistantMessage answered = messages.save(new AssistantMessage(conversation.getId(), AssistantRole.ASSISTANT,
                 answer, cards.isEmpty() ? null : json.writeValueAsString(cards),
@@ -302,6 +312,7 @@ public class AssistantService {
                 context.promotions().isEmpty() ? null : json.writeValueAsString(context.promotions()),
                 context.saleFixes().isEmpty() ? null : json.writeValueAsString(context.saleFixes()),
                 context.transfers().isEmpty() ? null : json.writeValueAsString(context.transfers()),
+                context.deletions().isEmpty() ? null : json.writeValueAsString(context.deletions()),
                 context.transferNotes().isEmpty() && !context.transferList() ? null
                         : json.writeValueAsString(new AssistantTransferNotes.Stored(
                                 List.copyOf(context.transferNotes()), context.transferList())),
@@ -394,9 +405,17 @@ public class AssistantService {
         }
         for (AssistantTransferProposal proposal : withTransfers(storeId, transferProposals(message))) {
             StockTransferDraft transfer = proposal.transfer();
-            text.append("\n[Pokazana propozycja: przeniesienie stanu %s × %s (ITM8 %s) na %s × %s (ITM8 %s); %s]".formatted(
+            text.append("\n[Pokazana propozycja: przeniesienie stanu %s × %s (ITM8 %s) na %s × %s (ITM8 %s)%s; %s]".formatted(
                     number(transfer.from().quantity()), transfer.from().name(), transfer.from().itm8(),
                     number(transfer.to().quantity()), transfer.to().name(), transfer.to().itm8(),
+                    Boolean.TRUE.equals(proposal.print()) ? ", z wydrukiem" : "", state(proposal, answered)));
+        }
+        for (AssistantDeleteProposal proposal : withDeletions(storeId, deleteProposals(message))) {
+            ArticleDeletionDraft deletion = proposal.deletion();
+            text.append("\n[Pokazana propozycja: usunięcie artykułu %s, ITM8 %s, EAN %s%s; %s]".formatted(
+                    deletion.name(), deletion.itm8(), deletion.ean(), deletion.link() == null ? ""
+                            : ", potem kody " + String.join(", ", deletion.link().codes()) + " do artykułu "
+                                    + deletion.link().name() + " (ITM8 " + deletion.link().itm8() + ")",
                     state(proposal, answered)));
         }
         AssistantTransferNotes shownNotes = transferNotes(storeId, message);
@@ -482,6 +501,31 @@ public class AssistantService {
         }
         return switch (request.status()) {
             case "FAILED", "CHECK" -> failed(request.failure());
+            case "CANCELLED" -> "stan: anulowane";
+            default -> "stan: zatwierdzone, w trakcie na komputerze sklepu";
+        };
+    }
+
+    private static String state(AssistantDeleteProposal proposal, Set<AssistantQuestionKind> answered) {
+        ArticleDeletionResponse request = proposal.request();
+        if (request == null) {
+            return notApproved(AssistantQuestionKind.ARTICLE_DELETE, answered);
+        }
+        ArticleDeletionResponse.Line line = request.lines().stream()
+                .filter(one -> proposal.id().equals(one.proposalId())).findFirst().orElse(null);
+        if (line != null && (line.state().equals("DELETED") || line.state().equals("ABSENT"))) {
+            return (line.state().equals("DELETED") ? "stan: usunięty z Mercalys (z naszej kartoteki zniknie po następnym "
+                    + "raporcie)" : "stan: artykułu nie było już w Mercalys")
+                    + (line.linkFailure() == null ? "" : ", kodów nie zlecono do dopięcia, powód: " + line.linkFailure())
+                    + (line.codes().isEmpty() ? "" : ", kody: " + line.codes().stream().map(code -> code.ean() + " "
+                            + switch (code.status()) {
+                                case "DONE" -> "dopięty";
+                                case "WAITING" -> "czeka na dopięcie";
+                                default -> "niedopięty";
+                            }).collect(Collectors.joining(", ")));
+        }
+        return switch (request.status()) {
+            case "FAILED" -> failed(request.failure());
             case "CANCELLED" -> "stan: anulowane";
             default -> "stan: zatwierdzone, w trakcie na komputerze sklepu";
         };
@@ -594,6 +638,11 @@ public class AssistantService {
     private List<AssistantPluProposal> pluCodes(AssistantMessage message) {
         return message.getPluProposals() == null ? List.of()
                 : json.readValue(message.getPluProposals(), PLU_CODES);
+    }
+
+    private List<AssistantDeleteProposal> deleteProposals(AssistantMessage message) {
+        return message.getDeleteProposals() == null ? List.of()
+                : json.readValue(message.getDeleteProposals(), DELETIONS);
     }
 
     private List<AssistantTransferProposal> transferProposals(AssistantMessage message) {
@@ -801,7 +850,18 @@ public class AssistantService {
                 (FIFO): 1 karton za 100 zł na 20 szt. daje 5 zł za sztukę. Gratis to ten sam ruch: mała ilość na minus, a \
                 na plus tyle sztuk, ile przyszło. Napisz krótko, co z czego i ile, i po ile wyjdzie sztuka (unitCostNet), \
                 a przy warnings powiedz, co sprawdzić. Przeniesienie zatwierdza osoba przyciskiem „Tak, przenieś”, więc \
-                nie pisz, że stan jest przeniesiony. To co innego niż przeniesienie kodu EAN (propose_code_link z move).
+                nie pisz, że stan jest przeniesiony. Przeniesienie jest bez wydruku; print = true tylko, gdy osoba \
+                napisze, że chce wydruk danych transakcji. O wydruk nie pytaj. To co innego niż przeniesienie kodu EAN (propose_code_link z move).
+                - „Usuń artykuł”, „usuń tę kartotekę”, „skasuj ten artykuł i jego kod daj do tamtego”: znajdź artykuł i \
+                wywołaj propose_article_delete, wszystkie artykuły w jednym wywołaniu. Usuwa się cała kartoteka w \
+                Mercalys. Gdy kod EAN ma potem trafić do innego artykułu, podaj ten artykuł w link_to: komputer sklepu \
+                najpierw usunie artykuł, a potem sam dopnie kod, więc nie wywołuj propose_code_link. Gdy osoba nie \
+                wskazała jednoznacznie, który artykuł usunąć, zapytaj przez ask_choice; nie zgaduj i sam usunięcia nie \
+                proponuj. Usunięcie samego kodu z artykułu to co innego niż usunięcie artykułu. Przy warnings (stan, \
+                niedawna sprzedaż) powiedz to wprost; stan najpierw przenosi się na właściwy artykuł \
+                (propose_stock_transfer), a usunięcie zatwierdza dopiero po nim. Zatwierdza osoba przyciskiem „Tak, \
+                usuń”, więc nie pisz, że artykuł jest usunięty. Po usunięciu artykuł jest jeszcze w naszej kartotece do \
+                następnego raportu.
                 - MM (ruch międzymagazynowy, towar do innego sklepu) ze skanu: plik PDF albo zdjęcie wydrukowanego \
                 formularza zamówienia garmażu z ilościami długopisem odczytaj od razu przez read_order_forms, bez \
                 pytania, co z nim zrobić; nie szukaj wtedy kodów ze zdjęcia i nie przepisuj ilości sam. Powstaje szkic \
@@ -887,7 +947,7 @@ public class AssistantService {
                 propose_code_link dla właściwego artykułu z move = true. Komputer sklepu usunie kod ze starego artykułu \
                 w Mercalys (jeśli jeszcze tam jest) i dopnie go do właściwego. Nasze dane pokazują zmiany z Mercalys \
                 dopiero po pobraniu multikodów, więc gdy osoba pisze, że kod usunęła, uwierz jej. Nie odmawiaj i nie \
-                każ czekać na dane ani robić tego ręcznie. Samego usunięcia, bez nowego artykułu, nie robisz.
+                każ czekać na dane ani robić tego ręcznie. Samego usunięcia kodu, bez nowego artykułu, nie robisz.
                 - Artykuł założony przed chwilą może nie mieć jeszcze ITM8 (newArticles w find_articles, newArticle w \
                 check_code). To prawdziwy artykuł: kody EAN i promocyjne dopinaj do niego od razu, podając jego EAN \
                 zamiast ITM8. Nie każ czekać na raport kartoteki. Kod PLU, promocję i poprawę karty zlecisz dopiero, \
@@ -980,7 +1040,8 @@ public class AssistantService {
                 withOrders(storeId, newArticles(message)), withRequests(storeId, pluCodes(message)),
                 withPromotions(storeId, promotions(message)),
                 withSaleFixes(storeId, saleFixProposals(message)),
-                withTransfers(storeId, transferProposals(message)), transferNotes(storeId, message),
+                withTransfers(storeId, transferProposals(message)),
+                withDeletions(storeId, deleteProposals(message)), transferNotes(storeId, message),
                 message.getChoice() == null ? null : json.readValue(message.getChoice(), AssistantChoice.class),
                 reports(message), tables(message), calls);
     }
@@ -1010,6 +1071,12 @@ public class AssistantService {
     private List<AssistantPromoProposal> withPromotions(UUID storeId, List<AssistantPromoProposal> proposals) {
         Map<UUID, PromotionRequestResponse> requests = promotionRequests.forProposals(storeId,
                 proposals.stream().map(AssistantPromoProposal::id).toList());
+        return proposals.stream().map(proposal -> proposal.withRequest(requests.get(proposal.id()))).toList();
+    }
+
+    private List<AssistantDeleteProposal> withDeletions(UUID storeId, List<AssistantDeleteProposal> proposals) {
+        Map<UUID, ArticleDeletionResponse> requests = articleDeletions.forProposals(storeId,
+                proposals.stream().map(AssistantDeleteProposal::id).toList());
         return proposals.stream().map(proposal -> proposal.withRequest(requests.get(proposal.id()))).toList();
     }
 

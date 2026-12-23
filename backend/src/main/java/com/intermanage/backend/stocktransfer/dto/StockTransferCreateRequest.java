@@ -10,10 +10,14 @@ import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
-/** „Tak, przenieś” pod propozycjami asystenta: ilości takie, jakie osoba widziała. */
+/**
+ * „Tak, przenieś” pod propozycjami asystenta: ilości takie, jakie osoba widziała. {@code print} puste = bez wydruku
+ * danych transakcji.
+ */
 public record StockTransferCreateRequest(
         @NotEmpty(message = "Podaj artykuły")
-        @Size(max = 20, message = "Naraz można przenieść stan najwyżej 20 par artykułów") List<@Valid Item> items) {
+        @Size(max = 20, message = "Naraz można przenieść stan najwyżej 20 par artykułów") List<@Valid Item> items,
+        Boolean print) {
 
     public record Item(
             UUID proposalId,

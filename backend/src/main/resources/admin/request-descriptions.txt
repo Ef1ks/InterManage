@@ -1417,6 +1417,12 @@ POST /{id}/lines/{lineId}/resolve | Przeniesienie stanu sprawdzone ręcznie w Me
 POST /{id}/cancel | Anulowanie przeniesienia stanu z asystenta
 POST /{id}/restore | Przywrócenie przeniesienia stanu z asystenta
 
+== Usunięcie artykułów z asystenta | ~/article-deletions
+POST | Usunięcie artykułu z asystenta AI, też z dopięciem jego kodów do innego (makro na komputerze sklepu)
+POST /{id}/retry | Ponowienie usunięcia artykułu z asystenta
+POST /{id}/cancel | Anulowanie usunięcia artykułu z asystenta
+POST /{id}/restore | Przywrócenie usunięcia artykułu z asystenta
+
 == MM z asystenta | ~/transfer-notes
 GET /sources | Lista MM do wycofania albo poprawy
 GET /sources/details | MM do wycofania albo poprawy: pozycje

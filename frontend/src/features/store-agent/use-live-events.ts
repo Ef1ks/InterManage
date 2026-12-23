@@ -134,6 +134,10 @@ export function useLiveEvents() {
             // Przeniesienie stanów z asystenta: makro zlecone, skończone, anulowane albo sprawdzone przez osobę.
             invalidate('assistant')
             break
+          case 'article-deletions':
+            // Usunięcie artykułów z asystenta: makro zlecone, skończone, anulowane, kody poszły do dopięcia.
+            invalidate('assistant')
+            break
           case 'new-articles':
             // Zakładana kartoteka ruszyła dalej: lista i propozycja pod odpowiedzią asystenta.
             invalidate('new-articles')

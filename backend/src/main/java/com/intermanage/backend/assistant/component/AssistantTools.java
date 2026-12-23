@@ -26,11 +26,14 @@ import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Component;
 
+import com.intermanage.backend.articledelete.dto.ArticleDeletionDraft;
+import com.intermanage.backend.articledelete.service.ArticleDeletionService;
 import com.intermanage.backend.assistant.dto.AssistantArticle;
 import com.intermanage.backend.assistant.dto.AssistantArticleProposal;
 import com.intermanage.backend.ai.component.GeminiJsonClient;
 import com.intermanage.backend.assistant.dto.AssistantChoice;
 import com.intermanage.backend.assistant.dto.AssistantCodeProposal;
+import com.intermanage.backend.assistant.dto.AssistantDeleteProposal;
 import com.intermanage.backend.assistant.dto.AssistantPluProposal;
 import com.intermanage.backend.assistant.dto.AssistantPromoProposal;
 import com.intermanage.backend.assistant.dto.AssistantReport;
@@ -162,6 +165,7 @@ public class AssistantTools {
         private final List<AssistantPromoProposal> promotions = new ArrayList<>();
         private final List<AssistantSaleFixProposal> saleFixes = new ArrayList<>();
         private final List<AssistantTransferProposal> transfers = new ArrayList<>();
+        private final List<AssistantDeleteProposal> deletions = new ArrayList<>();
         private final Set<UUID> transferNotes = new LinkedHashSet<>();
         private boolean transferList;
         private List<AssistantPhotoReader.Photo> scans = List.of();
@@ -213,6 +217,10 @@ public class AssistantTools {
         }
 
         /** Propozycje przeniesienia stanu do zatwierdzenia przez osobę. */
+        public List<AssistantDeleteProposal> deletions() {
+            return deletions;
+        }
+
         public List<AssistantTransferProposal> transfers() {
             return transfers;
         }
@@ -335,6 +343,7 @@ public class AssistantTools {
     private final PromotionRequestService promotions;
     private final SaleFixService saleFixes;
     private final StockTransferService stockTransfers;
+    private final ArticleDeletionService articleDeletions;
     private final TransferNoteService transferNotes;
     private final TransferNoteScanService transferScans;
     private final TransferSourceService transferSources;
@@ -346,7 +355,8 @@ public class AssistantTools {
             AssistantQueries queries, AssistantArticles articles, ProductCodeLinkService codeLinks,
             NewArticleService newArticles, StoreRankCheck ranks, PluCodeService pluCodes,
             PluLabelReader labelReader, PromotionRequestService promotions, AssistantReports reports,
-            SaleFixService saleFixes, StockTransferService stockTransfers, TransferNoteService transferNotes,
+            SaleFixService saleFixes, StockTransferService stockTransfers,
+            ArticleDeletionService articleDeletions, TransferNoteService transferNotes,
             TransferNoteScanService transferScans, TransferSourceService transferSources,
             TransferStores transferStores) {
         this.transferStores = transferStores;
@@ -354,6 +364,7 @@ public class AssistantTools {
         this.transferScans = transferScans;
         this.transferSources = transferSources;
         this.stockTransfers = stockTransfers;
+        this.articleDeletions = articleDeletions;
         this.saleFixes = saleFixes;
         this.promotions = promotions;
         this.reports = reports;
@@ -524,8 +535,23 @@ public class AssistantTools {
                                         "from_quantity", number("Ile schodzi, dodatnia; puste = cały stan z kartoteki"),
                                         "to", string("EAN albo ITM8 artykułu, który dostaje stan (plus)"),
                                         "to_quantity", number("Ile wchodzi, dodatnia; puste = tyle samo (1:1)")),
-                                        "from", "to"))), "items"),
+                                        "from", "to")), "print", bool("true tylko, gdy osoba napisała, że chce "
+                                        + "wydruk; normalnie bez wydruku")), "items"),
                         STORE, this::proposeStockTransfer),
+                new Tool("propose_article_delete",
+                        "Pokazuje nad polem tekstu propozycję usunięcia artykułu (całej kartoteki) z Mercalys, a z "
+                                + "link_to także dopięcia potem jego kodów EAN do innego artykułu. Niczego nie zapisuje. "
+                                + "Wszystkie artykuły w jednym wywołaniu. Wynik: stock = stan z ostatniego raportu "
+                                + "kartoteki, linkCodes = kody, które przejdą, warnings = co przemawia przeciw usunięciu.",
+                        object(Map.of("items", Map.of("type", "array", "description", "Artykuły do usunięcia", "items",
+                                object(Map.of("code", string("EAN albo ITM8 usuwanego artykułu"),
+                                        "link_to", string("EAN albo ITM8 artykułu, który ma dostać kody usuniętego; "
+                                                + "puste = samo usunięcie"),
+                                        "link_eans", Map.of("type", "array", "description", "Tylko te kody mają "
+                                                + "przejść; puste = wszystkie kody EAN usuwanego", "items",
+                                                string("Kod EAN"))),
+                                        "code"))), "items"),
+                        STORE, this::proposeArticleDelete),
                 new Tool("ask_choice",
                         "Zadaje osobie pytanie z odpowiedziami do kliknięcia nad polem tekstu (Tak / Nie albo wybór "
                                 + "z kilku). Wywołaj zawsze, gdy Twoje pytanie ma 2-" + CHOICE_LIMIT + " znanych "
@@ -1100,6 +1126,7 @@ public class AssistantTools {
             throw new ToolError("Brak artykułów (items)");
         }
         List<AssistantTransferProposal> proposals = call.context.transfers;
+        boolean print = call.flag("print");
         List<Map<String, Object>> results = new ArrayList<>();
         for (JsonNode node : items) {
             Call item = new Call(node, call.context);
@@ -1110,7 +1137,7 @@ public class AssistantTools {
                 proposals.removeIf(other -> other.transfer().from().itm8().equals(draft.from().itm8())
                         && other.transfer().to().itm8().equals(draft.to().itm8()));
                 limit(proposals.size());
-                proposals.add(new AssistantTransferProposal(UUID.randomUUID(), draft, null));
+                proposals.add(new AssistantTransferProposal(UUID.randomUUID(), draft, print, null));
                 results.add(fields("shown", true, "from", transferSide(draft.from()), "to", transferSide(draft.to()),
                         "valueNet", draft.value(), "unitCostNet", draft.unitCost(), "warnings",
                         draft.warnings().isEmpty() ? null : draft.warnings()));
@@ -1119,7 +1146,47 @@ public class AssistantTools {
             }
         }
         call.context.calls.add(new AssistantToolCall("propose_stock_transfer",
-                "Przeniesienie stanu: " + proposals.size()));
+                "Przeniesienie stanu: " + proposals.size() + (print ? ", z wydrukiem" : "")));
+        return fields("items", results, "print", print);
+    }
+
+    private Object proposeArticleDelete(Call call) {
+        JsonNode items = call.args.path("items");
+        if (!items.isArray() || items.isEmpty()) {
+            throw new ToolError("Brak artykułów (items)");
+        }
+        List<AssistantDeleteProposal> proposals = call.context.deletions;
+        List<Map<String, Object>> results = new ArrayList<>();
+        for (JsonNode node : items) {
+            Call item = new Call(node, call.context);
+            try {
+                List<String> eans = new ArrayList<>();
+                node.path("link_eans").forEach(ean -> eans.add(ean.asString()));
+                ArticleDeletionDraft draft = articleDeletions.draft(call.storeId(), item.required("code"),
+                        item.text("link_to"), eans);
+                ArticleDeletionDraft.Link link = draft.link();
+                if (link != null && !manager(call)) {
+                    // Ta sama zasada co przy dopięciu kodu: obcy towar wskazuje tylko kierownik i wyżej.
+                    for (String ean : link.codes()) {
+                        if (!found(call, codeLinks.check(call.storeId(), link.itm8(), ean, true), ean)) {
+                            throw new ToolError("Odmowa: dane nie potwierdzają, że kod " + ean + " należy do artykułu "
+                                    + link.name() + ". Takie przeniesienie może zlecić kierownik.");
+                        }
+                    }
+                }
+                proposals.removeIf(other -> other.deletion().itm8().equals(draft.itm8()));
+                limit(proposals.size());
+                proposals.add(new AssistantDeleteProposal(UUID.randomUUID(), draft, null));
+                results.add(fields("shown", true, "itm8", draft.itm8(), "name", draft.name(), "stock", draft.stock(),
+                        "linkTo", link == null ? null : link.name() + " (ITM8 " + link.itm8() + ")", "linkCodes",
+                        link == null ? null : link.codes(), "warnings",
+                        draft.warnings().isEmpty() ? null : draft.warnings()));
+            } catch (ToolError | ApiException e) {
+                results.add(fields("code", item.text("code"), "error", e.getMessage()));
+            }
+        }
+        call.context.calls.add(new AssistantToolCall("propose_article_delete",
+                "Usunięcie artykułu: " + proposals.size()));
         return fields("items", results);
     }
 

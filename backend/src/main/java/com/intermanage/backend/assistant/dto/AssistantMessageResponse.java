@@ -26,6 +26,7 @@ public record AssistantMessageResponse(
         List<AssistantPromoProposal> promoProposals,
         List<AssistantSaleFixProposal> saleFixProposals,
         List<AssistantTransferProposal> transferProposals,
+        List<AssistantDeleteProposal> deleteProposals,
         AssistantTransferNotes transferNotes,
         AssistantChoice choice,
         Set<AssistantQuestionKind> answered,

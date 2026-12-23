@@ -29,6 +29,10 @@ public class StockTransfer {
     @Column(name = "store_id", nullable = false, updatable = false)
     private UUID storeId;
 
+    /** Mercalys drukuje dane transakcji, a makro zamyka PDF; bez wydruku PDF-a nie ma. */
+    @Column(name = "print", nullable = false, updatable = false)
+    private boolean print;
+
     @Column(name = "macro_job_id")
     private UUID macroJobId;
 
@@ -52,8 +56,9 @@ public class StockTransfer {
     protected StockTransfer() {
     }
 
-    public StockTransfer(UUID storeId, AppUser createdBy) {
+    public StockTransfer(UUID storeId, boolean print, AppUser createdBy) {
         this.storeId = storeId;
+        this.print = print;
         this.createdBy = createdBy;
         this.createdAt = Instant.now();
     }
@@ -84,6 +89,10 @@ public class StockTransfer {
 
     public UUID getStoreId() {
         return storeId;
+    }
+
+    public boolean isPrint() {
+        return print;
     }
 
     public UUID getMacroJobId() {

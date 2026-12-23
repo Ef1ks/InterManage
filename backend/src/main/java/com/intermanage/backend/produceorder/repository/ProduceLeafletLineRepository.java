@@ -18,6 +18,8 @@ public interface ProduceLeafletLineRepository extends JpaRepository<ProduceLeafl
             """)
     List<ProduceLeafletLine> findSince(LocalDate since);
 
+    List<ProduceLeafletLine> findByFormIdOrderByLineNo(UUID formId);
+
     /** Zapowiedziane artykuły z rodzajem, których promocja nachodzi na okres. */
     @Query("""
             select l from ProduceLeafletLine l join fetch l.form f join fetch l.kind k

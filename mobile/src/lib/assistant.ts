@@ -215,6 +215,29 @@ export type AssistantMessage = {
   createdAt: string
 }
 
+/**
+ * Pytanie z odpowiedziami z ostatniej wiadomości dotyczyło MM (np. „Który artykuł?”), a osoba tymczasem ją utworzyła
+ * albo odrzuciła. Gdy ta wiadomość nie ma MM, liczy się MM z poprzedniej odpowiedzi, utworzona już po pytaniu.
+ */
+export function choiceSettledByNote(messages: AssistantMessage[]) {
+  const [last, previous] = messages
+    .filter(({ role }) => role === 'ASSISTANT')
+    .slice(-2)
+    .reverse()
+  if (!last) return false
+  const own = last.transferNotes?.notes ?? []
+  const notes = own.length > 0 ? own : (previous?.transferNotes?.notes ?? [])
+  const asked = new Date(last.createdAt).getTime()
+  return (
+    notes.length > 0 &&
+    notes.every(({ status, approvedAt }) =>
+      approvedAt
+        ? status !== 'DRAFT' && new Date(approvedAt).getTime() > asked
+        : own.length > 0 && status === 'CANCELLED',
+    )
+  )
+}
+
 export type AssistantConversationSummary = { id: string; title: string; updatedAt: string }
 export type AssistantConversation = { id: string; title: string; messages: AssistantMessage[] }
 

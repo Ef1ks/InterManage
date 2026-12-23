@@ -130,7 +130,7 @@ public class StockTransferService {
                 throw ApiException.conflict("To przeniesienie jest już zlecone");
             }
             StockTransfer transfer = transfers.saveAndFlush(
-                    new StockTransfer(storeId, users.getReferenceById(userId)));
+                    new StockTransfer(storeId, Boolean.TRUE.equals(body.print()), users.getReferenceById(userId)));
             int position = 0;
             for (StockTransferCreateRequest.Item item : body.items()) {
                 lines.save(new StockTransferLine(transfer.getId(), ++position, item.proposalId(),
@@ -189,7 +189,7 @@ public class StockTransferService {
         }
         String macro = StockTransferMacro.build(waiting.stream().map(line -> List.of(
                 new StockTransferMacro.Item(line.getFromEan(), line.getFromQuantity().negate()),
-                new StockTransferMacro.Item(line.getToEan(), line.getToQuantity()))).toList());
+                new StockTransferMacro.Item(line.getToEan(), line.getToQuantity()))).toList(), transfer.isPrint());
         transfer.sent(macros.stockTransfer(storeId, title(waiting), macro, id.toString(), waiting.size(), null, userId)
                 .id());
         transfers.flush();

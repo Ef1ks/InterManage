@@ -43,6 +43,7 @@ import {
   useRestoreAssistantConversation,
 } from './api'
 import { AnswerTable, ReportTiles } from './answer-data'
+import { DeletionTiles } from './article-deletions'
 import { CodeLinksDialog, CodeTiles, useCodeLinks } from './code-links'
 import { CodeTable } from './CodeTable'
 import { NewArticlesDialog, NewArticleTiles } from './new-articles'
@@ -929,6 +930,7 @@ function AnswerBlock({
       <PromoTiles storeId={storeId} proposals={message.promoProposals} />
       <SaleFixTiles storeId={storeId} proposals={message.saleFixProposals} />
       <TransferTiles storeId={storeId} proposals={message.transferProposals} />
+      <DeletionTiles storeId={storeId} proposals={message.deleteProposals} />
       {onOpenNote && (
         <TransferNoteTiles
           storeId={storeId}

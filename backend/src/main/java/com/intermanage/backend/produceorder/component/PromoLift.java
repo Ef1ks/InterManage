@@ -76,21 +76,21 @@ public final class PromoLift {
                         .max(Comparator.comparingDouble(Article::sold)).orElse(main).itm8();
                 cheapest.merge(itm8, new Offer(itm8, day, day, elsewhere, 0, true), PromoLift::cheaper);
             }
+            moveToMain(cheapest, byItm8, main, main.regularPrice() > 0 ? main.regularPrice() : kindPrice, day);
             double lift = 0;
             double rest = 1;
             boolean known = false;
             for (Offer offer : cheapest.values()) {
                 Article article = byItm8.get(offer.itm8());
-                double share = article == null ? 0 : article.sold() / sold;
-                double usual = article != null && article.regularPrice() > 0 ? article.regularPrice()
+                double share = article.sold() / sold;
+                double usual = article.regularPrice() > 0 ? article.regularPrice()
                         : offer.regularPrice() > 0 ? offer.regularPrice() : kindPrice;
                 double cut = usual / offer.price();
                 if (cut > MAX_CUT) {
                     continue;
                 }
                 known = true;
-                // Nowy artykuł w promocji sprzedaje się od razu jak przeciętny, a pozostałe zostają przy swoim.
-                lift += (share > 0 ? share : 1.0 / selling.size()) * SHOWN * Math.max(cut, 1);
+                lift += share * SHOWN * Math.max(cut, 1);
                 rest -= share;
             }
             if (known) {
@@ -98,6 +98,21 @@ public final class PromoLift {
             }
         }
         return result;
+    }
+
+    /**
+     * Oferty artykułów, których sklep teraz nie sprzedaje, liczą się raz, jako cena najlepiej sprzedawanego. Formularz
+     * wymienia osiem odmian jabłek, a sklep ma jedno „JABŁKO LUZ”; każda odmiana doliczana osobno dawała ×5 zamiast ×2.
+     */
+    private static void moveToMain(Map<String, Offer> cheapest, Map<String, Article> byItm8, Article main, double usual,
+            LocalDate day) {
+        List<Offer> unsold = cheapest.values().stream().filter(offer -> {
+            Article article = byItm8.get(offer.itm8());
+            return article == null || article.sold() <= 0;
+        }).toList();
+        unsold.forEach(offer -> cheapest.remove(offer.itm8()));
+        unsold.stream().mapToDouble(Offer::price).filter(price -> usual / price <= MAX_CUT).min()
+                .ifPresent(price -> cheapest.putIfAbsent(main.itm8(), new Offer(main.itm8(), day, day, price, 0, true)));
     }
 
     private static Offer cheaper(Offer a, Offer b) {

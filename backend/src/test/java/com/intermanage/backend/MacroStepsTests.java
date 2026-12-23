@@ -99,6 +99,29 @@ class MacroStepsTests {
                 .doesNotContain(PendingLabelsMacro.LABELS_LINE, PendingLabelsMacro.TILLS_LINE);
     }
 
+    /** Sklep 10023, 23.12.2026: strona przeładowana w trakcie wpisywania zgubiła wpisy i makro stanęło. */
+    @Test
+    void promotionFillsArticleAgainWhenPageReloadedWhileTyping() {
+        LocalDate end = LocalDate.of(2026, 12, 31);
+        String macro = PromoEntryMacro.build("230601", "23-31", LocalDate.of(2026, 12, 23), List.of(
+                new PromoEntryMacro.Item("8000300395860", new BigDecimal("9.99"), end, "1"),
+                new PromoEntryMacro.Item("5900000000028", new BigDecimal("2.49"), end, null)));
+        List<String> lines = macro.lines().toList();
+        // Koniec sprzedaży wpisywany drugi raz, cena dopiero po sprawdzeniu.
+        assertThat(lines.stream().filter("WEBKEY|Mercalys|txdZ12_FinVentePDV_TxtBox|^a311226{Tab}"::equals)).hasSize(4);
+        assertThat(macro).contains("WEBVALUE|Mercalys|txdZ12_FinVentePDV_TxtBox|^31/?12/?(20)?26$\r\n"
+                + "LABEL|POLA_OK_1\r\nWEBKEY|Mercalys|txpZ25_PrixPromoPDV_TxtBox|^a9,99{Enter}");
+        // Odtwarzacz szuka etykiety tylko poniżej przeskoku; każda jest w makrze raz.
+        List<String> labels = lines.stream().filter(line -> line.startsWith("LABEL|")).toList();
+        assertThat(labels).doesNotHaveDuplicates();
+        for (int index = 0; index < lines.size(); index++) {
+            if (lines.get(index).startsWith("WEBIFVALUE|")) {
+                String[] parts = lines.get(index).split("\\|");
+                assertThat(lines.subList(index + 1, lines.size())).contains("LABEL|" + parts[parts.length - 2]);
+            }
+        }
+    }
+
     @Test
     void resultTakesDoneLineOffMessage() {
         MacroSteps.Result result = MacroSteps.result("#DONE|2\nZatrzymane na kroku 3 z 3: kod MEA 3.\nBrak okna");

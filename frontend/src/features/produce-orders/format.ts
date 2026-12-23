@@ -42,7 +42,7 @@ export const FLAGS: Record<ProduceOrderFlag, { label: string; hint: string; clas
   },
   PROMOTION: {
     label: 'promocja',
-    hint: 'W dniach zamówienia trwa promocja, prognoza jest podniesiona.',
+    hint: 'W dniach zamówienia trwa promocja albo cena jest dużo niższa niż zwykle, więc prognoza jest podniesiona.',
     className: 'bg-violet-200 text-violet-950 dark:bg-violet-500/35 dark:text-violet-50',
   },
   SEASON_STARTS: {

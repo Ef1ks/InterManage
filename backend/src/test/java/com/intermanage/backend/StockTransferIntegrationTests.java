@@ -114,8 +114,10 @@ class StockTransferIntegrationTests {
         assertThat(macro(id)).containsSubsequence("#STEP|", "txtZ1_CodeArticle_TxtBox|^a5901752110083{Enter}",
                 "txnZ2_Quantite_TxtBox|^a-1{Enter}", "txtZ1_CodeArticle_TxtBox|^a5900000000001{Enter}",
                 "txnZ2_Quantite_TxtBox|^a20{Enter}", "btnB4_TranfertStock_LnkBouton", "|zmieni|", "#STEP|",
-                "WEBCLICK|Les Mousquetaires|Oui", "|wydrukowa|", "#STEP|", "^a-3{Enter}", "^a3{Enter}",
-                "btnB4_TranfertStock_LnkBouton", "#STEP|", "#ENDSTEPS", "WINMIN|");
+                "WEBCLICK|Les Mousquetaires|Oui", "|wydrukowa|", "WEBCLICK|Les Mousquetaires|Non",
+                "#STEP|", "^a-3{Enter}", "^a3{Enter}",
+                "btnB4_TranfertStock_LnkBouton", "#STEP|", "#ENDSTEPS", "WINMIN|")
+                .doesNotContain("PDFPRINTALL", "WINCLOSEALL");
 
         // Druga para stanęła przy potwierdzaniu: pierwszej nie ruszamy, o drugą pytamy osobę.
         finish(id, "FAILED", 3);
@@ -156,6 +158,23 @@ class StockTransferIntegrationTests {
         assertThat(job(id)).isNotEqualTo(job);
         finish(id, "DONE", null);
         conversation(reply).andExpect(jsonPath("$.messages[1].transferProposals[0].request.status").value("DONE"));
+    }
+
+    /** „Z wydrukiem”: Tak na pytanie Mercalys, PDF idzie do drukarki i się zamyka; „Ponów” o tym pamięta. */
+    @Test
+    void askedPrintPrintsAndClosesPdf() throws Exception {
+        String reply = proposeWith(",\"print\":true",
+                "{\"from\":\"6745431\",\"from_quantity\":1,\"to\":\"61462142\",\"to_quantity\":20}")
+                .andExpect(jsonPath("$.answer.transferProposals[0].print").value(true))
+                .andReturn().getResponse().getContentAsString();
+        String id = JsonPath.read(send(owner, "/stock-transfers",
+                "{\"items\":[" + ordered(reply, 0) + "],\"print\":true}").andExpect(status().isOk()).andReturn()
+                .getResponse().getContentAsString(), "$.id");
+        assertThat(macro(id)).containsSubsequence("WINCLOSEALL|", "|zmieni|", "WEBCLICK|Les Mousquetaires|Oui",
+                "|wydrukowa|", "WEBCLICK|Les Mousquetaires|Oui", "#ENDSTEPS", "PDFPRINTALL|", "WINMIN|");
+        finish(id, "FAILED", 0);
+        act(id, "retry").andExpect(jsonPath("$.status").value("WAITING"));
+        assertThat(macro(id)).contains("PDFPRINTALL|").doesNotContain("WEBCLICK|Les Mousquetaires|Non");
     }
 
     @Test
@@ -199,9 +218,13 @@ class StockTransferIntegrationTests {
     }
 
     private ResultActions propose(String... items) throws Exception {
+        return proposeWith("", items);
+    }
+
+    private ResultActions proposeWith(String options, String... items) throws Exception {
         when(model.generate(any())).thenReturn(response("""
-                {"role":"model","parts":[{"functionCall":{"name":"propose_stock_transfer","args":{"items":[%s]}}}]}"""
-                .formatted(String.join(",", items))),
+                {"role":"model","parts":[{"functionCall":{"name":"propose_stock_transfer","args":{"items":[%s]%s}}}]}"""
+                .formatted(String.join(",", items), options)),
                 response("{\"role\":\"model\",\"parts\":[{\"text\":\"Sprawdź propozycję.\"}]}"));
         return mvc.perform(post(assistant("/ask")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"question\":\"Przenieś 1 szt. kartonu na 20 szt.\"}"));

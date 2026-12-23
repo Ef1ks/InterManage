@@ -70,6 +70,10 @@ public class ProduceLeafletForm implements Persistable<UUID> {
     @Column(name = "read_at")
     private Instant readAt;
 
+    /** Czy odczyt szukał korekt ceny bazowej; formularze sprzed V315 sprawdzamy drugi raz. */
+    @Column(name = "corrections_checked", nullable = false)
+    private boolean correctionsChecked;
+
     @Column(name = "replaced_at")
     private Instant replacedAt;
 
@@ -102,6 +106,11 @@ public class ProduceLeafletForm implements Persistable<UUID> {
 
     public void read() {
         this.readAt = Instant.now();
+        this.correctionsChecked = true;
+    }
+
+    public void correctionsChecked() {
+        this.correctionsChecked = true;
     }
 
     /** Ten sam numer ma na liście nowy tytuł. */
@@ -165,5 +174,10 @@ public class ProduceLeafletForm implements Persistable<UUID> {
 
     public Instant getReadAt() {
         return readAt;
+    }
+
+    /** Odczytany, zanim odczyt znał korekty ceny bazowej. */
+    public boolean needsCorrections() {
+        return readAt != null && !correctionsChecked;
     }
 }

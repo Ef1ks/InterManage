@@ -88,6 +88,11 @@ public enum AgentMacroKind {
      */
     STOCK_TRANSFER,
     /**
+     * Usunięcie artykułów (Karta Artykułu, „Usuń”) z czatu asystenta; „Ponów” jest przy zleceniu w rozmowie, bo po
+     * usunięciu kody artykułu idą do innego.
+     */
+    ARTICLE_DELETE,
+    /**
      * Dostawa z bazy: kaucja na kartach artykułów, które w bonie mają kaucję, a w Mercalys żadnej, i Przejście na kasy
      * 2 albo 4 zamiast blokady; potem ceny na kasy ({@code reference} = numer bonu).
      */

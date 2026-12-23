@@ -547,15 +547,21 @@ sealed partial class Player
 
     /// <summary>
     /// Czeka, aż program PDF odpowiada bez przerwy przez calmMs; false, gdy w limicie (until) dalej nie odpowiada.
+    /// Przy calmMs &gt; 0 czeka też na koniec postępu drukowania: to okienko pokazuje się chwilę po zamknięciu okna
+    /// drukowania i makro brało je za nieznany komunikat, więc zostawiało resztę bonów (10023, 23.12.2026).
     /// Do przebiegu idzie początek i długość zawieszenia oraz okna Acrobata, bo przyczyny zawieszeń po wydruku nie znamy.
     /// </summary>
     bool PdfResponds(IntPtr hwnd, long until, int calmMs, string moment)
     {
         long calmSince = Tick, hungSince = 0;
+        var dialogs = "ahk_class #32770 ahk_pid " + Win.Pid(hwnd);
         while (Win.Exists(hwnd))
         {
             if (Win.Responds(hwnd))
             {
+                // Okienko dalej otwarte po limicie opisze samo zamykanie dokumentu.
+                if (calmMs > 0 && Tick < until && Win.Find(dialogs) != IntPtr.Zero)
+                    calmSince = Tick;
                 if (hungSince != 0)
                 {
                     UiTrace.Add("PDF: Acrobat znowu odpowiada po " + (Tick - hungSince) / 1000 + " s");
@@ -603,7 +609,8 @@ sealed partial class Player
             // Okno drukowania znika, zanim Acrobat zacznie wysyłać wydruk, a Ctrl+W nie powinno trafić w ten moment.
             if (!PdfResponds(hwnd, readyUntil, closing ? 0 : PdfCalmMs, closing ? "po Ctrl+W" : "po wydruku, przed Ctrl+W"))
                 return PdfHung;
-            if (!Win.Exists(hwnd))
+            // Dokument zamknięty dopiero po zniknięciu okienka: drugie Ctrl+W zamknęłoby następny, niewydrukowany bon.
+            if (!Win.Exists(hwnd) || (closing && Win.Title(hwnd) != name))
                 return "";
             // Bez okna PDF na wierzchu Ctrl+W trafiłby w Mercalys (Internet Explorer zamyka wtedy swoje okno).
             if (!Win.Activate(hwnd, 2000))
@@ -642,7 +649,15 @@ sealed partial class Player
                         break;
                     }
                     if (!Regex.IsMatch(text, "zapis|save", RegexOptions.IgnoreCase))
-                        return "Program PDF pokazał okno: " + Ahk.Left(text, 200);
+                    {
+                        // Postęp drukowania („Anuluj 2 z 3: 66%”, na początku bez tekstu) znika sam; zostaje tylko prawdziwy komunikat.
+                        UiTrace.Add("PDF: czekam na okno „" + Ahk.Left(text, 60) + "”");
+                        if (!Win.WaitClose(dialog, (int)Math.Max(0, printingUntil - Tick), Pause))
+                            return "Program PDF pokazał okno: " + Ahk.Left(text, 200);
+                        Pause(1000);
+                        attempt--;
+                        break;
+                    }
                     var answered = false;
                     foreach (var label in new[] { "&Nie", "Nie", "&No", "No" })
                     {

@@ -7,6 +7,7 @@ import { ApiError } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
 import { type AssistantMessage, type QuestionKind, useAnswerQuestion } from './api'
+import { DeletionQuestion } from './article-deletions'
 import { CodeQuestion } from './code-links'
 import { NewArticleQuestion } from './new-articles'
 import { type PendingQuestion } from './pending-questions'
@@ -135,6 +136,8 @@ function Question({
       return <SaleFixQuestion storeId={storeId} proposals={question.proposals} onDecline={onDecline} />
     case 'TRANSFER':
       return <TransferQuestion storeId={storeId} proposals={question.proposals} onDecline={onDecline} />
+    case 'ARTICLE_DELETE':
+      return <DeletionQuestion storeId={storeId} proposals={question.proposals} onDecline={onDecline} />
     case 'TRANSFER_NOTE':
       return (
         <TransferNoteQuestion
@@ -185,6 +188,11 @@ const DECLINED: { kind: QuestionKind; label: string; pending: (message: Assistan
     kind: 'TRANSFER',
     label: 'przeniesienie stanu',
     pending: (message) => message.transferProposals.some((proposal) => !proposal.request),
+  },
+  {
+    kind: 'ARTICLE_DELETE',
+    label: 'usunięcie artykułu',
+    pending: (message) => message.deleteProposals.some((proposal) => !proposal.request),
   },
   {
     kind: 'TRANSFER_NOTE',

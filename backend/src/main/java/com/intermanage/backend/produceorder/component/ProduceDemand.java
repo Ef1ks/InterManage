@@ -35,7 +35,8 @@ import com.intermanage.backend.staff.component.ScheduleCalendar;
  * jest zawsze tegoroczny, więc sezon, który przyszedł wcześniej niż rok temu, poprawia się sam po kilku dniach.</li>
  * <li><b>Promocja</b>: im taniej, tym więcej ({@link PromoLift}), z poprawką na to, jak rodzaj sprzedawał się w tym
  * sklepie w ostatnich promocjach ({@link #PROMO_PRIOR_DAYS}). Dzień promocji to dzień z
- * list i gazetek albo, w przeszłości, wyraźnie niższa cena ({@link #discountDays}).</li>
+ * list i gazetek albo, w przeszłości, wyraźnie niższa cena ({@link #discountDays}). Niska cena, której nie tłumaczy
+ * żadna promocja, trwa w prognozie dalej ({@link #lowPriceLift}).</li>
  * <li><b>Niedziela handlowa</b>: otwarte są wtedy duże sieci, więc sklep sprzedaje tyle, ile w poprzednich niedzielach
  * handlowych wobec zwykłych ({@link ScheduleCalendar#isTradingSunday}); w 10023 około 40% zwykłej niedzieli. W poziomie,
  * dniu tygodnia i historii takie niedziele nie udają zwykłych.</li>
@@ -108,6 +109,8 @@ public final class ProduceDemand {
      * Najwyżej tyle razy więcej w promocji. Dawne 4 ucinało mandarynki (×8-10 przy obniżce z 11 zł do 3,5 zł za kg).
      */
     private static final double MAX_PROMO = 10;
+    /** Niska cena sprzed tylu dni jeszcze coś mówi o jutrze; po dłuższej ciszy już nie. */
+    private static final int LOW_PRICE_DAYS = 3;
     private static final int MIN_REGULAR_DAYS = 7;
     /** Pojedynczy dzień ponad tyle razy większy od typowego w okolicy (zakup firmy, pomyłka na kasie) jest przycinany. */
     private static final double SPIKE = 3;
@@ -331,6 +334,7 @@ public final class ProduceDemand {
         double level;
         double deviation = 0;
         double correction = 1;
+        double lowPrice = 0;
         Basis basis;
         if (silentDays < ACTIVE_DAYS) {
             basis = Basis.RECENT;
@@ -351,6 +355,7 @@ public final class ProduceDemand {
             level = level(sales, expected, level(sales, everyDay, 0, 0), FULL_RANGE_DAYS);
             deviation = deviation(sales, expected, level);
             correction = promoCorrection(key, sales, observed, pastPromo, weekday, shape, level);
+            lowPrice = lowPriceLift(key, observed);
         } else if (sellingStores > 0) {
             basis = Basis.OTHER_STORES;
             level = others.stream().mapToDouble(store -> recentShare(store, key)).filter(share -> share > 0).average()
@@ -366,10 +371,12 @@ public final class ProduceDemand {
         NavigableMap<LocalDate, Double> forecast = new TreeMap<>();
         List<Double> promo = new ArrayList<>();
         for (LocalDate day : days) {
-            double lift = 1;
-            if (promoDays.contains(day)) {
-                lift = Math.clamp(own.lift(key, day) * correction, 1, MAX_PROMO);
+            double lift = promoDays.contains(day) ? own.lift(key, day) : lowPrice;
+            if (lift > 0) {
+                lift = Math.clamp(lift * correction, 1, MAX_PROMO);
                 promo.add(lift);
+            } else {
+                lift = 1;
             }
             forecast.put(day, level * dayShare(weekday, day) * shape.of(day) * dayFactor(day) * lift);
         }
@@ -531,6 +538,18 @@ public final class ProduceDemand {
             }
         }
         return sold / expected;
+    }
+
+    /**
+     * Mnożnik ostatniego dnia sprzedaży, gdy rodzaj był wtedy dużo tańszy niż zwykle, a nie tłumaczy tego żadna lista ani
+     * gazetka; 0 = ceny takiej nie ma. O końcu takiej ceny nikt nie uprzedza i zwykle trwa ona tygodniami. Ziemniaki luzem
+     * we wrześniu 2026 potaniały z 4 zł na 1-1,50 zł i schodziło ich 5-10 razy więcej, a prognoza przez trzy tygodnie (aż
+     * nowa cena stała się zwykłą) codziennie zakładała, że jutro wróci stara. Znana promocja kończy się w swoim dniu.
+     */
+    private double lowPriceLift(Key key, NavigableSet<LocalDate> observed) {
+        LocalDate last = observed.isEmpty() ? null : observed.last();
+        return last != null && !last.isBefore(asOf.minusDays(LOW_PRICE_DAYS))
+                && own.discounted(key, last) && !own.promotionDays(key).contains(last) ? own.lift(key, last) : 0;
     }
 
     private double recency(LocalDate day) {

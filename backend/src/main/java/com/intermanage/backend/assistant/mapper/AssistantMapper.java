@@ -14,6 +14,7 @@ import com.intermanage.backend.assistant.dto.AssistantChoice;
 import com.intermanage.backend.assistant.dto.AssistantCodeProposal;
 import com.intermanage.backend.assistant.dto.AssistantConversationResponse;
 import com.intermanage.backend.assistant.dto.AssistantConversationSummary;
+import com.intermanage.backend.assistant.dto.AssistantDeleteProposal;
 import com.intermanage.backend.assistant.dto.AssistantMessageResponse;
 import com.intermanage.backend.assistant.dto.AssistantPluProposal;
 import com.intermanage.backend.assistant.dto.AssistantPromoProposal;
@@ -53,6 +54,7 @@ public interface AssistantMapper {
     @Mapping(target = "promoProposals", source = "promoProposals")
     @Mapping(target = "saleFixProposals", source = "saleFixProposals")
     @Mapping(target = "transferProposals", source = "transferProposals")
+    @Mapping(target = "deleteProposals", source = "deleteProposals")
     @Mapping(target = "transferNotes", source = "transferNotes")
     @Mapping(target = "choice", source = "choice")
     @Mapping(target = "answered", source = "message.answered")
@@ -63,7 +65,7 @@ public interface AssistantMapper {
             List<AssistantCodeProposal> codeProposals, List<AssistantArticleProposal> articleProposals,
             List<AssistantPluProposal> pluProposals, List<AssistantPromoProposal> promoProposals,
             List<AssistantSaleFixProposal> saleFixProposals, List<AssistantTransferProposal> transferProposals,
-            AssistantTransferNotes transferNotes, AssistantChoice choice, List<AssistantReport> reports,
+            List<AssistantDeleteProposal> deleteProposals, AssistantTransferNotes transferNotes, AssistantChoice choice, List<AssistantReport> reports,
             List<AssistantTable> tables, List<AssistantToolCall> toolCalls);
 
     @Mapping(target = "itm8", source = "article.itm8")
