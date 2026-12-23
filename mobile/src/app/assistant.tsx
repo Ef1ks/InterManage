@@ -37,6 +37,7 @@ import { Button, Card, ErrorText, Loading, Muted } from '@/components/ui'
 import { ApiError, imageSource } from '@/lib/api'
 import {
   assistantPhotoPath,
+  choiceSettledByNote,
   conversationKey,
   MAX_FILES,
   MAX_QUESTION,
@@ -144,6 +145,8 @@ function AssistantChat({ storeId }: { storeId: string }) {
   // Odwrócona lista: od najnowszej wiadomości.
   const messages = conversation.data?.messages
   const rows = useMemo(() => [...(messages ?? [])].reverse(), [messages])
+
+  const choiceSettled = useMemo(() => choiceSettledByNote(messages ?? []), [messages])
 
   const transfers = useMemo<TransferContext>(
     () => ({
@@ -278,8 +281,8 @@ function AssistantChat({ storeId }: { storeId: string }) {
                   message={item}
                   canOpen={canSeeArticles}
                   canSeeNotes={canSeeNotes}
-                  // Pytanie z odpowiedziami żyje do następnej wiadomości.
-                  onAnswer={!pending && item.id === rows[0].id ? send : undefined}
+                  // Pytanie z odpowiedziami żyje do następnej wiadomości albo do utworzenia MM, której dotyczyło.
+                  onAnswer={!pending && !choiceSettled && item.id === rows[0].id ? send : undefined}
                   onPhoto={setViewed}
                 />
               )}

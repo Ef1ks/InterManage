@@ -670,8 +670,14 @@ export function mercalysVatCode(percent: number | null): string | null {
 
 /** Czasy makra promocji w ms, poprawiamy je tylko tutaj. */
 export const PROMO_MACRO_CONFIG = {
-  /** Po EAN-ie program wczytuje artykuł. */
+  /** Po EAN-ie, gdy pola mają jeszcze dane poprzedniego artykułu, więc nie widać, że nowy się wczytał. */
   afterEan: 800,
+  /** Po wczytaniu artykułu strona ustawia jeszcze kursor. */
+  afterLoad: 200,
+  /** Tyle makro czeka na artykuł przy wolnym Mercalysie; wczytany ma podpowiedziany początek zakupu. */
+  slowArticle: 15000,
+  /** Tyle makro czeka na wpisany koniec sprzedaży, zanim wypełni pola artykułu drugi raz. */
+  saleEndCheck: 2000,
   /** Po „Utworzyć zapis ?” strona się przeładowuje przed kolejnym artykułem. */
   afterSave: AFTER_CONFIRM_SLEEP_MS,
   /** Po pytaniu klikniętym tuż po zapisie strona znowu się przeładowuje. */
@@ -977,39 +983,31 @@ function promoArticleLines(items: PromoMacroItem[], from: number, start: string)
   items.forEach((item, index) => {
     if (index < from) return
     const price = item.price.toFixed(2).replace('.', ',')
-    const vatLabel = `VAT_OK_${index + 1}`
-    const fixLabel = `VAT_FIX_${index + 1}`
-    const purchaseLabel = `ZAKUP_OK_${index + 1}`
-    const purchaseFixLabel = `ZAKUP_FIX_${index + 1}`
+    const number = `_${index + 1}`
+    const enter = `WEBKEY|${WINDOW}|${screen.articleField}|^a${item.ean}{Enter}`
     out.push(
       `# Artykuł ${index + 1}/${items.length}, EAN ${item.ean}: ${price} do ${item.dateTo}`,
       promoQuestion(0),
       `WEBWAIT|${WINDOW}|${screen.articleField}||${PAGE_TIMEOUT_MS}`,
-      `WEBKEY|${WINDOW}|${screen.articleField}|^a${item.ean}{Enter}`,
+      // Puste pole VAT przed EAN-em: jego wypełnienie znaczy, że artykuł się wczytał, więc stała przerwa jest zbędna.
+      `WEBIFVALUE|${WINDOW}|${screen.vatField}|^[1-9]$|EAN_PUSTE${number}|0`,
+      enter,
       `SLEEP|${c.afterEan}`,
-      // Wczytany artykuł ma kod stawki w polu VAT: od razu dalej, bez czekania na okno, które przychodzi rzadko. Pole
-      // puste albo z 0 = komunikat o kodzie CN: Fermer i kod stawki artykułu; bez znanej stawki makro staje na
-      // sprawdzeniu pola, zamiast zapisać promocję z VAT 0. Skok bez warunku: WEBIFVALUE na polu, którego nie ma.
-      `WEBIFVALUE|${WINDOW}|${screen.vatField}|^[1-9]$|${fixLabel}|${c.vatLoad}`,
-      `WEBIFVALUE|${WINDOW}|brak-pola|^$|${vatLabel}|0`,
-      `LABEL|${fixLabel}`,
-      `WEBDIALOG|${DIALOG}|${screen.cnText}|${screen.cnCloseButton}|${c.cnDialog}`,
-      ...(item.vatCode
-        ? [`WEBKEY|${WINDOW}|${screen.vatField}|^a${item.vatCode}{Tab}`]
-        : [`# Brak stawki VAT artykułu w kartotece`]),
-      `WEBVALUE|${WINDOW}|${screen.vatField}|^[1-9]$`,
-      `LABEL|${vatLabel}`,
-      // Komunikat przy stawce w polu: sprawdzenie bez czekania.
-      `WEBDIALOG|${DIALOG}|${screen.cnText}|${screen.cnCloseButton}|0`,
-      // Pusty początek zakupu (rzadko, przy lagach): makro wpisuje początek operacji. Wypełnione pole = od razu dalej.
-      `WEBIFVALUE|${WINDOW}|${screen.purchaseStartField}|\\d|${purchaseFixLabel}|${c.purchaseStartLoad}`,
-      `WEBIFVALUE|${WINDOW}|brak-pola|^$|${purchaseLabel}|0`,
-      `LABEL|${purchaseFixLabel}`,
-      `WEBKEY|${WINDOW}|${screen.purchaseStartField}|^a${mercalysDate(start)}{Tab}`,
-      `WEBVALUE|${WINDOW}|${screen.purchaseStartField}|${datePattern(start)}`,
-      `LABEL|${purchaseLabel}`,
-      `WEBKEY|${WINDOW}|${screen.saleEndField}|^a${mercalysDate(item.dateTo)}{Tab}`,
+      promoJump(`EAN_OK${number}`),
+      `LABEL|EAN_PUSTE${number}`,
+      enter,
+      `LABEL|EAN_OK${number}`,
+      ...promoFieldLines(item, start, number),
+      // Strona przeładowana w trakcie wpisywania gubi wpisy (sklep 10023, 23.12.2026: artykuł wczytany, pola puste, a
+      // makro stanęło na końcu sprzedaży): po wczytaniu strony pola artykułu drugi raz.
+      `WEBIFVALUE|${WINDOW}|${screen.saleEndField}|${datePattern(item.dateTo)}|POLA_PONOWNIE${number}|${c.saleEndCheck}`,
+      promoJump(`POLA_OK${number}`),
+      `LABEL|POLA_PONOWNIE${number}`,
+      `WEBWAIT|${WINDOW}|${screen.saleEndField}||${PAGE_TIMEOUT_MS}`,
+      `SLEEP|${c.afterEan}`,
+      ...promoFieldLines(item, start, `${number}_B`),
       `WEBVALUE|${WINDOW}|${screen.saleEndField}|${datePattern(item.dateTo)}`,
+      `LABEL|POLA_OK${number}`,
       `WEBKEY|${WINDOW}|${screen.priceField}|^a${price}{Enter}`,
       // Pytanie o stratę i o inną stawkę promocyjną (czasem oba po kolei); „Utworzyć zapis” WEBDIALOG zostawia od razu.
       promoQuestion(LOSS_DIALOG_TIMEOUT_MS),
@@ -1023,6 +1021,51 @@ function promoArticleLines(items: PromoMacroItem[], from: number, start: string)
     )
   })
   return out
+}
+
+/** Skok bez warunku: WEBIFVALUE na polu, którego nie ma. */
+function promoJump(label: string) {
+  return `WEBIFVALUE|${WINDOW}|brak-pola|^$|${label}|0`
+}
+
+/** Stawka VAT, początek zakupu i koniec sprzedaży wczytanego artykułu; {@code suffix}: końcówka etykiet. */
+function promoFieldLines(item: PromoMacroItem, start: string, suffix: string) {
+  const screen = PROMO_SCREEN
+  const c = PROMO_MACRO_CONFIG
+  const closeCnDialog = (timeoutMs: number) =>
+    `WEBDIALOG|${DIALOG}|${screen.cnText}|${screen.cnCloseButton}|${timeoutMs}`
+  return [
+    // Wczytany artykuł ma kod stawki w polu VAT: od razu dalej, bez czekania na okno, które przychodzi rzadko. Pole
+    // puste albo z 0 = komunikat o kodzie CN albo artykuł jeszcze się wczytuje: Fermer, czekanie na podpowiedziany
+    // początek zakupu i dopiero kod stawki artykułu; bez znanej stawki makro staje na sprawdzeniu pola, zamiast
+    // zapisać promocję z VAT 0.
+    `WEBIFVALUE|${WINDOW}|${screen.vatField}|^[1-9]$|VAT_FIX${suffix}|${c.vatLoad}`,
+    promoJump(`VAT_OK${suffix}`),
+    `LABEL|VAT_FIX${suffix}`,
+    closeCnDialog(c.cnDialog),
+    `WEBIFVALUE|${WINDOW}|${screen.purchaseStartField}|\\d|WOLNO${suffix}|${c.slowArticle}`,
+    `LABEL|WOLNO${suffix}`,
+    closeCnDialog(0),
+    `WEBIFVALUE|${WINDOW}|${screen.vatField}|^[1-9]$|VAT_WPISZ${suffix}|0`,
+    promoJump(`VAT_OK${suffix}`),
+    `LABEL|VAT_WPISZ${suffix}`,
+    item.vatCode
+      ? `WEBKEY|${WINDOW}|${screen.vatField}|^a${item.vatCode}{Tab}`
+      : `# Brak stawki VAT artykułu w kartotece`,
+    `WEBVALUE|${WINDOW}|${screen.vatField}|^[1-9]$`,
+    `LABEL|VAT_OK${suffix}`,
+    `SLEEP|${c.afterLoad}`,
+    // Komunikat przy stawce w polu: sprawdzenie bez czekania.
+    closeCnDialog(0),
+    // Pusty początek zakupu (rzadko, przy lagach): makro wpisuje początek operacji. Wypełnione pole = od razu dalej.
+    `WEBIFVALUE|${WINDOW}|${screen.purchaseStartField}|\\d|ZAKUP_FIX${suffix}|${c.purchaseStartLoad}`,
+    promoJump(`ZAKUP_OK${suffix}`),
+    `LABEL|ZAKUP_FIX${suffix}`,
+    `WEBKEY|${WINDOW}|${screen.purchaseStartField}|^a${mercalysDate(start)}{Tab}`,
+    `WEBVALUE|${WINDOW}|${screen.purchaseStartField}|${datePattern(start)}`,
+    `LABEL|ZAKUP_OK${suffix}`,
+    `WEBKEY|${WINDOW}|${screen.saleEndField}|^a${mercalysDate(item.dateTo)}{Tab}`,
+  ]
 }
 
 /** Pytanie o sprzedaż ze stratą albo o inną stawkę promocyjną tego dnia (Tak); 0 = sprawdzenie bez czekania. */

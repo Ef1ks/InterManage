@@ -391,7 +391,10 @@ const DraftLine = memo(function DraftLine({
     line.orderedQuantity !== null ? `${signed ? 'Na MM' : 'Zamówiono'}: ${quantityText(line.orderedQuantity)}` : null,
   ].filter(Boolean)
   const fraction =
-    line.itm8 !== null && !!line.unit?.startsWith('szt') && line.quantity !== null && !Number.isInteger(line.quantity)
+    line.itm8 !== null &&
+    !!line.unit?.toLowerCase().startsWith('szt') &&
+    line.quantity !== null &&
+    !Number.isInteger(line.quantity)
   return (
     <View style={[styles.line, { borderColor: t.border }]}>
       <View style={styles.lineTop}>
@@ -426,7 +429,6 @@ const DraftLine = memo(function DraftLine({
             },
           ]}
         />
-        <Muted style={{ width: 26 }}>{line.unit ?? ''}</Muted>
         {canEdit ? (
           <Pressable
             onPress={() => onChange(line.id, { removed: true })}
@@ -523,6 +525,7 @@ function AddLine({ noteId }: { noteId: string }) {
 }
 
 const FILES: { format: TransferFile; label: string }[] = [
+  { format: 'pdf', label: 'PDF i wydruk' },
   { format: 'xml', label: 'XML dla sklepu' },
   { format: 'xlsx', label: 'Excel' },
   { format: 'proto', label: 'Protokół' },
@@ -540,7 +543,7 @@ function CreatedView({ note }: { note: TransferNote }) {
     setSharing(format)
     try {
       const file = await downloadToCache(transferFilePath(storeId, note.id, format), `MM.${format}`)
-      await Sharing.shareAsync(file.uri, { mimeType: file.type, dialogTitle: 'Wyślij albo zapisz plik MM' })
+      await Sharing.shareAsync(file.uri, { mimeType: file.type, dialogTitle: 'Wydrukuj, wyślij albo zapisz plik MM' })
     } catch (error) {
       Alert.alert('Nie udało się pobrać pliku', error instanceof ApiError ? error.message : 'Spróbuj ponownie.')
     } finally {
@@ -560,7 +563,7 @@ function CreatedView({ note }: { note: TransferNote }) {
             <Muted style={styles.numbers}>EAN {item.ean ?? 'brak'}</Muted>
           </View>
           <Text style={[styles.numbers, { color: t.text, fontSize: 15, fontWeight: '600' }]}>
-            {item.quantity === null ? '' : quantityText(item.quantity)} {item.unit ?? ''}
+            {item.quantity === null ? '' : quantityText(item.quantity)}
           </Text>
         </View>
       )}
@@ -796,9 +799,7 @@ const CorrectionLine = memo(function CorrectionLine({
     <View style={[styles.line, styles.lineTop, { borderColor: t.border }]}>
       <View style={{ flex: 1, gap: 2 }}>
         <Text style={{ color: t.text, fontSize: 15, fontWeight: '600' }}>{line.name ?? line.itm8}</Text>
-        <Muted style={styles.numbers}>
-          Na MM: {quantityText(line.quantity)} {line.unit ?? ''}
-        </Muted>
+        <Muted style={styles.numbers}>Na MM: {quantityText(line.quantity)}</Muted>
         {difference ? (
           <Text style={[styles.numbers, { color: difference < 0 ? t.danger : t.up, fontSize: 14, fontWeight: '700' }]}>
             Zmiana: {difference > 0 ? '+' : ''}

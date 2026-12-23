@@ -3,6 +3,7 @@ import {
   ArrowLeftIcon,
   KeyRoundIcon,
   LayoutDashboardIcon,
+  LockKeyholeIcon,
   LogOutIcon,
   MenuIcon,
   MonitorIcon,
@@ -30,11 +31,13 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { SwitchAccountDialog } from '@/features/auth/AccountSwitcher'
 import { useCan, useCurrentUser, useLogout } from '@/features/auth/api'
 import { useIdleLock } from '@/features/auth/use-idle-lock'
+import { LOCK_KEY, useLockScreen, useLockShortcut } from '@/features/auth/use-lock-screen'
 import { useWorkdayLock } from '@/features/auth/use-workday-lock'
 import { usePriceControlWatcher } from '@/features/data-entry/price-control-watch'
 import { FileQueueBanner } from '@/features/file-queue/FileQueueBanner'
@@ -89,6 +92,8 @@ function AccountLayout() {
   useChatNotifications()
   useWorkdayLock()
   useIdleLock()
+  // F9: blokada ekranu od razu, powrót PIN-em.
+  useLockShortcut()
   const mobileNavOpen = useAppSelector((state) => state.ui.mobileNavOpen)
   const dispatch = useAppDispatch()
   const location = useLocation()
@@ -413,6 +418,7 @@ function SidebarLink({
 function UserMenu() {
   const me = useCurrentUser()
   const logout = useLogout()
+  const lockScreen = useLockScreen()
   const navigate = useNavigate()
   const [switchOpen, setSwitchOpen] = useState(false)
 
@@ -457,6 +463,11 @@ function UserMenu() {
           <DropdownMenuItem onClick={() => setSwitchOpen(true)}>
             <UsersRoundIcon />
             Zmień konto
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => void lockScreen()}>
+            <LockKeyholeIcon />
+            Zablokuj ekran
+            <DropdownMenuShortcut>{LOCK_KEY}</DropdownMenuShortcut>
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <ThemeOptions />

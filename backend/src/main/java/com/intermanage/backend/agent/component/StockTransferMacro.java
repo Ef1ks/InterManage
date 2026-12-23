@@ -11,8 +11,12 @@ import com.intermanage.backend.importguide.component.ReportSaveMacro;
 
 /**
  * Przesunięcie stanu w Mercalys (St.Mag., st-e041): EAN i ilość każdego artykułu (minus = ze stanu, plus = na stan),
- * przycisk przeniesienia, Tak przy zmianie stanu i Tak przy wydruku. To samo co „Przeniesienie” ze schowka
+ * przycisk przeniesienia, Tak przy zmianie stanu i odpowiedź na pytanie o wydruk. To samo co „Przeniesienie” ze schowka
  * ({@code transfer-macro.ts}); ekran i identyfikatory zmieniamy w obu miejscach.
+ *
+ * <p>Z wydrukiem PDF z danymi transakcji idzie do drukarki i się zamyka (otwarty zostawałby na komputerze, przy którym
+ * nikogo nie ma), bez wydruku makro odpowiada Nie i PDF-a nie ma. Drukowanie jest już po kroku potwierdzenia, żeby
+ * kłopot z PDF-em nie podważał przeniesienia.
  *
  * <p>Mercalys przenosi wartość FIFO artykułów na minusie na artykuły na plusie tej samej operacji, więc pary z asystenta
  * idą osobnymi operacjami. Operacja to {@value #STEPS} kroki ({@link MacroSteps}): wpisanie (do pytania „Czy chcesz
@@ -35,11 +39,14 @@ public final class StockTransferMacro {
     private static final String TRANSFER_BUTTON = "btnB4_TranfertStock_LnkBouton";
     private static final String CONFIRM_TEXT = "zmieni";
     private static final String PRINT_TEXT = "wydrukowa";
+    private static final String PDF_WINDOW = "ahk_class AcrobatSDIWindow";
+    private static final int PDF_TIMEOUT_MS = 30000;
     private static final int PAGE_TIMEOUT_MS = 30000;
     /** Po kliku w menu na otwartym już ekranie: bez przerwy kod trafiłby na starą stronę. */
     private static final int AFTER_MENU_MS = 1500;
     /** Dłużej niż w makrze ze schowka (300 ms): przy komputerze nikt nie widzi, że wolny program zgubił wpis. */
     private static final int AFTER_FIELD_MS = 1000;
+    private static final String PRINT_LINE = "PDFPRINTALL|" + PDF_WINDOW + "|" + PDF_TIMEOUT_MS;
     private static final Pattern EAN = Pattern.compile("\\d{1,13}");
 
     /** Artykuł operacji; ilość na minusie schodzi ze stanu. */
@@ -54,15 +61,22 @@ public final class StockTransferMacro {
     private StockTransferMacro() {
     }
 
-    /** Każdy element listy to osobne przesunięcie w Mercalys. */
-    public static String build(List<List<Item>> transfers) {
+    /** Każdy element listy to osobne przesunięcie w Mercalys; {@code print}: drukuje dane transakcji i zamyka PDF. */
+    public static String build(List<List<Item>> transfers, boolean print) {
         List<String> out = new ArrayList<>();
         out.add("# Przeniesienie stanów: " + transfers.size());
         out.add(ReportSaveMacro.OPEN_LINE);
+        if (print) {
+            // PDF otwarty wcześniej nie ma iść do drukarki razem z przeniesieniem.
+            out.add("WINCLOSEALL|" + PDF_WINDOW + "|0");
+        }
         for (int index = 0; index < transfers.size(); index++) {
             List<Item> items = transfers.get(index);
             String number = (index + 1) + " z " + transfers.size();
             out.add(MacroSteps.step("wpisanie artykułów, przeniesienie " + number));
+            if (print && index > 0) {
+                out.add(PRINT_LINE);
+            }
             out.add("WEBENSURE|" + WINDOW + "|" + MENU_ITEM + "|" + STOCK_TAB);
             out.add("WEBCLICK|" + WINDOW + "|" + MENU_ITEM);
             out.add("SLEEP|" + AFTER_MENU_MS);
@@ -82,10 +96,13 @@ public final class StockTransferMacro {
             out.add(MacroSteps.step("potwierdzenie, przeniesienie " + number));
             out.add("WEBCLICK|" + DIALOG + "|Oui");
             out.add("WEBWAIT|" + DIALOG + "|Oui|" + PRINT_TEXT + "|" + PAGE_TIMEOUT_MS);
-            out.add("WEBCLICK|" + DIALOG + "|Oui");
+            out.add("WEBCLICK|" + DIALOG + "|" + (print ? "Oui" : "Non"));
             out.add("SLEEP|" + AFTER_MENU_MS);
         }
         out.add(MacroSteps.END);
+        if (print) {
+            out.add(PRINT_LINE);
+        }
         out.add("WINMIN|" + ReportSaveMacro.PROGRAM_WINDOW);
         return String.join("\r\n", out) + "\r\n";
     }

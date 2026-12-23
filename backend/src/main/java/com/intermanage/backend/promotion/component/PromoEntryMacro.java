@@ -77,7 +77,14 @@ public final class PromoEntryMacro {
     private static final int DATE_CHECK = 2000;
     /** Między datą początku a końca. */
     private static final int BEFORE_END_DATE = 1000;
+    /** Po EAN-ie, gdy pola mają jeszcze dane poprzedniego artykułu, więc nie widać, że nowy się wczytał. */
     private static final int AFTER_EAN = 800;
+    /** Po wczytaniu artykułu strona ustawia jeszcze kursor. */
+    private static final int AFTER_LOAD = 200;
+    /** Tyle makro czeka na artykuł przy wolnym Mercalysie; wczytany ma podpowiedziany początek zakupu. */
+    private static final int SLOW_ARTICLE = 15000;
+    /** Tyle makro czeka na wpisany koniec sprzedaży, zanim wypełni pola artykułu drugi raz. */
+    private static final int SALE_END_CHECK = 2000;
     private static final int AFTER_SAVE = 1500;
     private static final int EXISTING_CHECK = 3000;
     private static final int BEFORE_BACK = 500;
@@ -227,27 +234,71 @@ public final class PromoEntryMacro {
 
     private static void article(List<String> out, Item item, LocalDate purchaseStart, int index, int count) {
         String price = item.price().setScale(2, RoundingMode.HALF_UP).toPlainString().replace('.', ',');
-        String vatLabel = "VAT_OK_" + (index + 1);
-        String fixLabel = "VAT_FIX_" + (index + 1);
-        String purchaseLabel = "ZAKUP_OK_" + (index + 1);
-        String purchaseFixLabel = "ZAKUP_FIX_" + (index + 1);
+        String number = "_" + (index + 1);
         out.add(MacroSteps.step("EAN " + item.ean() + ", " + price + " zł do " + item.dateTo()));
         out.add("# Artykuł " + (index + 1) + "/" + count + ", EAN " + item.ean() + ": " + price + " do " + item.dateTo());
         out.add(lateQuestion());
         out.add("WEBWAIT|" + WINDOW + "|" + ARTICLE_FIELD + "||" + PAGE_TIMEOUT_MS);
-        out.add("WEBKEY|" + WINDOW + "|" + ARTICLE_FIELD + "|^a" + item.ean() + "{Enter}");
+        // Puste pole VAT przed EAN-em: jego wypełnienie znaczy, że artykuł się wczytał, więc stała przerwa jest zbędna.
+        String enter = "WEBKEY|" + WINDOW + "|" + ARTICLE_FIELD + "|^a" + item.ean() + "{Enter}";
+        out.add("WEBIFVALUE|" + WINDOW + "|" + VAT_FIELD + "|^[1-9]$|EAN_PUSTE" + number + "|0");
+        out.add(enter);
         out.add("SLEEP|" + AFTER_EAN);
+        out.add(jump("EAN_OK" + number));
+        out.add("LABEL|EAN_PUSTE" + number);
+        out.add(enter);
+        out.add("LABEL|EAN_OK" + number);
+        articleFields(out, item, purchaseStart, number);
+        // Strona przeładowana w trakcie wpisywania gubi wpisy (sklep 10023, 23.12.2026: artykuł wczytany, pola puste, a
+        // makro stanęło na końcu sprzedaży): po wczytaniu strony pola artykułu drugi raz.
+        out.add("WEBIFVALUE|" + WINDOW + "|" + SALE_END_FIELD + "|" + datePattern(item.dateTo()) + "|POLA_PONOWNIE" + number
+                + "|" + SALE_END_CHECK);
+        out.add(jump("POLA_OK" + number));
+        out.add("LABEL|POLA_PONOWNIE" + number);
+        out.add("WEBWAIT|" + WINDOW + "|" + SALE_END_FIELD + "||" + PAGE_TIMEOUT_MS);
+        out.add("SLEEP|" + AFTER_EAN);
+        articleFields(out, item, purchaseStart, number + "_B");
+        out.add("WEBVALUE|" + WINDOW + "|" + SALE_END_FIELD + "|" + datePattern(item.dateTo()));
+        out.add("LABEL|POLA_OK" + number);
+        out.add("WEBKEY|" + WINDOW + "|" + PRICE_FIELD + "|^a" + price + "{Enter}");
+        out.add("WEBDIALOG|" + DIALOG + "|" + QUESTIONS + "|Oui|" + LOSS_DIALOG_TIMEOUT_MS);
+        out.add("WEBDIALOG|" + DIALOG + "|" + QUESTIONS + "|Oui|" + LOSS_DIALOG_TIMEOUT_MS);
+        out.add("WEBWAIT|" + DIALOG + "|Oui|" + CREATE_TEXT + "|" + PAGE_TIMEOUT_MS);
+        out.add("WEBCLICK|" + DIALOG + "|Oui");
+        // Pytanie o inną stawkę promocyjną przychodzi też dopiero po „Utworzyć zapis ?” („…zamieniona przez tę, którą
+        // potwierdzasz”), w ciągu sekundy: czekanie na nie zastępuje przerwę na przeładowanie strony, a spóźnione łapie sprawdzenie przed
+        // kolejnym artykułem i przed Powrót.
+        out.add("WEBDIALOG|" + DIALOG + "|" + QUESTIONS + "|Oui|" + QUESTION_AFTER_SAVE);
+        out.add("SLEEP|" + AFTER_QUESTION);
+    }
+
+    /** Stawka VAT, początek zakupu i koniec sprzedaży wczytanego artykułu; {@code suffix}: końcówka etykiet. */
+    private static void articleFields(List<String> out, Item item, LocalDate purchaseStart, String suffix) {
+        String vatLabel = "VAT_OK" + suffix;
+        String fixLabel = "VAT_FIX" + suffix;
+        String slowLabel = "WOLNO" + suffix;
+        String typeLabel = "VAT_WPISZ" + suffix;
+        String purchaseLabel = "ZAKUP_OK" + suffix;
+        String purchaseFixLabel = "ZAKUP_FIX" + suffix;
         // Wczytany artykuł ma kod stawki w polu VAT: wtedy od razu dalej, bez czekania na okno, które przychodzi rzadko.
-        // Pole puste albo z 0 = komunikat o kodzie CN: Fermer i kod stawki artykułu; bez znanej stawki makro staje na
-        // sprawdzeniu pola, zamiast zapisać promocję z VAT 0.
+        // Pole puste albo z 0 = komunikat o kodzie CN albo artykuł jeszcze się wczytuje: Fermer, czekanie na podpowiedziany
+        // początek zakupu i dopiero kod stawki artykułu; bez znanej stawki makro staje na sprawdzeniu pola, zamiast
+        // zapisać promocję z VAT 0.
         out.add("WEBIFVALUE|" + WINDOW + "|" + VAT_FIELD + "|^[1-9]$|" + fixLabel + "|" + VAT_LOAD);
         out.add(jump(vatLabel));
         out.add("LABEL|" + fixLabel);
         out.add("WEBDIALOG|" + DIALOG + "|" + CN_TEXT + "|" + CN_CLOSE_BUTTON + "|" + CN_DIALOG);
+        out.add("WEBIFVALUE|" + WINDOW + "|" + PURCHASE_START_FIELD + "|\\d|" + slowLabel + "|" + SLOW_ARTICLE);
+        out.add("LABEL|" + slowLabel);
+        out.add("WEBDIALOG|" + DIALOG + "|" + CN_TEXT + "|" + CN_CLOSE_BUTTON + "|0");
+        out.add("WEBIFVALUE|" + WINDOW + "|" + VAT_FIELD + "|^[1-9]$|" + typeLabel + "|0");
+        out.add(jump(vatLabel));
+        out.add("LABEL|" + typeLabel);
         out.add(item.vatCode() != null ? "WEBKEY|" + WINDOW + "|" + VAT_FIELD + "|^a" + item.vatCode() + "{Tab}"
                 : "# Brak stawki VAT artykułu w kartotece");
         out.add("WEBVALUE|" + WINDOW + "|" + VAT_FIELD + "|^[1-9]$");
         out.add("LABEL|" + vatLabel);
+        out.add("SLEEP|" + AFTER_LOAD);
         // Komunikat przy stawce w polu („VAT … nie jest już dozwolony”): sprawdzenie bez czekania.
         out.add("WEBDIALOG|" + DIALOG + "|" + CN_TEXT + "|" + CN_CLOSE_BUTTON + "|0");
         // Pusty początek zakupu (rzadko, przy lagach): makro wpisuje początek operacji. Wypełnione pole = od razu dalej.
@@ -259,17 +310,6 @@ public final class PromoEntryMacro {
         out.add("WEBVALUE|" + WINDOW + "|" + PURCHASE_START_FIELD + "|" + datePattern(purchaseStart));
         out.add("LABEL|" + purchaseLabel);
         out.add("WEBKEY|" + WINDOW + "|" + SALE_END_FIELD + "|^a" + mercalysDate(item.dateTo()) + "{Tab}");
-        out.add("WEBVALUE|" + WINDOW + "|" + SALE_END_FIELD + "|" + datePattern(item.dateTo()));
-        out.add("WEBKEY|" + WINDOW + "|" + PRICE_FIELD + "|^a" + price + "{Enter}");
-        out.add("WEBDIALOG|" + DIALOG + "|" + QUESTIONS + "|Oui|" + LOSS_DIALOG_TIMEOUT_MS);
-        out.add("WEBDIALOG|" + DIALOG + "|" + QUESTIONS + "|Oui|" + LOSS_DIALOG_TIMEOUT_MS);
-        out.add("WEBWAIT|" + DIALOG + "|Oui|" + CREATE_TEXT + "|" + PAGE_TIMEOUT_MS);
-        out.add("WEBCLICK|" + DIALOG + "|Oui");
-        // Pytanie o inną stawkę promocyjną przychodzi też dopiero po „Utworzyć zapis ?” („…zamieniona przez tę, którą
-        // potwierdzasz”), w ciągu sekundy: czekanie na nie zastępuje przerwę na przeładowanie strony, a spóźnione łapie sprawdzenie przed
-        // kolejnym artykułem i przed Powrót.
-        out.add("WEBDIALOG|" + DIALOG + "|" + QUESTIONS + "|Oui|" + QUESTION_AFTER_SAVE);
-        out.add("SLEEP|" + AFTER_QUESTION);
     }
 
     /**

@@ -28,6 +28,7 @@ import {
   positions,
   TRANSFER_LIST,
   TransferNoteStatus,
+  TransferPrintButtons,
   transferTitle,
   useTransferCopies,
 } from './transfer-notes'
@@ -299,7 +300,6 @@ function DraftLine({
           key={line.quantity}
           label={`Ilość: ${name}`}
           value={line.quantity}
-          unit={line.unit}
           signed={reversal}
           disabled={!canEdit || change.isPending}
           onSave={(quantity) => update({ quantity })}
@@ -323,12 +323,15 @@ function DraftLine({
           {line.readNote}
         </p>
       )}
-      {line.itm8 && line.unit?.startsWith('szt') && line.quantity !== null && !Number.isInteger(line.quantity) && (
-        <p className="flex items-start gap-1 text-sm font-medium text-amber-900 dark:text-amber-200">
-          <CircleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
-          Towar na sztuki, a ilość jest z przecinkiem
-        </p>
-      )}
+      {line.itm8 &&
+        line.unit?.toLowerCase().startsWith('szt') &&
+        line.quantity !== null &&
+        !Number.isInteger(line.quantity) && (
+          <p className="flex items-start gap-1 text-sm font-medium text-amber-900 dark:text-amber-200">
+            <CircleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
+            Towar na sztuki, a ilość jest z przecinkiem
+          </p>
+        )}
       {!line.itm8 && canEdit && (
         <div className="grid gap-2">
           <p className="text-sm font-medium">
@@ -384,14 +387,12 @@ function DraftLine({
 function QuantityInput({
   label,
   value,
-  unit,
   signed,
   disabled,
   onSave,
 }: {
   label: string
   value: number | null
-  unit: string | null
   signed: boolean
   disabled: boolean
   onSave: (value: number) => void
@@ -428,7 +429,6 @@ function QuantityInput({
           value === null && 'border-amber-500 dark:border-amber-600',
         )}
       />
-      <span className="w-7 text-xs text-muted-foreground">{unit}</span>
     </div>
   )
 }
@@ -541,8 +541,9 @@ function CreatedView({ storeId, note }: { storeId: string; note: TransferNote })
       </NoteHeader>
       {note.approvedAt && (
         <section className="grid gap-2">
-          <h3 className="font-medium">Pliki do pobrania</h3>
+          <h3 className="font-medium">Wydruk i pliki</h3>
           <div className="flex flex-wrap gap-2">
+            <TransferPrintButtons storeId={storeId} note={note} />
             {FILES.map(({ format, label }) => (
               <Button key={format} variant="outline" onClick={() => void download(format)}>
                 <DownloadIcon data-icon="inline-start" />
@@ -567,7 +568,7 @@ function CreatedView({ storeId, note }: { storeId: string; note: TransferNote })
               <p className="text-xs text-muted-foreground tabular-nums">EAN {line.ean}</p>
             </div>
             <span className="text-sm font-medium whitespace-nowrap tabular-nums">
-              {line.quantity !== null && quantityText(line.quantity)} {line.unit}
+              {line.quantity !== null && quantityText(line.quantity)}
             </span>
           </li>
         ))}
@@ -710,9 +711,7 @@ function CorrectionView({
                           </span>
                           <span className="text-xs text-muted-foreground">EAN {line.ean}</span>
                         </td>
-                        <td className="px-2 py-2 text-right whitespace-nowrap">
-                          {quantityText(line.quantity)} {line.unit}
-                        </td>
+                        <td className="px-2 py-2 text-right whitespace-nowrap">{quantityText(line.quantity)}</td>
                         <td className="px-2 py-2 text-right">
                           <Input
                             aria-label={`Ma zostać: ${line.name ?? line.itm8}`}

@@ -69,6 +69,10 @@ public class AssistantMessage {
     @Column(name = "transfer_proposals", updatable = false, columnDefinition = "text")
     private String transferProposals;
 
+    /** Propozycje usunięcia artykułu (JSON, V320). */
+    @Column(name = "delete_proposals", updatable = false, columnDefinition = "text")
+    private String deleteProposals;
+
     /** MM: id szkiców i czy otworzyć listę MM (JSON, V316). */
     @Column(name = "transfer_notes", updatable = false, columnDefinition = "text")
     private String transferNotes;
@@ -100,8 +104,8 @@ public class AssistantMessage {
 
     public AssistantMessage(UUID conversationId, AssistantRole role, String content, String articles,
             String toolCalls, String codeProposals, String articleProposals, String pluProposals,
-            String promoProposals, String saleFixProposals, String transferProposals, String transferNotes,
-            String choice, String reports, String dataTables, Integer totalTokens) {
+            String promoProposals, String saleFixProposals, String transferProposals, String deleteProposals,
+            String transferNotes, String choice, String reports, String dataTables, Integer totalTokens) {
         this.conversationId = conversationId;
         this.role = role;
         this.content = content;
@@ -113,6 +117,7 @@ public class AssistantMessage {
         this.promoProposals = promoProposals;
         this.saleFixProposals = saleFixProposals;
         this.transferProposals = transferProposals;
+        this.deleteProposals = deleteProposals;
         this.transferNotes = transferNotes;
         this.choice = choice;
         this.reports = reports;
@@ -167,6 +172,10 @@ public class AssistantMessage {
 
     public String getTransferProposals() {
         return transferProposals;
+    }
+
+    public String getDeleteProposals() {
+        return deleteProposals;
     }
 
     public String getTransferNotes() {

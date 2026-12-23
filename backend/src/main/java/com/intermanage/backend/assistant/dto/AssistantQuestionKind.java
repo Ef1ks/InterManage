@@ -5,6 +5,7 @@ public enum AssistantQuestionKind {
     CODES, ARTICLES, PLU, PROMOTIONS,
     /** Naprawa karty artykułu (jednostka, Przejście na kasy, VAT). */
     SALE_FIX,
+    ARTICLE_DELETE,
     /** Przeniesienie stanu między artykułami. */
     TRANSFER,
     /** Szkic MM do uzupełnienia i utworzenia. */

@@ -337,18 +337,21 @@ class ProduceOrderIntegrationTests {
         String line = jdbc.queryForObject("""
                 insert into produce_leaflet_lines (id, form_id, line_no, code, name, sale_price, card_price, kind_id,
                     name_keys)
-                select gen_random_uuid(), ?::uuid, 1, '1108515', 'BORÓWKA SHAKER 125G', 9.99, 7.99, k.id,
+                select gen_random_uuid(), ?::uuid, 1, '1108515', 'BORÓWKA SHAKER 125G', 2.49, 1.31, k.id,
                     array[n.name_key]
                 from produce_kinds k join produce_kind_names n on n.kind_id = k.id and n.sample_name = 'BOROWKA 125G'
                 returning id""", String.class, form);
-        // 2 dni po 2 kg, razy 1,25 za promocję.
+        // 2 dni po 2 kg; połowa rodzaju z kartą o połowę tańsza (1,31 zamiast 2,63 zł), więc schodzi 2,1 raza lepiej.
         mvc.perform(proposal())
-                .andExpect(jsonPath(BLUEBERRY + ".quantity", contains(5.0)))
+                .andExpect(jsonPath(BLUEBERRY + ".quantity", contains(6.2)))
                 .andExpect(jsonPath(BLUEBERRY + ".flags[*]", hasItem("PROMOTION")))
-                .andExpect(jsonPath(BLUEBERRY + ".promotions[0].cardPrice", contains(7.99)))
+                .andExpect(jsonPath(BLUEBERRY + ".promotions[0].cardPrice", contains(1.31)))
                 .andExpect(jsonPath(BLUEBERRY + ".articles[?(@.itm8 == '" + SMALL + "')].promotion", contains(true)))
                 .andExpect(jsonPath(BLUEBERRY + ".articles[?(@.itm8 == '" + LARGE + "')].promotion", contains(false)))
                 .andExpect(jsonPath("$.items[?(@.name == 'Marchew')].quantity", contains(11)));
+        // Gazetka bez niższej ceny prawie nie zmienia sprzedaży.
+        jdbc.update("update produce_leaflet_lines set sale_price = 7.99, card_price = null where id = ?::uuid", line);
+        mvc.perform(proposal()).andExpect(jsonPath(BLUEBERRY + ".quantity", contains(4.1)));
         mvc.perform(put(path("/leaflets/lines/" + line + "/kind")).cookie(owner).with(csrf())
                 .contentType(MediaType.APPLICATION_JSON).content("{\"kindId\":null}")).andExpect(status().isOk());
         mvc.perform(proposal()).andExpect(jsonPath(BLUEBERRY + ".quantity", contains(4.0)))

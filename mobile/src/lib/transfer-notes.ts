@@ -79,7 +79,7 @@ export type TransferSource = {
 type TransferTargets = { orders: TransferOrder[]; stores: { id: string; number: string; name: string }[] }
 
 export type LineChange = { code?: string; quantity?: number; removed?: boolean }
-export type TransferFile = 'xml' | 'xlsx' | 'proto'
+export type TransferFile = 'pdf' | 'xml' | 'xlsx' | 'proto'
 
 const ACTIVE_REFRESH_MS = 5_000
 

@@ -6916,6 +6916,7 @@ export type AgentMacroJob = {
     | 'CODE_LINK'
     | 'SALE_FIX'
     | 'STOCK_TRANSFER'
+    | 'ARTICLE_DELETE'
     | 'SUPPLIER_ORIGIN'
     | 'BASE_CARDS'
   title: string

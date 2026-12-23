@@ -52,6 +52,7 @@ import com.intermanage.backend.store.repository.StoreRepository;
 import com.intermanage.backend.store.service.StoreFileQueueService;
 import com.intermanage.backend.transfernote.component.NameSimilarity;
 import com.intermanage.backend.transfernote.component.TransferArticles;
+import com.intermanage.backend.transfernote.component.TransferNotePdf;
 import com.intermanage.backend.transfernote.component.TransferStores;
 import com.intermanage.backend.transfernote.dto.TransferNoteRequests;
 import com.intermanage.backend.transfernote.dto.TransferNoteResponse;
@@ -99,6 +100,7 @@ public class TransferNoteService {
     private final AgentMacroService macros;
     private final TransferNoteMapper mapper;
     private final XlsxWriter xlsx;
+    private final TransferNotePdf pdf;
     private final LiveEvents live;
     private final JsonMapper json;
     private final TransactionTemplate transaction;
@@ -108,7 +110,8 @@ public class TransferNoteService {
             DeliOrderService deliOrders, StoreRepository stores, TransferStores transferStores,
             AppUserRepository users, DataEntryProtocolService protocolFiles, StoreFileQueueService fileQueue,
             ProtocolMacroService protocolMacros, AgentMacroService macros, TransferNoteMapper mapper,
-            XlsxWriter xlsx, LiveEvents live, JsonMapper json, TransactionTemplate transaction) {
+            XlsxWriter xlsx, TransferNotePdf pdf, LiveEvents live, JsonMapper json,
+            TransactionTemplate transaction) {
         this.notes = notes;
         this.lines = lines;
         this.articles = articles;
@@ -124,6 +127,7 @@ public class TransferNoteService {
         this.macros = macros;
         this.mapper = mapper;
         this.xlsx = xlsx;
+        this.pdf = pdf;
         this.live = live;
         this.json = json;
         this.transaction = transaction;
@@ -336,7 +340,7 @@ public class TransferNoteService {
 
     void set(TransferNoteLine line, TransferArticles.Article article) {
         Product product = article.product();
-        line.article(product.getItm8(), product.getEan(), product.getName(), product.getUnit(), article.unitNet(),
+        line.article(product.getItm8(), product.getEan(), product.getName(), article.unit(), article.unitNet(),
                 article.vatPercent());
     }
 
@@ -581,7 +585,10 @@ public class TransferNoteService {
     public record ExportFile(String fileName, String contentType, byte[] content) {
     }
 
-    /** Utworzona MM do pobrania: {@code proto} (protokół Mercalys), {@code xlsx} albo {@code xml} dla innego sklepu. */
+    /**
+     * Utworzona MM do pobrania: {@code proto} (protokół Mercalys), {@code pdf} do druku, {@code xlsx}
+     * albo {@code xml} dla innego sklepu.
+     */
     public ExportFile export(UUID storeId, UUID id, String format) {
         return transaction.execute(status -> {
             TransferNote note = load(storeId, id);
@@ -595,6 +602,13 @@ public class TransferNoteService {
             return switch (format) {
                 case "proto" -> new ExportFile(note.getFileName(), ProtoFile.CONTENT_TYPE, ProtoFile.content(content
                         .stream().map(line -> new ProtoFile.Line(line.ean(), line.quantity())).toList(), true));
+                case "pdf" -> new ExportFile(name + ".pdf", "application/pdf", pdf.pdf(new TransferNotePdf.Print(
+                        note.getKind() == TransferNoteKind.REVERSAL ? "Poprawa ruchu międzymagazynowego (MM)"
+                                : "Ruch międzymagazynowy (MM)",
+                        number, approvedDay(note), label(store), note.getTargetName(),
+                        status(note).equals("CANCELLED"),
+                        content.stream().map(line -> new TransferNotePdf.Line(line.name(), line.ean(), line.itm8(),
+                                line.quantity(), line.unitNet())).toList())));
                 case "xlsx" -> new ExportFile(name + ".xlsx",
                         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", xlsx(content));
                 case "xml" -> new ExportFile(name + ".xml", "application/xml", InvoiceXml.write(

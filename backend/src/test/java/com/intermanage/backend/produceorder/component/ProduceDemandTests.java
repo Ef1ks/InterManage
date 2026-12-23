@@ -130,10 +130,45 @@ class ProduceDemandTests {
         Set<LocalDate> both = new java.util.HashSet<>(past);
         both.addAll(WEEK);
         Forecast promoted = forecast(store(day -> past.contains(day) ? 30 : 10, both), List.of(), null);
-        // 7 dni po 3× dociągnięte do 1,25× z 7 dni (2,12), a że promocja była w ostatnich 2 tygodniach, jej dni ważą
-        // jeszcze raz, świeże mocniej.
-        assertThat(promoted.promoFactor()).isBetween(2.3, 2.7);
-        assertThat(promoted.sum(WEEK)).isBetween(70 * 2.3, 70 * 2.7);
+        // Ceny nie znamy, więc 1,25×, a 8 niedawnych dni po 3× poprawia to do około 2,1×.
+        assertThat(promoted.promoFactor()).isBetween(1.9, 2.4);
+        assertThat(promoted.sum(WEEK)).isBetween(70 * 1.9, 70 * 2.4);
+    }
+
+    /** Marchew z kartą 17.12.2026: pierwsza głęboka obniżka, więc mnożnik musi dać sama cena, bez historii. */
+    @Test
+    void deeperPriceCutRaisesTheForecastBeforeItStarts() {
+        Set<LocalDate> promotion = Set.copyOf(WEEK);
+        StoreSales own = store(day -> 10, promotion);
+        assertThat(forecast(own, List.of(), null).promoFactor()).isCloseTo(1.25, within(0.01));
+        assertThat(forecast(own.withLifts(lifts(WEEK, 1.5)), List.of(), null).promoFactor()).isCloseTo(1.5, within(0.01));
+        Forecast deep = forecast(own.withLifts(lifts(WEEK, 3)), List.of(), null);
+        assertThat(deep.promoFactor()).isCloseTo(3, within(0.01));
+        assertThat(deep.sum(WEEK)).isCloseTo(210, within(12d));
+        // Mnożnik dotyczy tylko dni promocji.
+        assertThat(forecast(store(day -> 10, Set.of()).withLifts(lifts(WEEK, 3)), List.of(), null).sum(WEEK))
+                .isCloseTo(70, within(4d));
+    }
+
+    @Test
+    void pastPromotionsCorrectThePriceEffect() {
+        List<LocalDate> past = LAST.minusDays(13).datesUntil(LAST.minusDays(6)).toList();
+        Set<LocalDate> both = new java.util.HashSet<>(past);
+        both.addAll(WEEK);
+        Map<Key, Map<LocalDate, Double>> lifts = lifts(both, 2);
+        double weak = forecast(store(day -> past.contains(day) ? 12 : 10, both).withLifts(lifts), List.of(), null)
+                .promoFactor();
+        double expected = forecast(store(day -> past.contains(day) ? 20 : 10, both).withLifts(lifts), List.of(), null)
+                .promoFactor();
+        double strong = forecast(store(day -> past.contains(day) ? 40 : 10, both).withLifts(lifts), List.of(), null)
+                .promoFactor();
+        assertThat(expected).isCloseTo(2, within(0.15));
+        assertThat(weak).isBetween(1.2, 1.8);
+        assertThat(strong).isBetween(2.5, 3.7);
+    }
+
+    private static Map<Key, Map<LocalDate, Double>> lifts(java.util.Collection<LocalDate> days, double lift) {
+        return Map.of(KIND, days.stream().collect(Collectors.toMap(day -> day, day -> lift)));
     }
 
     @Test
@@ -141,9 +176,34 @@ class ProduceDemandTests {
         // Jak mandarynki w grudniu 2026: obniżka z 11 zł na 3,5 zł, od 5 dni schodzi 8 razy więcej, promocja trwa dalej.
         Set<LocalDate> promotion = new java.util.HashSet<>(LAST.minusDays(4).datesUntil(LAST.plusDays(1)).toList());
         promotion.addAll(WEEK);
-        Forecast forecast = forecast(store(day -> promotion.contains(day) ? 80 : 10, promotion), List.of(), null);
+        Forecast forecast = forecast(store(day -> promotion.contains(day) ? 80 : 10, promotion)
+                .withLifts(lifts(promotion, 1.05 * 11 / 3.5)), List.of(), null);
         assertThat(forecast.promoFactor()).isGreaterThan(5);
         assertThat(forecast.sum(WEEK)).isGreaterThan(7 * 10 * 5);
+    }
+
+    /** Ziemniaki luzem z września 2026: tanieją bez żadnej promocji i nikt nie wie, do kiedy. */
+    @Test
+    void lowPriceWithoutPromotionGoesOn() {
+        Set<LocalDate> cheap = Set.copyOf(LAST.minusDays(5).datesUntil(LAST.plusDays(1)).toList());
+        ToDoubleFunction<LocalDate> sales = day -> cheap.contains(day) ? 60 : 10;
+        assertThat(cheaper(sales, cheap, Set.of()).sum(WEEK)).isGreaterThan(70 * 2.5);
+        // Ta sama obniżka z listy promocji, która skończyła się wczoraj: od jutra zwykła cena.
+        Forecast ended = cheaper(sales, cheap, cheap);
+        assertThat(ended.sum(WEEK)).isCloseTo(70, within(7d));
+        assertThat(ended.promoFactor()).isEqualTo(1);
+        // Cena już wróciła albo towaru od kilku dni nie ma.
+        Set<LocalDate> before = Set.copyOf(LAST.minusDays(9).datesUntil(LAST.minusDays(3)).toList());
+        assertThat(cheaper(day -> before.contains(day) ? 60 : 10, before, Set.of()).sum(WEEK)).isCloseTo(70, within(7d));
+        assertThat(cheaper(day -> before.contains(day) ? 60 : day.isAfter(LAST.minusDays(4)) ? 0 : 10, before, Set.of())
+                .promoFactor()).isEqualTo(1);
+    }
+
+    private static Forecast cheaper(ToDoubleFunction<LocalDate> kind, Set<LocalDate> discounts,
+            Set<LocalDate> promotions) {
+        StoreSales sales = store(kind, promotions);
+        return forecast(new StoreSales(sales.department(), sales.kinds(), sales.promotions(), Map.of(KIND, discounts),
+                Map.of()), List.of(), null);
     }
 
     @Test
@@ -286,8 +346,8 @@ class ProduceDemandTests {
         NavigableMap<LocalDate, Double> department = days(LAST.minusDays(450), LAST, day -> 1000);
         Forecast seen = new ProduceDemand(new StoreSales(department, kinds, Map.of()), List.of(), LAST, WEEK.getLast())
                 .forecast(KIND, null, WEEK);
-        Forecast discounted = new ProduceDemand(new StoreSales(department, kinds, Map.of(), Map.of(KIND, cut)), List.of(),
-                LAST, WEEK.getLast()).forecast(KIND, null, WEEK);
+        Forecast discounted = new ProduceDemand(new StoreSales(department, kinds, Map.of(), Map.of(KIND, cut),
+                Map.of()), List.of(), LAST, WEEK.getLast()).forecast(KIND, null, WEEK);
         assertThat(seen.sum(WEEK)).isGreaterThan(7 * 10 * 1.3);
         assertThat(discounted.sum(WEEK)).isCloseTo(70, within(7d));
     }
@@ -307,9 +367,9 @@ class ProduceDemandTests {
 
     @Test
     void bufferGrowsUntilTheNextPieceWouldRatherSpoil() {
-        // Trwałość 5 dni: do dostawy psuje się 4%, więc sprzedaż ma przekroczyć zamówienie w 1/1,04 = 3,8% przypadków.
+        // Trwałość 5 dni: do dostawy psuje się 4%, więc sprzedaż nie ma przekroczyć zamówienia w 0,7/0,74 = 94,6% przypadków.
         double error = Math.sqrt(1.1 * 20 * 20 * 3 + 0.145 * 300 * 300);
-        double times = 1.9 + (1 / 1.04 - 0.95) / 0.03 * 0.9;
+        double times = 1.3 + (0.7 / 0.74 - 0.9) / 0.05 * 0.6;
         assertThat(buffer(5, 200)).isCloseTo(times * error, within(0.001));
         assertThat(buffer(null, 200)).isEqualTo(buffer(5, 200));
         assertThat(buffer(2, 200)).isPositive().isLessThan(buffer(5, 200));

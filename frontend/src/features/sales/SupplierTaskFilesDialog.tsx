@@ -243,7 +243,7 @@ export function SupplierTaskFilesDialog({ storeId }: { storeId: string }) {
             {result?.archive && result.archiveName ? (
               <Button onClick={() => download(result.archive!, result.archiveName!, 'application/zip')}>
                 <DownloadIcon />
-                Pobierz wszystkie
+                Pobierz wszystkie w ZIP ({result.files.length})
               </Button>
             ) : (
               <Button

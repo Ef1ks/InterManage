@@ -42,6 +42,10 @@ export function useProduceProposal(storeId: string, dates: ProduceOrderDates, en
 export function useChangeProduceOrderSettings(storeId: string) {
   return useMutation({
     mutationFn: (useStock: boolean) => api<void>(`${path(storeId)}/settings`, { method: 'PUT', json: { useStock } }),
+    // Zmiana trwa do końca przeliczania, inaczej przełącznik wracałby na ten czas do starej wartości. Odświeżanie po
+    // zmianie już ruszyło (lib/query-client), więc czekamy na nie, zamiast pytać drugi raz.
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: [...key(storeId), 'proposal'] }, { cancelRefetch: false }),
   })
 }
 

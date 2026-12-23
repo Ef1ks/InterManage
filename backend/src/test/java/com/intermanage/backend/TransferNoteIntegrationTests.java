@@ -220,13 +220,33 @@ class TransferNoteIntegrationTests {
                 .andExpect(jsonPath("$.lines[1].removed").value(true));
         act(note, "approve", "{\"copies\":0}").andExpect(jsonPath("$.status").value("WAITING"));
         assertThat(export(note, "proto")).isEqualTo(kabanosy.ean() + "000003000\r\n");
+        assertThat(pdfText(note)).contains(kabanosy.ean(), "KABANOSY 1KG", "60,00", shopNumber)
+                .doesNotContain(pasztet.ean(), "ANULOWANA");
         act(note, "cancel", "{}").andExpect(jsonPath("$.status").value("CANCELLED"));
+        assertThat(pdfText(note)).contains("ANULOWANA");
         act(note, "restore", "{}").andExpect(jsonPath("$.status").value("FAILED"));
         act(note, "retry", "{}").andExpect(jsonPath("$.status").value("WAITING"));
         assertThat(jdbc.queryForObject("select count(*) from agent_macro_jobs where store_id = ?::uuid", Integer.class,
                 supplier)).isEqualTo(1);
 
         ask("show_transfer_notes", "{}").andExpect(jsonPath("$.answer.transferNotes.list").value(true));
+    }
+
+    @Test
+    void unitComesFromProductCodesNotFromArticleCard() throws Exception {
+        // Karta: kg. Kod, który idzie na MM, jest na sztuki, a inny kod artykułu na kg.
+        code(kabanosy, kabanosy.ean(), false, "szt.");
+        code(kabanosy, "5900000000017", true, "kg");
+        // Karta: szt. Kodu z karty nie ma w multikodach, więc liczy się priorytetowy.
+        code(pasztet, "5900000000024", true, "kg");
+        code(pasztet, "5900000000031", false, "szt.");
+        ask("update_transfer_note", "{\"note\":\"\",\"items\":[{\"code\":\"" + kabanosy.ean()
+                + "\",\"quantity\":2},{\"code\":\"" + pasztet.itm8() + "\",\"quantity\":1.5},{\"product\":"
+                + "\"sałatka jarzynowa\",\"quantity\":1}]}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.answer.transferNotes.notes[0].lines[0].unit").value("szt."))
+                .andExpect(jsonPath("$.answer.transferNotes.notes[0].lines[1].unit").value("kg"))
+                // Bez multikodów zostaje jednostka z karty.
+                .andExpect(jsonPath("$.answer.transferNotes.notes[0].lines[2].unit").value("kg"));
     }
 
     @Test
@@ -345,6 +365,14 @@ class TransferNoteIntegrationTests {
                 .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
     }
 
+    private String pdfText(String note) throws Exception {
+        byte[] pdf = mvc.perform(get(url("/" + note + "/export/pdf")).cookie(owner)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray();
+        try (var reader = new com.lowagie.text.pdf.PdfReader(pdf)) {
+            return new com.lowagie.text.pdf.parser.PdfTextExtractor(reader).getTextFromPage(1);
+        }
+    }
+
     private String url(String path) {
         return "/api/stores/" + supplier + "/transfer-notes" + path;
     }
@@ -382,6 +410,16 @@ class TransferNoteIntegrationTests {
         String number = String.valueOf(ThreadLocalRandom.current().nextLong(1_000_000, 9_999_999_999L));
         return JsonPath.read(body(send(owner, post("/api/settings/stores"),
                 "{\"number\":\"" + number + "\",\"name\":\"Sklep " + number + "\",\"active\":true}")), "$.id");
+    }
+
+    private void code(Item item, String ean, boolean prio, String unit) {
+        String imported = jdbc.queryForObject("""
+                insert into product_code_imports (store_id, file_name, total_rows)
+                values (?::uuid, 'kody.xlsx', 1) returning id::text""", String.class, supplier);
+        jdbc.update("""
+                insert into product_codes (store_id, itm8, ean, prio, sale_unit, first_import_id, last_import_id)
+                values (?::uuid, ?, ?, ?, ?, ?::uuid, ?::uuid)""", supplier, item.itm8(), ean, prio, unit, imported,
+                imported);
     }
 
     private Item product(String name, String unit, String purchasePrice) {

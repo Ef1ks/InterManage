@@ -138,7 +138,7 @@ class ProduceLeafletIntegrationTests {
                 .andExpect(jsonPath("$.steps", hasSize(1))).andExpect(jsonPath("$.steps[0].type").value("FILE"))
                 .andReturn().getResponse().getContentAsString(), "$.steps[0].key");
         file(key, task, fileKey, "<html>SOWA</html>".getBytes(StandardCharsets.UTF_8)).andExpect(status().isConflict());
-        file(key, task, fileKey, pdf("49136 0637820 POMARACZA LUZ 10.00 4.10 zl 4.99 zl"))
+        file(key, task, fileKey, pdf("49136 0637820 POMARACZA LUZ 10.00 4.10 zl 4.99 zl cena zostanie skorygowana do 3.90"))
                 .andExpect(status().isNoContent());
         waitFor("select count(*) from portal_files where source_key = ? and import_error is not null", fileKey);
         finish(key, task);
@@ -159,6 +159,19 @@ class ProduceLeafletIntegrationTests {
                 .andExpect(jsonPath("$.forms[0].lines[0].correctedBasePrice").value(3.90))
                 .andExpect(jsonPath("$.forms[0].lines[0].note").value("Cena bazowa zostanie skorygowana do 3,90 zł"))
                 .andExpect(jsonPath("$.forms[0].lines[1].kindId").isEmpty());
+
+        // Formularz odczytany, zanim odczyt znał korekty: uzupełnia się z zapisanego PDF-a, bez zmiany rodzaju.
+        jdbc.update("update produce_leaflet_lines set corrected_base_price = null, note = null");
+        jdbc.update("update produce_leaflet_lines set kind_id = null where line_no = 1");
+        jdbc.update("update produce_leaflet_forms set corrections_checked = false");
+        task = check(owner, portal, key);
+        page(key, task, html).andExpect(status().isOk()).andExpect(jsonPath("$.steps", hasSize(0)));
+        waitFor("select count(*) from produce_leaflet_forms where source_key = ? and corrections_checked", fileKey);
+        finish(key, task);
+        leaflets(owner, store).andExpect(jsonPath("$.forms[0].lines", hasSize(2)))
+                .andExpect(jsonPath("$.forms[0].lines[0].correctedBasePrice").value(3.90))
+                .andExpect(jsonPath("$.forms[0].lines[0].note").value("Cena bazowa zostanie skorygowana do 3,90 zł"))
+                .andExpect(jsonPath("$.forms[0].lines[0].kindId").isEmpty());
 
         // Odczytany formularz nie idzie do modelu drugi raz, a zmiana dat w tytule daje nowy.
         task = check(owner, portal, key);
@@ -191,7 +204,7 @@ class ProduceLeafletIntegrationTests {
         finish(key, task);
         leaflets(owner, store).andExpect(jsonPath("$.check.running").value(false));
         mvc.perform(post(refresh).cookie(owner).with(csrf())).andExpect(status().isConflict());
-        verify(model, times(2)).read(anyString(), anyString(), anyList());
+        verify(model, times(3)).read(anyString(), anyString(), anyList());
     }
 
     private ResultActions save(Cookie owner, String portal, String json) throws Exception {

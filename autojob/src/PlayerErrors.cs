@@ -268,4 +268,29 @@ sealed partial class Player
         }
         catch { return ""; }
     }
+
+    /// <summary>
+    /// Do opisu błędu: treść i przyciski komunikatów Mercalys otwartych w chwili zatrzymania, w starym i nowym oknie.
+    /// Komunikat zostaje otwarty, więc przy komputerze widać to samo, co w wyniku makra.
+    /// </summary>
+    static string OpenMessages()
+    {
+        try
+        {
+            var lines = new List<string>();
+            foreach (var hwnd in Win.List("Les Mousquetaires"))
+            {
+                foreach (var doc in Html.Documents(hwnd))
+                {
+                    var text = Ahk.Collapse(Html.BodyText(doc)).Trim();
+                    if (text == "")
+                        continue;
+                    var buttons = Html.ClickableElements(doc).Select(UiDialog.Caption).Where(caption => caption.Trim() != "");
+                    lines.Add("- " + Ahk.Left(text, 400) + " [przyciski: " + string.Join(", ", buttons) + "]");
+                }
+            }
+            return lines.Count == 0 ? "" : "\nOtwarty komunikat Mercalys:\n" + Ahk.Left(string.Join("\n", lines.Distinct()), 1500);
+        }
+        catch { return ""; }
+    }
 }

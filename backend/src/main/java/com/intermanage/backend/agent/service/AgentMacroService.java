@@ -457,6 +457,12 @@ public class AgentMacroService {
         return create(storeId, AgentMacroKind.SALE_FIX, title, macro, null, itemCount, null, userId);
     }
 
+    /** Usunięcie artykułów z asystenta ({@code ArticleDeletionService}). */
+    @Transactional
+    public AgentMacroApi.Job articleDelete(UUID storeId, String title, String macro, int itemCount, UUID userId) {
+        return create(storeId, AgentMacroKind.ARTICLE_DELETE, title, macro, null, itemCount, null, userId);
+    }
+
     /** Przeniesienie stanów z asystenta ({@code StockTransferService}); {@code reference}: id zlecenia. */
     @Transactional
     public AgentMacroApi.Job stockTransfer(UUID storeId, String title, String macro, String reference, int itemCount,
@@ -481,7 +487,7 @@ public class AgentMacroService {
                     + "i artykułu na plusie");
         }
         return stockTransfer(storeId, "Przeniesienie stanów (" + items.size() + " poz.)",
-                StockTransferMacro.build(List.of(items)), null, items.size(), request.agentId(), userId);
+                StockTransferMacro.build(List.of(items), false), null, items.size(), request.agentId(), userId);
     }
 
     /**

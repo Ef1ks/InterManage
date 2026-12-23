@@ -411,7 +411,7 @@ class AssistantIntegrationTests {
         assertThat(tools.findValuesAsString("name")).containsExactlyInAnyOrder("find_articles", "find_nomenclature",
                 "find_in_other_stores", "check_code", "propose_code_link", "propose_promo_codes",
                 "propose_new_article", "propose_plu_code", "propose_promotions", "propose_price_changes",
-                "propose_sale_fix", "propose_stock_transfer", "ask_choice");
+                "propose_sale_fix", "propose_stock_transfer", "propose_article_delete", "ask_choice");
 
         // Rozmowa innej osoby jest niewidoczna.
         String reply = mvc.perform(post(url("/ask")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
