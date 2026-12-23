@@ -297,6 +297,57 @@ class DeliveryIntakeIntegrationTests {
                 .andExpect(jsonPath("$.counts.entered").value(1));
     }
 
+    /** Kosztowa z telefonu trafia od razu do swojej zakładki, bez faktury i wprowadzania; po przeniesieniu wraca. */
+    @Test
+    void categoryKeepsDeliveryOutOfEntry() throws Exception {
+        testMode();
+        String cost = UUID.randomUUID().toString();
+        submit("""
+                {"id":"%s","kind":"DOCUMENT","category":"COST","supplierId":"%s","documentNumber":"WZ 1/2026",
+                 "photoIds":["%s"]}""".formatted(cost, supplierId, palletPhoto(owner)));
+        String standard = UUID.randomUUID().toString();
+        submit("""
+                {"id":"%s","kind":"DOCUMENT","supplierId":"%s","documentNumber":"WZ 2/2026","photoIds":["%s"]}"""
+                .formatted(standard, supplierId, palletPhoto(owner)));
+        mvc.perform(get(path("/" + standard)).cookie(owner)).andExpect(jsonPath("$.category").value("STANDARD"));
+        mvc.perform(get(path("/page")).param("view", "COST").cookie(owner))
+                .andExpect(jsonPath("$.deliveries.length()").value(1))
+                .andExpect(jsonPath("$.deliveries[0].id").value(cost))
+                .andExpect(jsonPath("$.deliveries[0].category").value("COST"))
+                .andExpect(jsonPath("$.counts.newCount").value(1))
+                .andExpect(jsonPath("$.counts.cost").value(1));
+
+        mvc.perform(post(path("/" + cost + "/confirm")).cookie(owner).with(csrf())).andExpect(status().isOk());
+        mvc.perform(get(path("/page")).param("view", "OPEN").cookie(owner))
+                .andExpect(jsonPath("$.deliveries.length()").value(0));
+        mvc.perform(post(path("/" + cost + "/entry/preview")).cookie(owner).with(csrf()))
+                .andExpect(status().isConflict());
+
+        category(owner, cost, "STANDARD").andExpect(status().isOk());
+        mvc.perform(get(path("/page")).param("view", "OPEN").cookie(owner))
+                .andExpect(jsonPath("$.deliveries[0].id").value(cost))
+                .andExpect(jsonPath("$.counts.cost").value(0));
+
+        // Podgląd znika przy przeniesieniu, a dostawy w trakcie zapisu i wprowadzonej nie da się przenieść.
+        jdbc.update("update deliveries set entry_state = 'PREVIEW' where id = ?::uuid", cost);
+        category(owner, cost, "FREE").andExpect(status().isOk()).andExpect(jsonPath("$.category").value("FREE"));
+        assertThat(jdbc.queryForObject("select entry_state from deliveries where id = ?::uuid", String.class, cost))
+                .isNull();
+        category(owner, cost, "STANDARD").andExpect(status().isOk());
+        for (String state : new String[] {"SAVING", "ENTERED"}) {
+            jdbc.update("update deliveries set entry_state = ? where id = ?::uuid", state, cost);
+            category(owner, cost, "BASE").andExpect(status().isConflict());
+        }
+
+        category(employee("{\"DELIVERY_INTAKE\":\"VIEW\"}"), standard, "BASE").andExpect(status().isForbidden());
+    }
+
+    private org.springframework.test.web.servlet.ResultActions category(Cookie cookie, String id, String category)
+            throws Exception {
+        return mvc.perform(put(path("/" + id + "/category")).cookie(cookie).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"category\":\"" + category + "\"}"));
+    }
+
     private void submit(String body) throws Exception {
         mvc.perform(post(path("")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isOk());

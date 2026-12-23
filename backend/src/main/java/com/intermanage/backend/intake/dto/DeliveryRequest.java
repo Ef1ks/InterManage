@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import com.intermanage.backend.intake.entity.DeliveryCategory;
 import com.intermanage.backend.intake.entity.DeliveryKind;
 import com.intermanage.backend.intake.entity.DiscrepancyResolution;
 
@@ -21,6 +22,8 @@ import jakarta.validation.constraints.Size;
 public record DeliveryRequest(
         @NotNull(message = "Brak identyfikatora dostawy") UUID id,
         @NotNull(message = "Wybierz rodzaj dostawy") DeliveryKind kind,
+        /** Pusta (starsza aplikacja) = zwykła dostawa. */
+        DeliveryCategory category,
         UUID supplierId,
         @Size(max = 200, message = "Maksymalnie 200 znaków") String supplierName,
         @Size(max = 20, message = "Nieprawidłowy NIP") String supplierNip,

@@ -781,6 +781,7 @@ POST /scan | Zdjęcie dokumentu dostawy
 POST /photos | Zdjęcie palety
 POST | Zgłoszenie dostawy
 POST /{id}/confirm | Potwierdzenie dostawy
+PUT /{id}/category | Zmiana kategorii dostawy
 POST /{id}/cancel | Anulowanie dostawy
 POST /{id}/restore | Przywrócenie dostawy
 GET /photos/{photoId} | Zdjęcie dostawy

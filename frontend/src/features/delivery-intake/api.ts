@@ -4,6 +4,7 @@ import { TOOL_ROUTES } from '@/features/tools/categories'
 import { api, downloadFile, printFile } from '@/lib/api'
 import { livePoll, minutes } from '@/lib/poll'
 import type {
+  DeliveryCategory,
   DeliveryInvoiceCandidate,
   DeliveryKind,
   DeliveryPage,
@@ -69,6 +70,14 @@ export function useDeliveryAction(storeId: string) {
   return useMutation({
     mutationFn: ({ id, action }: { id: string; action: 'confirm' | 'cancel' | 'restore' }) =>
       api<IntakeDelivery>(`${path(storeId)}/${id}/${action}`, { method: 'POST' }),
+  })
+}
+
+/** Przeniesienie dostawy do innej kategorii (zakładki). */
+export function useMoveDelivery(storeId: string) {
+  return useMutation({
+    mutationFn: ({ id, category }: { id: string; category: DeliveryCategory }) =>
+      api<IntakeDelivery>(`${path(storeId)}/${id}/category`, { method: 'PUT', json: { category } }),
   })
 }
 

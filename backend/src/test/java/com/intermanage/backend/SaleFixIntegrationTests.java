@@ -19,6 +19,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -255,6 +256,34 @@ class SaleFixIntegrationTests {
         sale(BUTTER);
         propose("{\"code\":\"61462142\",\"sold_by\":\"weight\"}").andExpect(jsonPath(FIX + "unblock").value(true))
                 .andExpect(jsonPath(FIX + "doubt").isNotEmpty());
+    }
+
+    /** „Zablokuj”: na karcie zmienia się tylko Przejście na kasy na 1, a potem zmiany idą na kasy. */
+    @Test
+    void blockingChangesOnlyTheTillCode() throws Exception {
+        propose("{\"code\":\"6745431\",\"block\":true,\"unblock\":true}")
+                .andExpect(jsonPath("$.answer.saleFixProposals", hasSize(0)));
+        jdbc.update("update products set stock = 5 where store_id = ?::uuid and itm8 = ?", storeId, HERRING);
+        // Masło ma VAT 0 i jest już zablokowane: makro tego VAT-u nie rusza i o nic nie pyta.
+        String reply = propose("{\"code\":\"6745431\",\"block\":true}", "{\"code\":\"61462142\",\"block\":true}")
+                .andExpect(jsonPath("$.answer.saleFixProposals", hasSize(2)))
+                .andExpect(jsonPath(FIX + "currentTillCode").value(2)).andExpect(jsonPath(FIX + "tillCode").value(1))
+                .andExpect(jsonPath(FIX + "doubt").value(org.hamcrest.Matchers.containsString("stan 5")))
+                .andReturn().getResponse().getContentAsString();
+        String items = IntStream.range(0, 2).mapToObj(index -> ordered(reply, index))
+                .map(item -> item.substring(0, item.length() - 1) + ",\"block\":true}")
+                .collect(Collectors.joining(",", "[", "]"));
+        String id = JsonPath.read(create(owner, items).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString(), "$.id");
+        String macro = macro(id);
+        assertThat(macro.lines().filter(line -> line.startsWith("WEBKEY") && !line.contains("txtZ4_CodeEAN")))
+                .containsOnly("WEBKEY|Mercalys|lstZ43_PassageCaisse_TxtBox|^a1{Tab}").hasSize(2);
+        assertThat(macro).containsSubsequence("#STEP|karta 6745431", "Ustawiono 6745431: Przejście na kasy 1",
+                "#STEP|karta 61462142", "WEBLABELS", "WEBTILLS").doesNotContain("lnkZ4_CodeEAN", "lstZ22_CodeTVA");
+        assertRunnable(macro);
+        finish(id, "DONE", "Ustawiono 6745431: Przejście na kasy 1\\nBez zmian 61462142");
+        mvc.perform(get(assistant("/conversations/" + JsonPath.read(reply, "$.conversation.id"))).cookie(owner))
+                .andExpect(jsonPath("$.messages[1].saleFixProposals[0].request.status").value("DONE"));
     }
 
     @Test

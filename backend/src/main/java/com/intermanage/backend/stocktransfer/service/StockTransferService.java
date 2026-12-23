@@ -44,7 +44,7 @@ import com.intermanage.backend.stocktransfer.repository.StockTransferRepository;
 /**
  * Przeniesienie stanu z jednego artykułu na drugi zlecone asystentowi AI: 1:1 albo w proporcji (1 szt. za 100 zł na
  * 20 szt. po 5 zł). Wartość FIFO przenosi Mercalys, więc każda para idzie osobnym przesunięciem
- * ({@link StockTransferMacro}).
+ * ({@link StockTransferMacro}). Wyjątek to gratisy: jeden artykuł na minus i kilka na plus w jednym przesunięciu.
  *
  * <p>Przeniesienia nie wolno puścić drugi raz: „Ponów” bierze tylko pary, których makro na pewno nie przeniosło, a o
  * parę, na której stanęło przy potwierdzaniu, pyta osobę ({@link #resolve}).
@@ -56,6 +56,8 @@ public class StockTransferService {
     static final String TOPIC = "stock-transfers";
     private static final String CHECK_FIRST = "Najpierw sprawdź w Mercalys, czy stan jest przeniesiony";
     private static final int TITLE_LENGTH = 200;
+    /** Artykuły na plusie w jednym przesunięciu. */
+    private static final int MAX_TARGETS = 50;
     /** Cena jednostki po przeniesieniu tyle razy inna od ceny zakupu artykułu wygląda na pomyłkę w ilości. */
     private static final BigDecimal COST_RATIO = new BigDecimal("1.5");
 
@@ -83,40 +85,64 @@ public class StockTransferService {
         this.transaction = transaction;
     }
 
+    /** Artykuł na plusie; {@code quantity} puste tylko przy jednym artykule (1:1). */
+    public record Target(String code, BigDecimal quantity) {
+    }
+
     /**
-     * Para do zatwierdzenia; nic nie zapisuje. {@code fromQuantity} puste = cały stan z kartoteki, {@code toQuantity}
-     * puste = tyle samo (1:1).
+     * Jedno przesunięcie do zatwierdzenia; nic nie zapisuje. Przy jednym artykule na plusie {@code fromQuantity} puste =
+     * cały stan z kartoteki, a ilość na plusie pusta = tyle samo (1:1). Kilka artykułów na plusie (gratisy) wymaga
+     * wszystkich ilości.
      */
-    public StockTransferDraft draft(UUID storeId, String from, BigDecimal fromQuantity, String to,
-            BigDecimal toQuantity) {
-        Article source = article(storeId, from);
-        Article target = article(storeId, to);
-        if (source.product().getItm8().equals(target.product().getItm8())) {
-            throw ApiException.badRequest("To ten sam artykuł: " + source.product().getName());
+    public StockTransferDraft draft(UUID storeId, String from, BigDecimal fromQuantity, List<Target> to) {
+        if (to.isEmpty()) {
+            throw ApiException.badRequest("Podaj artykuł, który dostaje stan");
         }
+        if (to.size() > MAX_TARGETS) {
+            throw ApiException.badRequest("Jedno przeniesienie obejmuje najwyżej " + MAX_TARGETS
+                    + " artykułów na plusie");
+        }
+        boolean many = to.size() > 1;
+        if (many && (fromQuantity == null || to.stream().anyMatch(target -> target.quantity() == null))) {
+            throw ApiException.badRequest("Przy kilku artykułach na plusie podaj ilość na minusie i ilość każdego z nich");
+        }
+        Article source = article(storeId, from);
         BigDecimal stock = source.product().getStock();
         if (fromQuantity == null && (stock == null || stock.signum() <= 0)) {
             throw ApiException.conflict("Artykuł " + source.product().getName() + " nie ma w kartotece stanu na plusie. "
                     + "Podaj ilość do przeniesienia");
         }
         BigDecimal taken = quantity(source, fromQuantity == null ? stock : fromQuantity);
-        BigDecimal given = quantity(target, toQuantity == null ? taken : toQuantity);
+        Set<String> used = new HashSet<>(Set.of(source.product().getItm8()));
+        List<StockTransferDraft.Side> given = new ArrayList<>();
+        for (Target one : to) {
+            Article target = article(storeId, one.code());
+            if (!used.add(target.product().getItm8())) {
+                throw ApiException.badRequest(target.product().getItm8().equals(source.product().getItm8())
+                        ? "To ten sam artykuł: " + source.product().getName()
+                        : "Artykuł " + target.product().getName() + " jest na plusie dwa razy");
+            }
+            given.add(target.side(quantity(target, one.quantity() == null ? taken : one.quantity())));
+        }
         BigDecimal value = source.price() == null ? null
                 : source.price().multiply(taken).setScale(2, RoundingMode.HALF_UP);
-        BigDecimal unitCost = source.price() == null ? null
-                : source.price().multiply(taken).divide(given, 4, RoundingMode.HALF_UP);
+        BigDecimal unitCost = source.price() == null ? null : source.price().multiply(taken).divide(
+                given.stream().map(StockTransferDraft.Side::quantity).reduce(BigDecimal.ZERO, BigDecimal::add), 4,
+                RoundingMode.HALF_UP);
         List<String> warnings = new ArrayList<>();
         if (stock != null && stock.compareTo(taken) < 0) {
             warnings.add("W kartotece stan " + source.product().getName() + " to " + plain(stock)
                     + ", więc po przeniesieniu zejdzie poniżej zera");
         }
-        if (unitCost != null && target.price() != null
-                && (unitCost.compareTo(target.price().multiply(COST_RATIO)) > 0
-                        || unitCost.multiply(COST_RATIO).compareTo(target.price()) < 0)) {
+        // Przy gratisach jednostka wychodzi za grosze, a różne artykuły mają różne ceny: porównanie tylko dla pary.
+        BigDecimal price = given.getFirst().purchasePrice();
+        if (!many && unitCost != null && price != null && (unitCost.compareTo(price.multiply(COST_RATIO)) > 0
+                || unitCost.multiply(COST_RATIO).compareTo(price) < 0)) {
             warnings.add("Jednostka wyjdzie po ok. " + money(unitCost) + " zł, a ostatni zakup tego artykułu to "
-                    + money(target.price()) + " zł. Sprawdź ilości (przy gratisach to normalne)");
+                    + money(price) + " zł. Sprawdź ilości (przy gratisach to normalne)");
         }
-        return new StockTransferDraft(source.side(taken), target.side(given), value, unitCost, warnings);
+        return new StockTransferDraft(source.side(taken), given.getFirst(), given.subList(1, given.size()), value,
+                unitCost, warnings);
     }
 
     /** „Tak, przenieś”: wszystkie pary w jednym makrze. Makro, które nie ruszy, zostawia powód i „Ponów”. */
@@ -129,18 +155,28 @@ public class StockTransferService {
                     .stream().anyMatch(transfer -> !transfer.status().equals("CANCELLED"))) {
                 throw ApiException.conflict("To przeniesienie jest już zlecone");
             }
+            if (body.items().stream().mapToInt(item -> 2 + others(item).size()).sum() > StockTransferMacro.MAX_ITEMS) {
+                throw ApiException.badRequest("Naraz można przenieść stan najwyżej " + StockTransferMacro.MAX_ITEMS
+                        + " artykułów");
+            }
             StockTransfer transfer = transfers.saveAndFlush(
                     new StockTransfer(storeId, Boolean.TRUE.equals(body.print()), users.getReferenceById(userId)));
             int position = 0;
             for (StockTransferCreateRequest.Item item : body.items()) {
+                List<Target> targets = new ArrayList<>(List.of(new Target(item.to(), item.toQuantity())));
+                others(item).forEach(other -> targets.add(new Target(other.code(), other.quantity())));
                 lines.save(new StockTransferLine(transfer.getId(), ++position, item.proposalId(),
-                        draft(storeId, item.from(), item.fromQuantity(), item.to(), item.toQuantity())));
+                        draft(storeId, item.from(), item.fromQuantity(), targets)));
             }
             return transfer.getId();
         });
         send(storeId, id, userId);
         live.publish(storeId, TOPIC, Map.of());
         return get(storeId, id);
+    }
+
+    private static List<StockTransferCreateRequest.Target> others(StockTransferCreateRequest.Item item) {
+        return item.others() == null ? List.of() : item.others();
     }
 
     private void send(UUID storeId, UUID id, UUID userId) {
@@ -187,12 +223,20 @@ public class StockTransferService {
         if (waiting.isEmpty()) {
             throw ApiException.conflict("Wszystkie stany są już przeniesione");
         }
-        String macro = StockTransferMacro.build(waiting.stream().map(line -> List.of(
-                new StockTransferMacro.Item(line.getFromEan(), line.getFromQuantity().negate()),
-                new StockTransferMacro.Item(line.getToEan(), line.getToQuantity()))).toList(), transfer.isPrint());
+        String macro = StockTransferMacro.build(waiting.stream().map(StockTransferService::items).toList(),
+                transfer.isPrint());
         transfer.sent(macros.stockTransfer(storeId, title(waiting), macro, id.toString(), waiting.size(), null, userId)
                 .id());
         transfers.flush();
+    }
+
+    /** Artykuły jednej operacji: najpierw minus, potem wszystkie plusy. */
+    private static List<StockTransferMacro.Item> items(StockTransferLine line) {
+        List<StockTransferMacro.Item> items = new ArrayList<>();
+        items.add(new StockTransferMacro.Item(line.getFromEan(), line.getFromQuantity().negate()));
+        items.add(new StockTransferMacro.Item(line.getToEan(), line.getToQuantity()));
+        line.getOthers().forEach(other -> items.add(new StockTransferMacro.Item(other.getEan(), other.getQuantity())));
+        return items;
     }
 
     private static String title(List<StockTransferLine> waiting) {
@@ -201,7 +245,8 @@ public class StockTransferService {
         }
         StockTransferLine line = waiting.getFirst();
         String title = "Przeniesienie stanu: " + plain(line.getFromQuantity()) + " × " + line.getFromName() + " → "
-                + plain(line.getToQuantity()) + " × " + line.getToName();
+                + (line.getOthers().isEmpty() ? plain(line.getToQuantity()) + " × " + line.getToName()
+                        : "artykuły na plusie: " + (line.getOthers().size() + 1));
         return title.length() <= TITLE_LENGTH ? title : title.substring(0, TITLE_LENGTH - 1) + "…";
     }
 

@@ -2,18 +2,27 @@ package com.intermanage.backend.stocktransfer.entity;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 import org.hibernate.annotations.UuidGenerator;
 
 import com.intermanage.backend.stocktransfer.dto.StockTransferDraft;
 
+import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
+import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.OrderColumn;
 import jakarta.persistence.Table;
 
-/** Para artykułów: z którego schodzi i na który wchodzi stan (opis w V301). Ilości zawsze dodatnie. */
+/**
+ * Jedna operacja w Mercalys: z którego artykułu schodzi i na który wchodzi stan (opis w V301), przy gratisach także
+ * {@code others} (V321). Ilości zawsze dodatnie.
+ */
 @Entity
 @Table(name = "stock_transfer_lines")
 public class StockTransferLine {
@@ -55,6 +64,11 @@ public class StockTransferLine {
     @Column(name = "to_quantity", nullable = false, precision = 12, scale = 3, updatable = false)
     private BigDecimal toQuantity;
 
+    @ElementCollection
+    @CollectionTable(name = "stock_transfer_targets", joinColumns = @JoinColumn(name = "line_id"))
+    @OrderColumn(name = "position")
+    private List<StockTransferTarget> others = new ArrayList<>();
+
     @Column(name = "macro_position")
     private Integer macroPosition;
 
@@ -76,6 +90,7 @@ public class StockTransferLine {
         this.toEan = draft.to().ean();
         this.toName = draft.to().name();
         this.toQuantity = draft.to().quantity();
+        draft.others().forEach(side -> others.add(new StockTransferTarget(side)));
     }
 
     /** Miejsce w nowym makrze, od 1; {@code null} = nie ma jej w makrze. */
@@ -130,6 +145,10 @@ public class StockTransferLine {
 
     public BigDecimal getToQuantity() {
         return toQuantity;
+    }
+
+    public List<StockTransferTarget> getOthers() {
+        return others;
     }
 
     public Integer getMacroPosition() {

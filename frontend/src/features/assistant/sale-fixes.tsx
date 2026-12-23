@@ -58,6 +58,9 @@ export type SaleFixProposal = { id: string; fix: SaleFixDraft; request: SaleFixR
 
 const path = (storeId: string) => `/stores/${storeId}/sale-fixes`
 
+/** Zablokowanie sprzedaży (Przejście na kasy 1), a nie naprawa karty: makro nie rusza niczego innego. */
+const blocks = (fix: SaleFixDraft) => fix.tillCode === 1
+
 const cardCount = (count: number) => `${count} ${plural(count, 'kartę', 'karty', 'kart')}`
 
 const showError = (error: Error) =>
@@ -76,6 +79,7 @@ function useSaleFixActions(storeId: string) {
             vatPercent: fix.vatPercent,
             unblock: fix.unblock,
             tillScale: fix.tillScale,
+            block: blocks(fix),
           })),
         },
       }),
@@ -123,6 +127,34 @@ function Field({ label, from, to }: { label: string; from: string | null; to: st
 }
 
 function FixFields({ fix }: { fix: SaleFixDraft }) {
+  return blocks(fix) ? <BlockFields fix={fix} /> : <RepairFields fix={fix} />
+}
+
+function Doubt({ text }: { text: string }) {
+  return (
+    <p className="mt-2 flex items-start gap-1 text-sm font-medium text-amber-900 dark:text-amber-200">
+      <CircleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
+      {text}
+    </p>
+  )
+}
+
+function BlockFields({ fix }: { fix: SaleFixDraft }) {
+  return (
+    <>
+      <dl className="mt-2 text-sm">
+        <Field
+          label="Przejście na kasy"
+          from={fix.currentTillCode === null ? null : till(fix.currentTillCode)}
+          to={till(fix.tillCode)}
+        />
+      </dl>
+      {fix.doubt && <Doubt text={fix.doubt} />}
+    </>
+  )
+}
+
+function RepairFields({ fix }: { fix: SaleFixDraft }) {
   const tillGood = fix.currentTillCode !== null && fix.tillAllowed.includes(fix.currentTillCode)
   const vat = fix.vatPercent !== null ? `${fix.vatPercent}%` : fix.vatCode !== null ? `kod ${fix.vatCode}` : null
   return (
@@ -156,12 +188,7 @@ function FixFields({ fix }: { fix: SaleFixDraft }) {
           {fix.scaleCode ? 'Nie ma kodu PLU' : 'Nie ma kodu 24 z kodem PLU'}: bez tego waga nie przejdzie na kasę.
         </p>
       )}
-      {fix.doubt && (
-        <p className="mt-2 flex items-start gap-1 text-sm font-medium text-amber-900 dark:text-amber-200">
-          <CircleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
-          {fix.doubt}
-        </p>
-      )}
+      {fix.doubt && <Doubt text={fix.doubt} />}
     </>
   )
 }
@@ -179,21 +206,34 @@ export function SaleFixQuestion({
   const canEdit = useCan('DATA_ENTRY', 'EDIT')
   const { create } = useSaleFixActions(storeId)
   const many = proposals.length > 1
+  const onlyBlocks = proposals.every(({ fix }) => blocks(fix))
   return (
     <QuestionPanel
-      title={`Sprawdzić i poprawić ${many ? cardCount(proposals.length) : 'kartę artykułu'} w Mercalys?`}
+      title={
+        onlyBlocks
+          ? `Zablokować na kasach ${many ? `artykuły (${proposals.length})` : 'artykuł'}?`
+          : `Sprawdzić i poprawić ${many ? cardCount(proposals.length) : 'kartę artykułu'} w Mercalys?`
+      }
       onDecline={onDecline}
       actions={
         canEdit && (
           <Button loading={create.isPending} onClick={() => create.mutate(proposals)}>
-            {many ? 'Tak, popraw wszystkie' : 'Tak, popraw'}
+            {onlyBlocks
+              ? many
+                ? 'Tak, zablokuj wszystkie'
+                : 'Tak, zablokuj'
+              : many
+                ? 'Tak, popraw wszystkie'
+                : 'Tak, popraw'}
           </Button>
         )
       }
       note={
-        canEdit
-          ? 'Komputer sklepu zmieni tylko to, co na karcie i w multikodach się nie zgadza, potem wydrukuje oczekujące etykiety i wyśle ceny na kasy.'
-          : 'Karty poprawia osoba z edycją Wprowadzania danych.'
+        !canEdit
+          ? 'Karty poprawia osoba z edycją Wprowadzania danych.'
+          : onlyBlocks
+            ? 'Komputer sklepu wpisze na kartach Przejście na kasy 1, potem wydrukuje oczekujące etykiety i wyśle zmiany na kasy. Reszta karty zostaje bez zmian.'
+            : 'Komputer sklepu zmieni tylko to, co na karcie i w multikodach się nie zgadza, potem wydrukuje oczekujące etykiety i wyśle ceny na kasy.'
       }
     >
       <ul className="divide-y rounded-lg border bg-background dark:bg-input/20">
@@ -329,7 +369,11 @@ function SaleFixTile({
                     </p>
                   ))}
                   {result.changes.length + result.problems.length === 0 && (
-                    <p className="text-muted-foreground">Karta była już dobra, nic nie zmieniono.</p>
+                    <p className="text-muted-foreground">
+                      {blocks(fix)
+                        ? 'Artykuł był już zablokowany, nic nie zmieniono.'
+                        : 'Karta była już dobra, nic nie zmieniono.'}
+                    </p>
                   )}
                 </div>
               ) : (

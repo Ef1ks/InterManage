@@ -2283,6 +2283,29 @@ class AgentMacroIntegrationTests {
         awaitStatus(cheeseId, "DONE");
     }
 
+    /** Kartoteka na dostawcę bazy: na czas wczytywania pliku dostawca ma Pochodz. 2, a na końcu znowu 1. */
+    @Test
+    void newArticleOnBaseSupplierChangesItsOrigin() throws Exception {
+        String supplierId = newArticleStore();
+        String kasa = addAgent("Kasa");
+        int job = 0;
+        for (String code : List.of("00538", "88110")) {
+            jdbc.update("update suppliers set code = ? where id = ?::uuid", code, supplierId);
+            poll(kasa, "1.14");
+            String id = JsonPath.read(newArticle(articleJson(supplierId, job == 0 ? "5900398100038" : "5900398100045",
+                    "BATON", false, null)).andExpect(status().isCreated()).andReturn().getResponse()
+                    .getContentAsString(), "$.id");
+            savedByAgent(kasa, id);
+            String macro = jdbc.queryForObject("select macro from agent_macro_jobs where id = ?::uuid", String.class,
+                    awaitProductJob(job++));
+            assertThat(macro).containsSubsequence("lstZ01_Code_TxtBox|^a" + code.replaceFirst("^0+", "") + "{Tab}",
+                    "lstZ02_Origine_TxtBox|^a2{Tab}", "FILEOPEN|", "lstZ02_Origine_TxtBox|^a1{Tab}");
+            run(kasa, productJobs().getLast(), true);
+            run(kasa, awaitPricesJob(id, null), true);
+            awaitStatus(id, "DONE");
+        }
+    }
+
     /** Nowy wyrób z kalkulatora cen: artykuł na sztuki z kodem PLU, a po raporcie kartoteki łączy się z kalkulacją. */
     @Test
     void newArticleFromCalculationIsLinkedAfterCatalogImport() throws Exception {

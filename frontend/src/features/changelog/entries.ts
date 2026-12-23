@@ -36,6 +36,30 @@ export const CHANGELOG: Release[] = [
       {
         kind: 'added',
         area: 'Aplikacja',
+        topic: 'Przyjęcie dostaw',
+        text: 'Osobne zakładki Kosztowe, Gratis i Baza na dostawy, których nie wprowadza się z faktury. Dostawę przeniesiesz przyciskiem „Przenieś”, także z powrotem do zwykłych.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja mobilna',
+        topic: 'Przyjęcie dostaw',
+        text: 'Przy przyjęciu dostawy możesz zaznaczyć, że to dostawa kosztowa, gratis albo z bazy. Trafia wtedy od razu do swojej zakładki. Domyślnie jest zwykła dostawa.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Asystent blokuje artykuły na kasach: napisz „zablokuj te artykuły” albo „ustaw brak przejścia na kasy” i zatwierdź „Tak, zablokuj”. Komputer sklepu wpisze na kartach Przejście na kasy 1 i wyśle zmiany na kasy.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Gratisy jednym przeniesieniem stanu: napisz np. „zrób jako gratis: 1 szt. tego na 10 szt. tego, 10 szt. tego i 20 szt. tego”. Jeden artykuł schodzi na minus, a wszystkie pozostałe wchodzą na plus razem, bez dzielenia na osobne przeniesienia.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
         topic: 'Asystent AI',
         text: 'Asystent usuwa artykuły z Mercalys: napisz „usuń ten artykuł” i zatwierdź „Tak, usuń”. Może też od razu dopiąć jego kod EAN do innego artykułu: „usuń ten artykuł i dodaj jego kod do tamtego”. Kod przechodzi dopiero wtedy, gdy artykuł jest usunięty.',
       },

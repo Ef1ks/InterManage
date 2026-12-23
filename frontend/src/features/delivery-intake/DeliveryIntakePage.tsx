@@ -4,6 +4,7 @@ import {
   CopyIcon,
   DownloadIcon,
   FileTextIcon,
+  FolderInputIcon,
   ImageOffIcon,
   LoaderCircleIcon,
   PrinterIcon,
@@ -21,8 +22,10 @@ import { SearchInput } from '@/components/SearchInput'
 import { SubNavLink } from '@/components/SubNavLink'
 import { TableSkeletonRows } from '@/components/TableSkeleton'
 import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useCan } from '@/features/auth/api'
+import { CATEGORIES, CATEGORY_LIST } from '@/features/delivery-intake/categories'
 import { DeliveryProgressPanel } from '@/features/delivery-intake/DeliveryProgressPanel'
 import { duplicateText } from '@/features/delivery-intake/duplicate'
 import { IntakeSettingsView } from '@/features/delivery-intake/IntakeSettingsView'
@@ -32,6 +35,7 @@ import {
   intakePaths,
   useDeliveryAction,
   useIntakeDeliveryPages,
+  useMoveDelivery,
   type DeliveryFilters,
   useTemperatureRegister,
   useTemperatureRegisterPdf,
@@ -39,7 +43,14 @@ import {
 import { storeLabel, useCurrentStore } from '@/features/stores/current-store'
 import { ApiError } from '@/lib/api'
 import { addDays, todayIso } from '@/lib/dates'
-import type { DeliveryPage, DeliveryView, IntakeDelivery, StoreSummary } from '@/lib/types'
+import type {
+  DeliveryCategory,
+  DeliveryPage,
+  DeliveryStage,
+  DeliveryView,
+  IntakeDelivery,
+  StoreSummary,
+} from '@/lib/types'
 import { useLoadMore } from '@/lib/use-load-more'
 import { useSearchParamText } from '@/lib/use-search-param-text'
 import { cn } from '@/lib/utils'
@@ -96,6 +107,9 @@ const VIEWS: { view: DeliveryView; label: string; count: keyof DeliveryPage['cou
   },
   { view: 'OPEN', label: 'Do wprowadzenia', count: 'open', empty: 'Wszystkie potwierdzone dostawy są wprowadzone.' },
   { view: 'ENTERED', label: 'Wprowadzone', count: 'entered', empty: 'Serwer nie wprowadził jeszcze żadnej dostawy.' },
+  { view: 'COST', label: 'Kosztowe', count: 'cost', empty: 'Nie ma dostaw kosztowych.' },
+  { view: 'FREE', label: 'Gratis', count: 'free', empty: 'Nie ma gratisów.' },
+  { view: 'BASE', label: 'Baza', count: 'base', empty: 'Nie ma dostaw z bazy.' },
   { view: 'CANCELLED', label: 'Anulowane', count: 'cancelled', empty: 'Nie ma anulowanych dostaw.' },
 ]
 
@@ -157,6 +171,7 @@ function DeliveriesView({ store }: { store: StoreSummary }) {
           'Gdy ilości się nie zgadzają, zaznacza, czy dostawca wystawi korektę, czy fakturę z mniejszą ilością.',
           'Przy towarze chłodzonym i mrożonym wpisuje temperaturę; trafia ona do rejestru temperatur.',
           'Tu druga osoba sprawdza zdjęcia (kliknięcie otwiera podgląd z obrotem i drukiem) i potwierdza dostawę. Serwer sam szuka jej faktury w KSeF.',
+          'Kosztowe, gratisy i dostawy z bazy mają osobne zakładki i nie idą do wprowadzenia. Kategorię wybiera magazynier w telefonie, a tu zmienisz ją przyciskiem „Przenieś”.',
           '„Wprowadź” pokazuje podgląd: ceny zakupu, nowe ceny sprzedaży (sugerowana tylko w górę) i pozycje do sprawdzenia.',
           'Po zatwierdzeniu agent zapisuje plik faktury i zmianę cen, a makro zamyka dostawę z wydrukiem.',
         ]}
@@ -346,9 +361,20 @@ function supplierLabel(delivery: IntakeDelivery) {
   )
 }
 
+/** Wprowadzanie trwa albo się skończyło: faktura może już być w programie sklepu, więc kategorii nie zmieniamy. */
+const NOT_MOVABLE: DeliveryStage[] = [
+  'SAVING',
+  'WAITING_ARTICLES',
+  'WAITING_PRICES',
+  'CLOSE_QUEUED',
+  'CLOSING',
+  'ENTERED',
+]
+
 function DeliveryCard({ storeId, delivery }: { storeId: string; delivery: IntakeDelivery }) {
   const canEdit = useCan('DELIVERY_INTAKE', 'EDIT')
   const action = useDeliveryAction(storeId)
+  const move = useMoveDelivery(storeId)
   const [viewer, setViewer] = useState<string | null>(null)
   const pending = action.isPending ? action.variables?.action : null
 
@@ -366,6 +392,19 @@ function DeliveryCard({ storeId, delivery }: { storeId: string; delivery: Intake
           }
         },
         onError: (error) => toast.error(error instanceof ApiError ? error.message : 'Nie udało się zapisać zmiany'),
+      },
+    )
+
+  const moveTo = (category: DeliveryCategory, undo?: DeliveryCategory) =>
+    move.mutate(
+      { id: delivery.id, category },
+      {
+        onSuccess: () =>
+          toast.success(
+            CATEGORIES[category].moved,
+            undo && { action: { label: 'Cofnij', onClick: () => moveTo(undo) } },
+          ),
+        onError: (error) => toast.error(error instanceof ApiError ? error.message : 'Nie udało się przenieść dostawy'),
       },
     )
 
@@ -447,6 +486,7 @@ function DeliveryCard({ storeId, delivery }: { storeId: string; delivery: Intake
         {delivery.description && <p className="text-sm">{delivery.description}</p>}
 
         <div className="flex flex-wrap gap-2">
+          {delivery.category !== 'STANDARD' && <Tag tone="info">{CATEGORIES[delivery.category].label}</Tag>}
           {delivery.kind === 'INVOICE' ? (
             <Tag>Bez zgłoszenia: dostawca z faktur (WZ na bieżąco, faktura za całość)</Tag>
           ) : delivery.quantitiesMatch ? (
@@ -484,7 +524,12 @@ function DeliveryCard({ storeId, delivery }: { storeId: string; delivery: Intake
             Potwierdził(a) {delivery.confirmedBy}, {dateTime.format(new Date(delivery.confirmedAt))}
           </p>
         )}
-        {delivery.status === 'CONFIRMED' && <DeliveryProgressPanel storeId={storeId} delivery={delivery} />}
+        {delivery.status === 'CONFIRMED' && delivery.category === 'STANDARD' && (
+          <DeliveryProgressPanel storeId={storeId} delivery={delivery} />
+        )}
+        {delivery.category !== 'STANDARD' && delivery.progress.invoice && (
+          <p className="text-sm text-muted-foreground">Faktura {delivery.progress.invoice.invoiceNumber}</p>
+        )}
         {delivery.status === 'CANCELLED' && delivery.cancelledBy && delivery.cancelledAt && (
           <p className="text-sm text-muted-foreground">
             Anulował(a) {delivery.cancelledBy}, {dateTime.format(new Date(delivery.cancelledAt))}
@@ -528,6 +573,25 @@ function DeliveryCard({ storeId, delivery }: { storeId: string; delivery: Intake
               Anuluj dostawę
             </Button>
           )}
+          {delivery.status !== 'CANCELLED' && !NOT_MOVABLE.includes(delivery.progress.stage) && (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button variant="outline" disabled={action.isPending} loading={move.isPending}>
+                    <FolderInputIcon />
+                    Przenieś
+                  </Button>
+                }
+              />
+              <DropdownMenuContent align="end" className="w-48">
+                {CATEGORY_LIST.filter((category) => category !== delivery.category).map((category) => (
+                  <DropdownMenuItem key={category} onClick={() => moveTo(category, delivery.category)}>
+                    {CATEGORIES[category].label}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
           {delivery.status === 'CANCELLED' && (
             <Button variant="outline" loading={pending === 'restore'} onClick={() => run('restore')}>
               Przywróć
@@ -548,12 +612,13 @@ function DeliveryCard({ storeId, delivery }: { storeId: string; delivery: Intake
   )
 }
 
-function Tag({ tone, children }: { tone?: 'warning' | 'danger'; children: ReactNode }) {
+function Tag({ tone, children }: { tone?: 'info' | 'warning' | 'danger'; children: ReactNode }) {
   return (
     <span
       className={cn(
         'rounded-md px-2 py-0.5 text-xs font-medium',
         tone === undefined && 'bg-muted text-foreground',
+        tone === 'info' && 'bg-sky-200 text-sky-950 dark:bg-sky-900/70 dark:text-sky-50',
         tone === 'warning' && 'bg-amber-200 text-amber-950 dark:bg-amber-900/70 dark:text-amber-50',
         tone === 'danger' && 'bg-red-200 text-red-950 dark:bg-red-900/70 dark:text-red-50',
       )}

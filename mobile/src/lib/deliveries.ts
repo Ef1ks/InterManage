@@ -7,6 +7,7 @@ import { useMutation, useQuery, type QueryClient } from '@tanstack/react-query'
 import { api, ApiError, filePart } from './api'
 import { newClientId } from './chat-outbox'
 import type {
+  DeliveryCategory,
   DeliveryKind,
   DeliveryPhotoKind,
   DeliveryScan,
@@ -111,6 +112,8 @@ export function useIntakeDeliveries(storeId: string) {
 /** Dostawa do wysłania (bez zdjęć, te idą osobno). */
 export type DeliveryForm = {
   kind: DeliveryKind
+  /** Brak: dostawa z kolejki sprzed aktualizacji aplikacji, serwer bierze ją za zwykłą. */
+  category?: DeliveryCategory
   supplierId: string | null
   supplierName: string | null
   supplierNip: string | null

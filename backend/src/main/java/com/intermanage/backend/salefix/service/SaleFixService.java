@@ -2,6 +2,7 @@ package com.intermanage.backend.salefix.service;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -146,6 +147,31 @@ public class SaleFixService {
     }
 
     /**
+     * Zablokowanie sprzedaży artykułu: Przejście na kasy 1, reszta karty zostaje. {@code doubt} mówi, że towar jest na
+     * stanie albo się sprzedaje.
+     */
+    public SaleFixDraft block(UUID storeId, String code) {
+        Product product = product(storeId, code);
+        List<String> signs = new ArrayList<>();
+        if (product.getStock() != null && product.getStock().signum() > 0) {
+            signs.add("ma stan " + product.getStock().stripTrailingZeros().toPlainString().replace('.', ','));
+        }
+        if (sold(storeId, product)) {
+            signs.add("sprzedawał się w ostatnich " + SALES_DAYS + " dniach");
+        }
+        return new SaleFixDraft(product.getItm8(), product.getEan(), product.getName(), product.getBrand(),
+                weighed(storeId, product), product.getUnit(), null, null, integer(product.getTillCode()), TILL_BLOCKED,
+                List.of(TILL_BLOCKED), integer(product.getVatCode()), null, null, null, true, false,
+                signs.isEmpty() ? null : "Według kartoteki " + String.join(" i ", signs),
+                integer(product.getSaleUnitCode()), null, false);
+    }
+
+    /** Propozycja zablokowania, a nie naprawy karty. */
+    public static boolean blocks(SaleFixDraft draft) {
+        return draft.tillCode() == TILL_BLOCKED;
+    }
+
+    /**
      * Towar z lady musi mieć kod 24 w multikodach i kod PLU. Pusty PLU w raporcie jest pewny tylko, gdy kod 24 jest
      * priorytetowy; założenie w trakcie to nie brak.
      */
@@ -255,8 +281,9 @@ public class SaleFixService {
             Set<String> seen = new HashSet<>();
             int position = 0;
             for (SaleFixCreateRequest.Item item : body.items()) {
-                SaleFixDraft draft = draft(storeId, item.code(), item.weighed(), item.vatPercent(),
-                        Boolean.TRUE.equals(item.unblock()), Boolean.TRUE.equals(item.tillScale()));
+                SaleFixDraft draft = Boolean.TRUE.equals(item.block()) ? block(storeId, item.code())
+                        : draft(storeId, item.code(), item.weighed(), item.vatPercent(),
+                                Boolean.TRUE.equals(item.unblock()), Boolean.TRUE.equals(item.tillScale()));
                 if (!seen.add(draft.itm8())) {
                     throw ApiException.badRequest("Artykuł " + draft.name() + " jest na liście dwa razy");
                 }
@@ -313,11 +340,14 @@ public class SaleFixService {
         List<SaleFixMacro.Item> items = found.stream()
                 .map(line -> mapper.toItem(line, unitCodes(line, byArticle.getOrDefault(line.getItm8(), List.of()))))
                 .toList();
-        List<SaleFixMacro.Piece> pieces = items.stream().allMatch(SaleFixMacro.Item::weighed) ? List.of()
+        List<SaleFixMacro.Piece> pieces = items.stream().allMatch(item -> item.weighed() || item.blocks())
+                ? List.of()
                 : codes.findSoldByPiece(storeId, byItm8(found), Limit.of(PIECE_REFERENCES)).stream()
                         .map(code -> new SaleFixMacro.Piece(code.getItm8(), code.getEan())).toList();
-        String title = items.size() == 1 ? "Naprawa karty: " + items.getFirst().name()
-                : "Naprawa kart artykułów (" + items.size() + ")";
+        boolean blocks = items.stream().allMatch(SaleFixMacro.Item::blocks);
+        String title = items.size() == 1
+                ? (blocks ? "Zablokowanie artykułu: " : "Naprawa karty: ") + items.getFirst().name()
+                : (blocks ? "Zablokowanie artykułów (" : "Naprawa kart artykułów (") + items.size() + ")";
         fix.sent(macros.saleFix(storeId, title, SaleFixMacro.build(items, pieces), items.size(), userId).id());
         fixes.flush();
     }
