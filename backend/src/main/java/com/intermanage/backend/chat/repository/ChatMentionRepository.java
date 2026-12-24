@@ -34,7 +34,7 @@ public interface ChatMentionRepository extends JpaRepository<ChatMention, UUID> 
         long getUnread();
     }
 
-    /** Nieprzeczytane (i niecofnięte) wiadomości, które oznaczają konto. */
+    /** Nieprzeczytane (niecofnięte i nieusunięte u konta) wiadomości, które oznaczają konto. */
     @Query(value = """
             select m.conversation_id as conversationId, count(*) as unread
             from chat_mention_recipients x
@@ -42,6 +42,8 @@ public interface ChatMentionRepository extends JpaRepository<ChatMention, UUID> 
             join chat_read_states r on r.conversation_id = m.conversation_id and r.user_id = :userId
             where x.user_id = :userId and m.conversation_id in (:conversationIds) and m.retracted_at is null
               and m.created_at > r.last_read_at
+              and not exists (select 1 from chat_message_hides h where h.message_id = m.id
+                  and h.user_id = :userId and h.removed_at is null)
             group by m.conversation_id""", nativeQuery = true)
     List<UnreadMentions> countUnread(Collection<UUID> conversationIds, UUID userId);
 }

@@ -73,6 +73,10 @@ export function compactMetric(metric: DashboardChartMetric, value: number) {
   return `${Math.round(value)}${unit}`
 }
 
+/** Kwota na osi wykresu, bez „zł”, żeby zajmowała mało miejsca: 50 tys. */
+export const axisMetric = (metric: DashboardChartMetric, value: number) =>
+  compactMetric(metric, value).replace(' zł', '')
+
 export const LEAVE_LABELS: Record<LeaveKind, string> = {
   ANNUAL: 'Urlop wypoczynkowy',
   ON_DEMAND: 'Urlop na żądanie',

@@ -93,26 +93,42 @@ const COPIES = [
 
 /** Ile kopii MM wydrukuje komputer sklepu. */
 export function CopiesField() {
-  const t = useTheme()
   const { copies, setCopies } = useTransferContext()
+  return <CopiesPicker label="Kopie wydruku MM" copies={copies} onChange={setCopies} />
+}
+
+export function CopiesPicker({
+  label,
+  copies,
+  onChange,
+}: {
+  label: string
+  copies: number
+  onChange: (copies: number) => void
+}) {
+  const t = useTheme()
+  // Asystent mógł wpisać więcej kopii, niż jest w wyborze.
+  const options = COPIES.some(({ value }) => value === copies)
+    ? COPIES
+    : [...COPIES, { value: copies, label: String(copies) }]
   return (
-    <View style={styles.copies} accessibilityRole="radiogroup" accessibilityLabel="Kopie wydruku MM">
+    <View style={styles.copies} accessibilityRole="radiogroup" accessibilityLabel={label}>
       <Muted style={{ fontSize: 14, flex: 1 }}>Kopie wydruku</Muted>
-      {COPIES.map(({ value, label }) => {
+      {options.map(({ value, label: text }) => {
         const selected = value === copies
         return (
           <Pressable
             key={value}
-            onPress={() => setCopies(value)}
+            onPress={() => onChange(value)}
             accessibilityRole="radio"
-            accessibilityLabel={value === 0 ? 'Bez wydruku' : label}
+            accessibilityLabel={value === 0 ? 'Bez wydruku' : text}
             accessibilityState={{ selected }}
             style={({ pressed }) => [
               styles.copy,
               { backgroundColor: selected ? t.primary : t.muted, opacity: pressed ? 0.8 : 1 },
             ]}
           >
-            <Text style={{ color: selected ? t.primaryText : t.text, fontSize: 15, fontWeight: '600' }}>{label}</Text>
+            <Text style={{ color: selected ? t.primaryText : t.text, fontSize: 15, fontWeight: '600' }}>{text}</Text>
           </Pressable>
         )
       })}

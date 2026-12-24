@@ -132,6 +132,7 @@ function Navigator() {
                 headerTintColor: '#fff',
               }}
             />
+            <Stack.Screen name="search" options={{ title: 'Szukaj artykułu' }} />
             <Stack.Screen name="article/[itm8]" options={{ title: 'Artykuł' }} />
             <Stack.Screen name="schedule" options={{ title: 'Mój grafik' }} />
             <Stack.Screen name="requests" options={{ title: 'Wnioski' }} />
@@ -141,11 +142,19 @@ function Navigator() {
             <Stack.Screen name="chat/info" options={{ title: 'Informacje' }} />
             <Stack.Screen name="chat/group" options={{ title: 'Grupa' }} />
             <Stack.Screen name="chat/contact" options={{ title: 'Wyślij kontakt' }} />
+            <Stack.Screen name="chat/new" options={{ title: 'Nowa rozmowa' }} />
+            <Stack.Screen name="chat/archived" options={{ title: 'Zarchiwizowane' }} />
+            <Stack.Screen name="chat/starred" options={{ title: 'Wiadomości z gwiazdką' }} />
+            <Stack.Screen name="chat/forward" options={{ title: 'Przekaż do…' }} />
+            <Stack.Screen name="chat/poll" options={{ title: 'Nowa ankieta' }} />
+            <Stack.Screen name="chat/message" options={{ title: 'Informacje o wiadomości' }} />
             <Stack.Screen name="store-results" options={{ title: 'Wyniki sklepów' }} />
             <Stack.Screen name="ending-promotions" options={{ title: 'Kończące się promocje' }} />
             <Stack.Screen name="plu-card" options={{ title: 'Karta PLU ze zdjęcia' }} />
-            <Stack.Screen name="delivery-intake" options={{ title: 'Przyjęcie dostawy' }} />
+            <Stack.Screen name="delivery-intake/index" options={{ title: 'Przyjęcie dostaw' }} />
+            <Stack.Screen name="delivery-intake/new" options={{ title: 'Nowa dostawa' }} />
             <Stack.Screen name="assistant" options={{ title: 'Asystent AI' }} />
+            <Stack.Screen name="assistant-report" options={{ title: 'Raport' }} />
             <Stack.Screen name="meat/index" options={{ title: 'Zakup mięsa' }} />
             <Stack.Screen name="meat/document" options={{ title: 'Dokument WZ' }} />
             <Stack.Screen name="meat/report" options={{ title: 'Porównanie cen mięsa' }} />

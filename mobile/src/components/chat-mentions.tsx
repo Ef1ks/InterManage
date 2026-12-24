@@ -60,10 +60,10 @@ export function mentionOptions(
   ]
 }
 
-/** Stan wyboru oznaczenia dla pola wiadomości: tekst, kursor i wybrane tokeny. */
-export function useMentions(options: MentionOption[]) {
-  const [text, setText] = useState('')
-  const [caret, setCaret] = useState(0)
+/** Stan wyboru oznaczenia dla pola wiadomości: tekst (na start szkic albo zmieniana treść), kursor i wybrane tokeny. */
+export function useMentions(options: MentionOption[], initial = '') {
+  const [text, setText] = useState(initial)
+  const [caret, setCaret] = useState(initial.length)
   const [picked, setPicked] = useState<Map<string, string>>(new Map())
   const [closedAt, setClosedAt] = useState<number | null>(null)
 

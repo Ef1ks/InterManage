@@ -4,8 +4,10 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
@@ -20,6 +22,7 @@ import com.intermanage.backend.staff.repository.StaffEmployeeRepository;
 import com.intermanage.backend.staff.repository.StaffLeaveRepository;
 import com.intermanage.backend.staff.repository.StaffScheduleVersionDayOffRepository;
 import com.intermanage.backend.staff.repository.StaffScheduleVersionEntryRepository;
+import com.intermanage.backend.staff.repository.StaffScheduleVersionRepository;
 
 /**
  * „Mój grafik”: każdy widzi tylko swoje zmiany. Bierzemy ostatnią publikację każdego grafiku (to, co pracownikom
@@ -34,14 +37,17 @@ public class MyScheduleService {
     private final StaffEmployeeRepository employees;
     private final StaffScheduleVersionEntryRepository entries;
     private final StaffScheduleVersionDayOffRepository daysOff;
+    private final StaffScheduleVersionRepository versions;
     private final StaffLeaveRepository leaves;
     private final MyScheduleMapper mapper;
 
     public MyScheduleService(StaffEmployeeRepository employees, StaffScheduleVersionEntryRepository entries,
-            StaffScheduleVersionDayOffRepository daysOff, StaffLeaveRepository leaves, MyScheduleMapper mapper) {
+            StaffScheduleVersionDayOffRepository daysOff, StaffScheduleVersionRepository versions,
+            StaffLeaveRepository leaves, MyScheduleMapper mapper) {
         this.employees = employees;
         this.entries = entries;
         this.daysOff = daysOff;
+        this.versions = versions;
         this.leaves = leaves;
         this.mapper = mapper;
     }
@@ -61,6 +67,11 @@ public class MyScheduleService {
         Map<LocalDate, MyScheduleResponse.DayOff> off = new HashMap<>();
         daysOff.findLatestPublished(ids, from, to).forEach(day -> off.put(day.getDay(), mapper.toDayOff(day)));
 
+        // Własny wpis też świadczy o publikacji: osoba bywa w grafiku innego działu niż jej stanowisko.
+        Set<LocalDate> publishedMonths = new HashSet<>(versions.findPublishedMonths(ids, from.withDayOfMonth(1), to));
+        shifts.keySet().forEach(day -> publishedMonths.add(day.withDayOfMonth(1)));
+        off.keySet().forEach(day -> publishedMonths.add(day.withDayOfMonth(1)));
+
         List<StaffLeave> own = leaves.findActive(ids).stream()
                 .filter(leave -> !leave.getEndDate().isBefore(from) && !leave.getStartDate().isAfter(to))
                 .toList();
@@ -68,7 +79,7 @@ public class MyScheduleService {
         List<MyScheduleResponse.Day> days = new ArrayList<>();
         for (LocalDate day = from; !day.isAfter(to); day = day.plusDays(1)) {
             days.add(new MyScheduleResponse.Day(day, shifts.getOrDefault(day, List.of()), off.get(day),
-                    leaveOn(own, day)));
+                    leaveOn(own, day), publishedMonths.contains(day.withDayOfMonth(1))));
         }
         return new MyScheduleResponse(true, from, to, days);
     }

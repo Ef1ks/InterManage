@@ -10,6 +10,8 @@ public enum AssistantQuestionKind {
     TRANSFER,
     /** Szkic MM do uzupełnienia i utworzenia. */
     TRANSFER_NOTE,
+    /** Protokół strat, potrzeb sklepu, reklamy, darowizny albo reprezentacji. */
+    PROTOCOL,
     /** Cenówki z założonymi kodami PLU. */
     LABELS,
     CHOICE

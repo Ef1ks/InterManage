@@ -51,7 +51,10 @@ export function ChatHeaderButton() {
         queryFn: () => api<ChatConversation[]>(`/chat/conversations${storeId ? `?storeId=${storeId}` : ''}`),
         staleTime: 10_000,
       })
-      const first = list.find((conversation) => conversation.unread > 0)
+      const waiting = list.filter((conversation) => !conversation.archived)
+      const first =
+        waiting.find((conversation) => conversation.unread > 0) ??
+        waiting.find((conversation) => conversation.markedUnread)
       show(first?.id ?? null)
     } catch {
       show(null)

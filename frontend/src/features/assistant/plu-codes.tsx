@@ -128,7 +128,7 @@ export function PluTiles({ storeId, proposals }: { storeId: string; proposals: P
   )
 }
 
-const TILE = 'rounded-xl border bg-background p-4 dark:bg-input/20'
+const TILE = 'rounded-lg bg-chat-in p-4 shadow-xs'
 
 function ScaleLine({ ean, newCode }: { ean: string | null; newCode?: boolean }) {
   return (

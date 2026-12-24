@@ -7,6 +7,7 @@ import type { ArticleProposal } from './new-articles-api'
 import type { PluCode, PluProposal } from './plu-codes'
 import type { PromoProposal } from './promotions'
 import type { SaleFixProposal } from './sale-fixes'
+import type { ProtocolProposal } from './store-protocols'
 import { sameTransfer, type TransferProposal } from './stock-transfers-api'
 import type { TransferNote } from './transfer-notes-api'
 
@@ -18,6 +19,7 @@ export type PendingQuestion = { messageId: string; kind: QuestionKind } & (
   | { kind: 'SALE_FIX'; proposals: SaleFixProposal[] }
   | { kind: 'ARTICLE_DELETE'; proposals: DeleteProposal[] }
   | { kind: 'TRANSFER'; proposals: TransferProposal[] }
+  | { kind: 'PROTOCOL'; proposals: ProtocolProposal[] }
   | { kind: 'TRANSFER_NOTE'; note: TransferNote }
   | { kind: 'LABELS'; requests: PluCode[] }
   | { kind: 'CHOICE'; choice: AssistantChoice }
@@ -106,6 +108,15 @@ export function pendingQuestions(messages: AssistantMessage[]): PendingQuestion[
     )
     if (deletions.length > 0 && open('ARTICLE_DELETE')) {
       result.push({ messageId, kind: 'ARTICLE_DELETE', proposals: deletions })
+    }
+    // Poprawiony protokół tego samego rodzaju zastępuje starszy: oba zdjęłyby towar ze stanu dwa razy.
+    const protocols = fresh(
+      message.protocolProposals,
+      ({ protocol }) => `protocol:${protocol.kind}`,
+      ({ request }) => !request,
+    )
+    if (protocols.length > 0 && open('PROTOCOL')) {
+      result.push({ messageId, kind: 'PROTOCOL', proposals: protocols })
     }
     const notes = fresh(
       message.transferNotes?.notes ?? [],

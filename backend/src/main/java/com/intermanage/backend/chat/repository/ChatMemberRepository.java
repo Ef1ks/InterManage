@@ -2,6 +2,7 @@ package com.intermanage.backend.chat.repository;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -21,6 +22,23 @@ public interface ChatMemberRepository extends JpaRepository<ChatMember, UUID> {
             select count(m) > 0 from ChatMember m
             where m.conversation.id = :conversationId and m.user.id = :userId and m.removedAt is null""")
     boolean isMember(UUID conversationId, UUID userId);
+
+    /** Wszystkie wpisy konta w rozmowie od najnowszego (także zakończone), do powrotu po opuszczeniu grupy. */
+    @Query("""
+            select m from ChatMember m join fetch m.user left join fetch m.removedBy
+            where m.conversation.id = :conversationId and m.user.id = :userId
+            order by m.addedAt desc, m.id desc""")
+    List<ChatMember> findHistory(UUID conversationId, UUID userId);
+
+    /**
+     * Kto prowadzi grupę niezależną od sklepu: założyciel, a gdy z niej wyszedł, osoba najdłużej w grupie. Bez tego
+     * po wyjściu założyciela nikt nie dodałby nowej osoby.
+     */
+    @Query(value = """
+            select m.user_id from chat_members m join chat_conversations c on c.id = m.conversation_id
+            where m.conversation_id = :conversationId and m.removed_at is null
+            order by (m.user_id = c.created_by) desc nulls last, m.added_at, m.id limit 1""", nativeQuery = true)
+    Optional<UUID> findLeader(UUID conversationId);
 
     /** Aktywne konta z dostępem do któregoś ze sklepów (przypisane do sklepu) i właściciele. */
     @Query("""

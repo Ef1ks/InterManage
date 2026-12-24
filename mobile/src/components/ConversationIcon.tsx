@@ -21,7 +21,7 @@ export function ConversationIcon({
 }) {
   const [failed, setFailed] = useState<string | null>(null)
   if (conversation.kind === 'DIRECT') {
-    return <Avatar name={title} size={size} url={conversation.peer?.avatarUrl} />
+    return <Avatar name={conversation.peer?.name ?? title} size={size} url={conversation.peer?.avatarUrl} />
   }
   const logo = conversation.logoUrl
   if (logo && failed !== logo) {

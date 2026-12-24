@@ -1,4 +1,4 @@
-import type { ChatConversation } from '@/lib/types'
+import type { ChatConversation, ChatReply } from '@/lib/types'
 
 const time = new Intl.DateTimeFormat('pl-PL', { hour: '2-digit', minute: '2-digit' })
 const dayMonth = new Intl.DateTimeFormat('pl-PL', { day: 'numeric', month: 'short' })
@@ -53,7 +53,10 @@ export function lastSeen(iso: string | null, online: boolean): string {
 }
 
 export function conversationTitle(conversation: ChatConversation): string {
-  if (conversation.kind === 'DIRECT') return conversation.peer?.name ?? 'Rozmowa'
+  if (conversation.kind === 'DIRECT') {
+    const name = conversation.peer?.name ?? 'Rozmowa'
+    return conversation.self ? `${name} (Ty)` : name
+  }
   if (conversation.kind === 'STORE') return conversation.name ?? defaultStoreChatName(conversation)
   return conversation.name ?? 'Grupa'
 }
@@ -89,9 +92,51 @@ export function emojiOnly(body: string | null): boolean {
 }
 
 /** Podpis wiadomości bez tekstu na liście rozmów: GIF, zdjęcie albo plik. */
-export function attachmentsLabel(last: { attachmentCount: number; imageCount?: number; gifCount?: number }): string {
+export function attachmentsLabel(last: {
+  attachmentCount: number
+  imageCount?: number
+  gifCount?: number
+  videoCount?: number
+}): string {
   const count = last.attachmentCount
+  if (count > 0 && last.videoCount === count) return count === 1 ? 'film' : `filmy (${count})`
   if (count > 0 && last.gifCount === count) return count === 1 ? 'GIF' : `GIF-y (${count})`
   if (count > 0 && last.imageCount === count) return count === 1 ? 'zdjęcie' : `zdjęcia (${count})`
   return count === 1 ? 'plik' : `pliki (${count})`
+}
+
+/** Długość nagrania: „0:07”, „12:30”. */
+export function duration(ms: number | null | undefined): string {
+  const seconds = Math.max(0, Math.round((ms ?? 0) / 1000))
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+}
+
+const until = new Intl.DateTimeFormat('pl-PL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+
+/** „do 14:30” (dziś) albo „do 28 gru, 14:30”. */
+export function untilLabel(iso: string): string {
+  const date = new Date(iso)
+  return `do ${sameDay(date, new Date()) ? time.format(date) : until.format(date)}`
+}
+
+/** Podpis cytowanej wiadomości: treść, a bez niej rodzaj załącznika. */
+export function replyText(
+  reply: Pick<ChatReply, 'preview' | 'attachmentCount' | 'retracted' | 'attachmentKind' | 'durationMs'>,
+): string {
+  if (reply.retracted) return DELETED_MESSAGE
+  if (reply.attachmentKind === 'AUDIO') return `Wiadomość głosowa (${duration(reply.durationMs)})`
+  if (reply.preview) return reply.preview
+  if (reply.attachmentCount === 1 && reply.attachmentKind === 'IMAGE') return 'Zdjęcie'
+  if (reply.attachmentCount === 1 && reply.attachmentKind === 'VIDEO') return 'Film'
+  return filesLabel(reply.attachmentCount)
+}
+
+export const DELETED_MESSAGE = 'Ta wiadomość została usunięta'
+
+/** Odmiana po liczbie: „1 osoba”, „3 osoby”, „12 osób”. */
+export function counted(count: number, one: string, few: string, many: string): string {
+  const last = count % 10
+  const lastTwo = count % 100
+  const word = count === 1 ? one : last >= 2 && last <= 4 && (lastTwo < 12 || lastTwo > 14) ? few : many
+  return `${count} ${word}`
 }

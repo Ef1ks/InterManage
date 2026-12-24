@@ -1,17 +1,15 @@
-import { useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { Maximize2Icon, MessagesSquareIcon, MinusIcon, XIcon } from 'lucide-react'
 
-import { LoadingPanel } from '@/components/LoadingPanel'
-import { SearchInput } from '@/components/SearchInput'
 import { Button } from '@/components/ui/button'
 import { useCurrentUser } from '@/features/auth/api'
 import { useCurrentStore } from '@/features/stores/current-store'
 import { cn } from '@/lib/utils'
 
 import { useChatUnread, useConversations } from './api'
+import { ChatSidebar } from './ChatSidebar'
 import { ChatThread } from './ChatThread'
-import { ConversationSections, useLiveTyping, useMutedChats } from './conversation-list'
+import { useLiveTyping } from './conversation-list'
 import {
   closeChatDock,
   DOCK_BAR_WIDTH,
@@ -147,58 +145,20 @@ function DockPanel() {
           typingNow={typing.get(selected) ?? []}
           onBack={() => showDockConversation(null)}
           onOpenInfo={expand}
+          onOpenConversation={showDockConversation}
           compact
           headerActions={actions}
         />
       ) : (
-        <DockList storeId={store?.id} meId={me.id} typing={typing} actions={actions} />
+        <ChatSidebar
+          storeId={store?.id}
+          selected={null}
+          typing={typing}
+          onSelect={showDockConversation}
+          headerActions={actions}
+        />
       )}
       <ProfileDialogHost />
     </section>
-  )
-}
-
-function DockList({
-  storeId,
-  meId,
-  typing,
-  actions,
-}: {
-  storeId: string | undefined
-  meId: string
-  typing: ReturnType<typeof useLiveTyping>
-  actions: ReactNode
-}) {
-  const { data: conversations, isPending } = useConversations(storeId)
-  const muted = useMutedChats()
-  const [query, setQuery] = useState('')
-  const text = query.trim().toLowerCase()
-  const filtered = (conversations ?? []).filter((conversation) =>
-    conversationTitle(conversation).toLowerCase().includes(text),
-  )
-
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex items-center gap-2 border-b px-3 py-2.5">
-        <MessagesSquareIcon className="size-5 text-muted-foreground" />
-        <h2 className="flex-1 font-semibold">Czat</h2>
-        {actions}
-      </header>
-      <SearchInput value={query} onChange={setQuery} placeholder="Szukaj rozmowy" className="mx-3 mt-2.5 mb-1" />
-      <div className="min-h-0 flex-1 overflow-y-auto pb-3">
-        {isPending ? (
-          <LoadingPanel className="mx-3 mt-2 h-48 rounded-xl" />
-        ) : (
-          <ConversationSections
-            conversations={filtered}
-            meId={meId}
-            selected={null}
-            typing={typing}
-            muted={muted}
-            onSelect={(id) => showDockConversation(id)}
-          />
-        )}
-      </div>
-    </div>
   )
 }

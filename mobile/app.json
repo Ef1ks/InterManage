@@ -48,17 +48,17 @@
         "expo-camera",
         {
           "cameraPermission": "Aparat służy do skanowania kodów EAN artykułów.",
-          "microphonePermission": false,
-          "recordAudioAndroid": false,
+          "microphonePermission": "Mikrofon służy do nagrywania wiadomości głosowych w czacie.",
+          "recordAudioAndroid": true,
           "barcodeScannerEnabled": true
         }
       ],
       [
         "expo-image-picker",
         {
-          "photosPermission": "Zdjęcia z galerii wysyłasz w czacie.",
+          "photosPermission": "Zdjęcia i filmy z galerii wysyłasz w czacie.",
           "cameraPermission": "Aparat służy do skanowania kodów EAN i zdjęć w czacie.",
-          "microphonePermission": false
+          "microphonePermission": "Mikrofon służy do nagrywania wiadomości głosowych w czacie."
         }
       ],
       [
@@ -69,7 +69,17 @@
         }
       ],
       "expo-image",
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Mikrofon służy do nagrywania wiadomości głosowych w czacie.",
+          "recordAudioAndroid": true,
+          "enableBackgroundRecording": false,
+          "enableBackgroundPlayback": false
+        }
+      ],
+      "expo-video"
     ],
     "experiments": {
       "typedRoutes": true

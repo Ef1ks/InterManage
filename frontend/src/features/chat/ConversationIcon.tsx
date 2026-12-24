@@ -17,7 +17,14 @@ export function ConversationIcon({
   iconClassName?: string
 }) {
   if (conversation.kind === 'DIRECT') {
-    return <UserAvatar name={title} url={conversation.peer?.avatarUrl} className={cn('shrink-0 text-sm', className)} />
+    // Inicjały z samego nazwiska: tytuł rozmowy ze sobą ma jeszcze „(Ty)”.
+    return (
+      <UserAvatar
+        name={conversation.peer?.name ?? title}
+        url={conversation.peer?.avatarUrl}
+        className={cn('shrink-0 text-sm', className)}
+      />
+    )
   }
   if (conversation.logoUrl) {
     return (

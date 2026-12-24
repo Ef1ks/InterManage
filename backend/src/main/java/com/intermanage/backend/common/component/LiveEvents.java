@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -175,6 +176,18 @@ public class LiveEvents {
     public void closeUser(UUID userId) {
         byStore.values().forEach(set -> set.stream().filter(sub -> sub.userId.equals(userId)).toList()
                 .forEach(Subscription::close));
+    }
+
+    /** Które z podanych kont mają teraz otwarty strumień (aplikacja działa w przeglądarce albo w telefonie). */
+    public Set<UUID> connected(Collection<UUID> userIds) {
+        Set<UUID> wanted = Set.copyOf(userIds);
+        Set<UUID> result = new HashSet<>();
+        byStore.values().forEach(set -> set.forEach(sub -> {
+            if (wanted.contains(sub.userId)) {
+                result.add(sub.userId);
+            }
+        }));
+        return result;
     }
 
     /** Liczba połączeń sklepu (testy, diagnostyka). */

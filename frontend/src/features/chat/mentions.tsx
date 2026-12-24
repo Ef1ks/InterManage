@@ -1,8 +1,7 @@
-import { useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { useState, type KeyboardEvent, type RefObject } from 'react'
 import { AtSignIcon, UsersRoundIcon } from 'lucide-react'
 
 import { UserAvatar } from '@/components/UserAvatar'
-import { linkParts } from '@/lib/links'
 import type { ChatMention, ChatMentionDepartment, ChatPerson } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
@@ -190,60 +189,5 @@ function MentionList({
         </li>
       ))}
     </ul>
-  )
-}
-
-/** Treść wiadomości z wyróżnionymi `@oznaczeniami` (tylko te, które serwer zapisał przy wiadomości) i klikalnymi linkami. */
-export function MentionText({ body, mentions, mine }: { body: string; mentions: ChatMention[]; mine: boolean }) {
-  const parts: ReactNode[] = []
-  let last = 0
-  const pushText = (text: string, at: number) => parts.push(<Linked key={`t${at}`} text={text} mine={mine} />)
-  if (mentions.length > 0) {
-    const labels = [...new Set(mentions.map((mention) => mention.label))]
-      .sort((a, b) => b.length - a.length)
-      .map((label) => label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-    const pattern = new RegExp(`@(?:${labels.join('|')})`, 'g')
-    for (const match of body.matchAll(pattern)) {
-      const index = match.index ?? 0
-      if (index > last) pushText(body.slice(last, index), last)
-      parts.push(
-        <span
-          key={index}
-          className={cn(
-            'rounded px-0.5 font-semibold',
-            mine ? 'bg-primary-foreground/20' : 'bg-sky-200 text-sky-950 dark:bg-sky-900/70 dark:text-sky-100',
-          )}
-        >
-          {match[0]}
-        </span>,
-      )
-      last = index + match[0].length
-    }
-  }
-  if (last < body.length) pushText(body.slice(last), last)
-  return <>{parts}</>
-}
-
-/** Zwykły tekst wiadomości z linkami (nowa karta) i numerami telefonów (`tel:`). */
-function Linked({ text, mine }: { text: string; mine: boolean }) {
-  return linkParts(text).map((part, index) =>
-    part.href ? (
-      <a
-        key={index}
-        href={part.href}
-        // Numer otwiera program do dzwonienia (telefon, Teams), strona idzie do nowej karty.
-        target={part.phone ? undefined : '_blank'}
-        rel={part.phone ? undefined : 'noopener noreferrer'}
-        title={part.phone ? 'Zadzwoń' : undefined}
-        className={cn(
-          'font-medium underline underline-offset-2 hover:decoration-2',
-          mine ? 'text-primary-foreground' : 'text-sky-800 dark:text-sky-300',
-        )}
-      >
-        {part.text}
-      </a>
-    ) : (
-      part.text
-    ),
   )
 }

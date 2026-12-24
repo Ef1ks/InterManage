@@ -3,6 +3,7 @@ package com.intermanage.backend.plucard.controller;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -10,11 +11,13 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.plucard.dto.PluCodeBatchRequest;
 import com.intermanage.backend.plucard.dto.PluCodeCreateRequest;
+import com.intermanage.backend.plucard.dto.PluCodeLabelsRequest;
 import com.intermanage.backend.plucard.dto.PluCodeResponse;
 import com.intermanage.backend.plucard.dto.PluCodeRetryRequest;
 import com.intermanage.backend.plucard.service.PluCodeService;
@@ -64,6 +67,15 @@ public class PluCodeController {
     public List<PluCodeResponse> retryAll(@PathVariable UUID storeId, @Valid @RequestBody PluCodeRetryRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return service.retryAll(storeId, request.ids(), principal.getId());
+    }
+
+    /** Cenówki z telefonu: plik zapisuje komputer sklepu. VIEW jak cenówki z Wprowadzania danych. */
+    @PostMapping("/labels")
+    @PreAuthorize(VIEW)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void labels(@PathVariable UUID storeId, @Valid @RequestBody PluCodeLabelsRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        service.queueLabels(storeId, request.ids(), principal.getId(), principal.getUsername());
     }
 
     @PostMapping("/{id}/retry")

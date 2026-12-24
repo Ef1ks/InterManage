@@ -354,7 +354,7 @@ function MovedFrom({ proposal }: { proposal: CodeProposal }) {
   ) : null
 }
 
-const TILE = 'rounded-xl border bg-background p-4 dark:bg-input/20'
+const TILE = 'rounded-lg bg-chat-in p-4 shadow-xs'
 
 /** Wzór kodu wagi producenta (zera w miejscu wagi): kasa czyta po nim każdą paczkę. Kody 20 i 24 nadaje sklep. */
 const producerWeightCode = (ean: string) => /^2[1-35-9]\d{5}0{6}$/.test(ean)

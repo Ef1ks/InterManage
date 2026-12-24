@@ -276,10 +276,7 @@ export function TransferNoteTiles({
           <section
             key={note.id}
             aria-label={transferTitle(note)}
-            className={cn(
-              'rounded-xl border bg-background p-4 dark:bg-input/20',
-              openNote === note.id && 'border-ring/60',
-            )}
+            className={cn('rounded-lg bg-chat-in p-4 shadow-xs', openNote === note.id && 'ring-2 ring-ring/60')}
           >
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
               <div className="min-w-0">

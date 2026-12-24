@@ -134,6 +134,10 @@ export function useLiveEvents() {
             // Przeniesienie stanów z asystenta: makro zlecone, skończone, anulowane albo sprawdzone przez osobę.
             invalidate('assistant')
             break
+          case 'store-protocols':
+            // Protokół z asystenta: makro zlecone, skończone albo anulowane.
+            invalidate('assistant')
+            break
           case 'article-deletions':
             // Usunięcie artykułów z asystenta: makro zlecone, skończone, anulowane, kody poszły do dopięcia.
             invalidate('assistant')
@@ -442,7 +446,19 @@ function invalidateChat(queryClient: QueryClient, message: LiveMessage) {
       return
     case 'read':
     case 'reaction':
+    case 'poll':
+    case 'pinned':
       void queryClient.invalidateQueries({ queryKey: thread })
+      return
+    // Moja gwiazdka albo układ listy z innej karty lub z telefonu.
+    case 'star':
+      void queryClient.invalidateQueries({ queryKey: thread })
+      void queryClient.invalidateQueries({ queryKey: ['chat', 'starred'] })
+      return
+    case 'state':
+      void queryClient.invalidateQueries({ queryKey: ['chat', 'conversations'] })
+      void queryClient.invalidateQueries({ queryKey: ['chat', 'unread'] })
+      void queryClient.invalidateQueries({ queryKey: ['chat', 'settings'] })
       return
     case 'conversation':
       void queryClient.invalidateQueries({ queryKey: ['chat'] })

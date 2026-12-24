@@ -1,71 +1,70 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import {
-  BarcodeIcon,
-  PaperclipIcon,
-  ChevronDownIcon,
+  ArrowDownIcon,
   FileTextIcon,
   ListPlusIcon,
+  MenuIcon,
   MessageSquarePlusIcon,
-  PackagePlusIcon,
-  PanelRightOpenIcon,
+  PaperclipIcon,
   SendHorizonalIcon,
   SparklesIcon,
-  Trash2Icon,
   XIcon,
+  ZapIcon,
 } from 'lucide-react'
+import { useTheme } from 'next-themes'
 import { toast } from 'sonner'
 
 import { LoadingPanel } from '@/components/LoadingPanel'
-import { Spinner } from '@/components/Spinner'
 import { Button } from '@/components/ui/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { useCan } from '@/features/auth/api'
+import { isSameDay } from '@/features/chat/format'
 import { clipboardFiles, isChatImage, prepareChatFiles, useObjectUrls } from '@/features/chat/image-files'
+import { chatThemeStyle } from '@/features/chat/themes'
+import { ChatSendButton } from '@/features/chat/voice'
 import { useCanSeeArticleStats } from '@/features/sales/ArticleStatsButton'
 import { ArticleSalesPanel } from '@/features/sales/SalesChartDialog'
 import { useCurrentStore } from '@/features/stores/current-store'
-import { formatMoney, formatPercent, formatPrice, formatQuantity } from '@/features/documents/format'
 import { ApiError } from '@/lib/api'
-import { isScannerLineFeed } from '@/lib/use-block-scanner-shortcuts'
 import { addDays, formatShortDate, todayIso } from '@/lib/dates'
+import { isScannerLineFeed } from '@/lib/use-block-scanner-shortcuts'
+import { useChangeEffect } from '@/lib/use-change-effect'
 import { cn } from '@/lib/utils'
 
 import {
-  type AssistantArticle,
-  type AssistantConversationSummary,
-  type AssistantMessage,
+  type AssistantReply,
   assistantPhotoUrl,
+  type QuickCommand,
+  type QuickQuestion,
+  type QuickRequest,
   useAskAssistant,
   useAssistantConversation,
   useAssistantStatus,
-  useDeleteAssistantConversation,
-  useRestoreAssistantConversation,
+  useQuickCommand,
 } from './api'
-import { AnswerTable, ReportTiles } from './answer-data'
-import { DeletionTiles } from './article-deletions'
-import { CodeLinksDialog, CodeTiles, useCodeLinks } from './code-links'
+import { AssistantSidebar, CodeLinksButton, NewArticlesButton } from './AssistantSidebar'
 import { CodeTable } from './CodeTable'
-import { NewArticlesDialog, NewArticleTiles } from './new-articles'
-import { useNewArticles } from './new-articles-api'
+import { AnswerBlock, DayPill, Thinking, UserBubble } from './messages'
 import { pendingQuestions } from './pending-questions'
-import { PluTiles } from './plu-codes'
-import { PromoTiles } from './promotions'
-import { codesFrom, isCodeColumn, MAX_CODES, splitCodes, withCodes } from './question-text'
-import { DeclinedQuestions, QuestionDock } from './QuestionDock'
+import { codesFrom, isCodeColumn, MAX_CODES, withCodes } from './question-text'
+import { QuestionDock } from './QuestionDock'
+import { missingField, QUICK_COMMANDS, QUICK_GROUPS, quickDraft, type QuickDraft, quickRequest } from './quick-commands'
+import { QuickForm } from './QuickForm'
+import { QuickPanel } from './QuickPanel'
 import { ReportPanel } from './ReportPanel'
-import { SaleFixTiles } from './sale-fixes'
-import { TransferTiles } from './stock-transfers'
+import { type Suggestion, suggestions } from './suggestions'
 import { TransferNotePanel } from './TransferNotePanel'
-import { TRANSFER_LIST, TransferNoteTiles } from './transfer-notes'
+import { TRANSFER_LIST } from './transfer-notes'
 import { useCanSeeTransferNotes } from './transfer-notes-api'
-
-const EXAMPLES = [
-  'Ile sprzedało się wódki Ogiński od 1 do 30 listopada?',
-  'Ile kupiliśmy mleka Łaciate w tym miesiącu i po jakiej cenie?',
-  'Jaka była marża nabiału w poprzednim tygodniu?',
-  'Pokaż raport najlepiej sprzedających się artykułów z pieczywa w ostatnich 7 dniach',
-]
 
 /** Limit plików przy pytaniu jak na serwerze (`AssistantPhotos.LIMIT`). */
 const MAX_PHOTOS = 10
@@ -77,12 +76,28 @@ const SCANNER_MIN_LENGTH = 8
 const PHOTO_TYPES = 'image/jpeg,image/png,image/webp,application/pdf'
 const NO_PHOTOS: File[] = []
 const NO_CODES: string[] = []
+const NO_COMMANDS: QuickCommand[] = []
+/** Treść pytania razem z kodami (`AssistantService.QUESTION_LENGTH`): dłuższej serwer nie przyjmie. */
+const MAX_QUESTION = 3500
+/** Odstęp nad pytaniem, gdy długa odpowiedź zaczyna się od góry okna. */
+const TOP_GAP = 12
 /** Zamknięta tabela kodów zostaje zamknięta (na wąskim ekranie otwiera ją dopiero przycisk). */
 const CODES_CLOSED_KEY = 'intermanage.assistantCodesClosed'
+
+/** Parametry adresu, które mają sens tylko w sklepie rozmowy. */
+const STORE_PARAMS = ['rozmowa', 'artykul', 'raport', 'mm']
+
+function without(params: URLSearchParams, names: string[]) {
+  const next = new URLSearchParams(params)
+  names.forEach((name) => next.delete(name))
+  return next
+}
 
 const wideScreen = () => window.matchMedia('(min-width: 1024px)').matches
 
 const codesOpenAtStart = () => wideScreen() && localStorage.getItem(CODES_CLOSED_KEY) === null
+
+const ROUND_BUTTON = "size-10 rounded-full text-muted-foreground [&_svg:not([class*='size-'])]:size-5"
 
 const isPhoto = (file: File) => PHOTO_TYPES.split(',').includes(file.type)
 
@@ -92,6 +107,14 @@ const isPhoto = (file: File) => PHOTO_TYPES.split(',').includes(file.type)
  */
 export function AssistantPage() {
   const store = useCurrentStore()
+  const [, setParams] = useSearchParams()
+  const lastStore = useRef<string | null>(null)
+  // Rozmowa, raport, MM i artykuł z adresu należą do sklepu: po jego zmianie zostałaby rozmowa, której tam nie ma.
+  useChangeEffect(() => {
+    const changed = lastStore.current !== null && lastStore.current !== store?.id
+    lastStore.current = store?.id ?? null
+    if (changed) setParams((current) => without(current, STORE_PARAMS), { replace: true })
+  }, [store?.id])
   if (!store) return null
   return <AssistantView key={store.id} storeId={store.id} />
 }
@@ -125,49 +148,52 @@ function AssistantView({ storeId }: { storeId: string }) {
 
   const lastSaleDate = status.data?.lastSaleDate ?? addDays(todayIso(), -1)
   const conversations = status.data?.conversations ?? []
+  // Poza ChatPanel, bo nowa rozmowa montuje go od nowa, a seria tego samego polecenia ma trwać.
+  const [quick, setQuick] = useState<QuickDraft | null>(null)
+  const [lastQuick, setLastQuick] = useState<QuickCommand | null>(null)
+  const [listOpen, setListOpen] = useState(false)
+
+  const openConversation = (id: string | null) => {
+    setListOpen(false)
+    setQuick(null)
+    setLastQuick(null)
+    update({ rozmowa: id, mm: null })
+  }
+  const sidebar = (
+    <AssistantSidebar
+      storeId={storeId}
+      conversations={conversations}
+      loading={status.isPending}
+      selected={conversationId}
+      onSelect={openConversation}
+    />
+  )
 
   return (
     <div data-wide-page data-fit-page className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-[calc(100svh-5.5rem)] min-h-0 flex-none gap-4 lg:h-auto lg:flex-1">
         <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-xl border bg-card">
-          <aside className={cn('hidden w-60 shrink-0 flex-col border-r', widePanel ? 'min-[120rem]:flex' : 'lg:flex')}>
-            <div className="flex items-center gap-2 px-3 pt-3 pb-2">
-              <h1 className="flex flex-1 items-center gap-2 text-lg font-semibold">
-                <SparklesIcon aria-hidden className="size-4.5 text-muted-foreground" />
-                Asystent
-              </h1>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Nowa rozmowa"
-                title="Nowa rozmowa"
-                onClick={() => update({ rozmowa: null, mm: null })}
-              >
-                <MessageSquarePlusIcon />
-              </Button>
-            </div>
-            <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-              {status.isPending ? (
-                <LoadingPanel className="h-48 rounded-lg" />
-              ) : (
-                <ConversationList
-                  storeId={storeId}
-                  conversations={conversations}
-                  selected={conversationId}
-                  onSelect={(id) => update({ rozmowa: id, mm: null })}
-                />
-              )}
-            </div>
-            <div className="m-2 grid gap-1">
-              <CodeLinksButton storeId={storeId} className="justify-start" />
-              <NewArticlesButton storeId={storeId} className="justify-start" />
-            </div>
+          <aside className={cn('hidden w-72 shrink-0 border-r', widePanel ? 'min-[120rem]:block' : 'lg:block')}>
+            {sidebar}
           </aside>
+          <Dialog open={listOpen} onOpenChange={setListOpen}>
+            <DialogContent className="h-[85svh] p-0 pt-8 sm:max-w-sm">
+              <DialogTitle className="sr-only">Rozmowy z asystentem</DialogTitle>
+              {sidebar}
+            </DialogContent>
+          </Dialog>
           <ChatPanel
             key={conversationId ?? 'nowa'}
             storeId={storeId}
             conversationId={conversationId}
-            conversations={conversations}
+            onOpenList={() => setListOpen(true)}
+            onNewConversation={() => openConversation(null)}
+            commands={status.data?.quickCommands ?? NO_COMMANDS}
+            quick={quick}
+            onQuick={setQuick}
+            lastQuick={lastQuick}
+            onLastQuick={setLastQuick}
+            statusLoaded={!status.isPending}
             configured={status.data?.configured ?? true}
             lastSaleDate={status.data?.lastSaleDate ?? null}
             canOpenArticles={canSeeArticles}
@@ -182,6 +208,7 @@ function AssistantView({ storeId }: { storeId: string }) {
                 ...((panel?.report || panel?.note) && { raport: panel.report ?? null, artykul: null }),
               })
             }
+            onMissing={() => setParams((current) => without(current, STORE_PARAMS), { replace: true })}
             onOpenArticle={(itm8) => update({ artykul: itm8, raport: null, mm: null })}
             onOpenReport={canSeeReports ? (path) => update({ raport: path, artykul: null, mm: null }) : undefined}
             onOpenNote={canSeeNotes ? (value) => update({ mm: value, raport: null, artykul: null }) : undefined}
@@ -216,119 +243,17 @@ function AssistantView({ storeId }: { storeId: string }) {
   )
 }
 
-/** Lista kodów do dopięcia z liczbą czekających; bez podglądu Wprowadzania danych przycisku nie ma. */
-function CodeLinksButton({ storeId, className }: { storeId: string; className?: string }) {
-  const canView = useCan('DATA_ENTRY')
-  const links = useCodeLinks(storeId, canView)
-  const [open, setOpen] = useState(false)
-  if (!canView) return null
-  const waiting = links.data?.filter((link) => link.status === 'WAITING').length ?? 0
-  return (
-    <>
-      <Button variant="ghost" className={className} onClick={() => setOpen(true)}>
-        <BarcodeIcon data-icon="inline-start" />
-        <span className="max-sm:sr-only">Kody do dopięcia</span>
-        {waiting > 0 && (
-          <span className="rounded-full bg-amber-200 px-1.5 text-xs font-medium text-amber-950 tabular-nums dark:bg-amber-900/70 dark:text-amber-100">
-            {waiting}
-          </span>
-        )}
-      </Button>
-      <CodeLinksDialog storeId={storeId} open={open} onOpenChange={setOpen} />
-    </>
-  )
-}
-
-/** Zakładane kartoteki; liczba to te, które czekają na człowieka (błąd albo ręczne wczytanie). */
-function NewArticlesButton({ storeId, className }: { storeId: string; className?: string }) {
-  const canView = useCan('DATA_ENTRY')
-  const articles = useNewArticles(storeId, canView)
-  const [open, setOpen] = useState(false)
-  if (!canView) return null
-  const waiting =
-    articles.data?.filter((article) => article.status === 'FAILED' || article.status === 'LOAD_BY_HAND').length ?? 0
-  return (
-    <>
-      <Button variant="ghost" className={className} onClick={() => setOpen(true)}>
-        <PackagePlusIcon data-icon="inline-start" />
-        <span className="max-sm:sr-only">Nowe kartoteki</span>
-        {waiting > 0 && (
-          <span className="rounded-full bg-amber-200 px-1.5 text-xs font-medium text-amber-950 tabular-nums dark:bg-amber-900/70 dark:text-amber-100">
-            {waiting}
-          </span>
-        )}
-      </Button>
-      <NewArticlesDialog storeId={storeId} open={open} onOpenChange={setOpen} />
-    </>
-  )
-}
-
-function ConversationList({
-  storeId,
-  conversations,
-  selected,
-  onSelect,
-}: {
-  storeId: string
-  conversations: AssistantConversationSummary[]
-  selected: string | null
-  onSelect: (id: string | null) => void
-}) {
-  const remove = useDeleteAssistantConversation(storeId)
-  const restore = useRestoreAssistantConversation(storeId)
-
-  if (conversations.length === 0) {
-    return <p className="px-2 py-6 text-center text-sm text-muted-foreground">Tu pojawią się Twoje rozmowy.</p>
-  }
-
-  const removeConversation = (conversation: AssistantConversationSummary) =>
-    remove.mutate(conversation.id, {
-      onSuccess: () => {
-        if (selected === conversation.id) onSelect(null)
-        toast.success('Usunięto rozmowę', {
-          description: conversation.title,
-          action: { label: 'Przywróć', onClick: () => restore.mutate(conversation.id) },
-        })
-      },
-      onError: (error) => toast.error(error instanceof ApiError ? error.message : 'Nie udało się usunąć rozmowy'),
-    })
-
-  return (
-    <ul className="flex flex-col gap-0.5">
-      {conversations.map((conversation) => (
-        <li key={conversation.id} className="group/item relative">
-          <button
-            type="button"
-            onClick={() => onSelect(conversation.id)}
-            aria-current={selected === conversation.id ? 'page' : undefined}
-            className={cn(
-              'flex w-full flex-col rounded-lg px-2.5 py-2 pr-9 text-left transition-colors hover:bg-muted',
-              selected === conversation.id && 'bg-muted',
-            )}
-          >
-            <span className="line-clamp-2 text-sm leading-snug">{conversation.title}</span>
-            <span className="mt-0.5 text-xs text-faint-foreground">{formatWhen(conversation.updatedAt)}</span>
-          </button>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label="Usuń rozmowę"
-            title="Usuń rozmowę"
-            className="absolute top-2 right-1.5 text-muted-foreground opacity-0 group-hover/item:opacity-100 focus-visible:opacity-100 hover:text-destructive"
-            onClick={() => removeConversation(conversation)}
-          >
-            <Trash2Icon />
-          </Button>
-        </li>
-      ))}
-    </ul>
-  )
-}
-
 function ChatPanel({
   storeId,
   conversationId,
-  conversations,
+  onOpenList,
+  onNewConversation,
+  commands,
+  quick,
+  onQuick,
+  lastQuick,
+  onLastQuick,
+  statusLoaded,
   configured,
   lastSaleDate,
   canOpenArticles,
@@ -336,13 +261,23 @@ function ChatPanel({
   openReport,
   openNote,
   onConversation,
+  onMissing,
   onOpenArticle,
   onOpenReport,
   onOpenNote,
 }: {
   storeId: string
   conversationId: string | null
-  conversations: AssistantConversationSummary[]
+  /** Lista rozmów w oknie (na wąskim ekranie nie ma jej z boku). */
+  onOpenList: () => void
+  onNewConversation: () => void
+  commands: QuickCommand[]
+  /** Otwarte szybkie polecenie; zastępuje pole tekstu. */
+  quick: QuickDraft | null
+  onQuick: (draft: QuickDraft | null) => void
+  lastQuick: QuickCommand | null
+  onLastQuick: (command: QuickCommand) => void
+  statusLoaded: boolean
   configured: boolean
   lastSaleDate: string | null
   canOpenArticles: boolean
@@ -353,6 +288,8 @@ function ChatPanel({
   openNote: string | null
   /** `panel`: raport albo MM, które mają się otworzyć razem z rozmową. */
   onConversation: (id: string | null, panel?: { report?: string; note?: string }) => void
+  /** Rozmowy z adresu nie ma w tym sklepie. */
+  onMissing: () => void
   onOpenArticle: (itm8: string) => void
   /** Puste = osoba bez dostępu do Raportów. */
   onOpenReport?: (path: string) => void
@@ -375,10 +312,27 @@ function ChatPanel({
   const pendingUrls = useObjectUrls(pending?.photos ?? NO_PHOTOS, isChatImage)
   const picker = useRef<HTMLInputElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
+  const content = useRef<HTMLDivElement>(null)
+  // Widok trzyma się ostatniego pytania, dopóki osoba sama nie przewinie.
+  const follow = useRef(true)
+  const [farFromBottom, setFarFromBottom] = useState(false)
+  const runQuick = useQuickCommand(storeId)
+  const [quickQuestion, setQuickQuestion] = useState<QuickQuestion | null>(null)
+  const [quickError, setQuickError] = useState<string | null>(null)
+  const { resolvedTheme } = useTheme()
   const input = useRef<HTMLTextAreaElement>(null)
   // Seria szybko wpisanych znaków: tak pisze skaner kodów, który kończy kod Enterem.
   const burst = useRef({ count: 0, last: 0 })
   const messages = conversation.data?.messages ?? []
+  // Link albo „Wstecz” do rozmowy z innego sklepu lub usuniętej: pisanie w niej kończyłoby się błędem.
+  const missing = conversation.error instanceof ApiError && conversation.error.status === 404
+  const leaveMissing = useEffectEvent(() => {
+    toast.info('Tej rozmowy nie ma w tym sklepie, zaczynasz nową')
+    onMissing()
+  })
+  useEffect(() => {
+    if (missing) leaveMissing()
+  }, [missing])
   /** MM pokazana w kilku odpowiedziach ma kafelek tylko przy najnowszej. */
   const latestNote = new Map(
     messages.flatMap((message) => (message.transferNotes?.notes ?? []).map((note) => [note.id, message.id] as const)),
@@ -386,14 +340,38 @@ function ChatPanel({
   // W trakcie pytania poprzedni wybór jest nieaktualny: odpowiedź już poszła.
   const questions = pending ? [] : pendingQuestions(messages)
 
-  useLayoutEffect(() => {
-    const element = scroller.current
-    if (element) element.scrollTop = element.scrollHeight
-  }, [messages.length, pending, questions.length])
+  const nextSteps = pending || questions.length > 0 ? [] : suggestions(messages, { commands, lastQuick, configured })
 
+  /** Ostatnie pytanie przy górnej krawędzi; gdy reszta mieści się w oknie, wychodzi z tego sam dół rozmowy. */
+  const place = () => {
+    const element = scroller.current
+    const asked = element?.querySelectorAll<HTMLElement>('[data-asked]')
+    const last = asked?.[asked.length - 1]
+    if (!element || !last) return
+    element.scrollTop += last.getBoundingClientRect().top - element.getBoundingClientRect().top - TOP_GAP
+  }
+  useLayoutEffect(() => {
+    follow.current = true
+    place()
+  }, [messages.length, pending])
   useEffect(() => {
-    input.current?.focus()
+    // Zdjęcia, tabela kodów i pytanie nad polem tekstu zmieniają wysokość już po przewinięciu.
+    const observer = new ResizeObserver(() => {
+      if (follow.current) place()
+    })
+    if (scroller.current) observer.observe(scroller.current)
+    if (content.current) observer.observe(content.current)
+    return () => observer.disconnect()
   }, [])
+  const stopFollowing = () => {
+    follow.current = false
+  }
+
+  const quickOpen = quick !== null
+  useEffect(() => {
+    // Na dotyku fokus otwierałby klawiaturę i zasłaniał polecenia.
+    if (!quickOpen && window.matchMedia('(hover: hover)').matches) input.current?.focus()
+  }, [quickOpen])
 
   const addPhotos = async (files: File[]) => {
     const images = files.filter(isPhoto)
@@ -428,6 +406,72 @@ function ChatPanel({
     else localStorage.setItem(CODES_CLOSED_KEY, '1')
   }
 
+  const openQuick = (command: QuickCommand, code = '') => {
+    setQuickQuestion(null)
+    setQuickError(null)
+    onQuick(quickDraft(command, code))
+  }
+  const closeQuick = () => {
+    setQuickQuestion(null)
+    setQuickError(null)
+    onQuick(null)
+  }
+
+  /** Wykonanie polecenia; `answer`: kliknięta odpowiedź na pytanie serwera. */
+  const execute = (draft: QuickDraft, answer?: Partial<QuickRequest>) => {
+    if (runQuick.isPending) return
+    const missing = missingField(draft)
+    setQuickError(missing?.message ?? null)
+    if (missing) return
+    runQuick.mutate(
+      { ...quickRequest(draft), ...answer, conversationId },
+      {
+        onSuccess: ({ reply, question }) => {
+          setQuickQuestion(question)
+          if (!reply) return
+          onLastQuick(draft.command)
+          // Propozycja czeka na „Tak” w miejscu formularza, a po samym sprawdzeniu czeka on na następny kod.
+          const proposal = pendingQuestions([reply.question, reply.answer]).length > 0
+          onQuick(proposal ? null : quickDraft(draft.command))
+          if (reply.conversation.id !== conversationId) onConversation(reply.conversation.id)
+        },
+        onError: (error) =>
+          setQuickError(
+            error instanceof ApiError ? error.message : 'Nie udało się wykonać polecenia. Spróbuj ponownie',
+          ),
+      },
+    )
+  }
+
+  const pickSuggestion = (suggestion: Suggestion) => {
+    if (suggestion.kind === 'message') {
+      send(suggestion.text, true)
+      return
+    }
+    const draft = quickDraft(suggestion.command, suggestion.code)
+    setQuickQuestion(null)
+    setQuickError(null)
+    onQuick(draft)
+    if (!missingField(draft)) execute(draft)
+  }
+
+  const answered = (reply: AssistantReply) => {
+    setPending(null)
+    // Raport otwiera się sam tylko obok rozmowy; na telefonie zasłoniłby odpowiedź, więc czeka w kafelku.
+    const report = onOpenReport && wideScreen() ? reply.answer.reports[0]?.path : undefined
+    const { transferNotes } = reply.answer
+    const note =
+      onOpenNote && wideScreen() && transferNotes
+        ? transferNotes.list
+          ? TRANSFER_LIST
+          : transferNotes.notes[0]?.id
+        : undefined
+    if (reply.conversation.id !== conversationId) {
+      onConversation(reply.conversation.id, note ? { note } : { report })
+    } else if (note) showNote(note)
+    else if (report) showReport(report)
+  }
+
   /** Pytanie z pola tekstu; `clicked`: odpowiedź z przycisku, która nie rusza niewysłanego tekstu, zdjęć i kodów. */
   const send = (typed: string, clicked = false) => {
     const question = typed.trim()
@@ -435,6 +479,10 @@ function ChatPanel({
     const sentCodes = clicked ? NO_CODES : codes
     if ((!question && sent.length === 0 && sentCodes.length === 0) || ask.isPending || preparing) return
     const trimmed = withCodes(question, sentCodes)
+    if (trimmed.length > MAX_QUESTION) {
+      toast.error(`Pytanie jest za długie (${trimmed.length} z ${MAX_QUESTION} znaków). Skróć je albo podziel na dwa`)
+      return
+    }
     setPending({ text: trimmed, photos: sent })
     setAddingToNote(false)
     if (!clicked) {
@@ -446,22 +494,7 @@ function ChatPanel({
     ask.mutate(
       { question: trimmed, conversationId, photos: sent },
       {
-        onSuccess: (reply) => {
-          setPending(null)
-          // Raport otwiera się sam tylko obok rozmowy; na telefonie zasłoniłby odpowiedź, więc czeka w kafelku.
-          const report = onOpenReport && wideScreen() ? reply.answer.reports[0]?.path : undefined
-          const { transferNotes } = reply.answer
-          const note =
-            onOpenNote && wideScreen() && transferNotes
-              ? transferNotes.list
-                ? TRANSFER_LIST
-                : transferNotes.notes[0]?.id
-              : undefined
-          if (reply.conversation.id !== conversationId) {
-            onConversation(reply.conversation.id, note ? { note } : { report })
-          } else if (note) showNote(note)
-          else if (report) showReport(report)
-        },
+        onSuccess: answered,
         onError: (error) => {
           setPending(null)
           if (!clicked) {
@@ -478,6 +511,7 @@ function ChatPanel({
   }
 
   const title = conversation.data?.title ?? 'Nowa rozmowa'
+  const panelBeside = openReport !== null || openNote !== null
 
   return (
     <section
@@ -502,32 +536,48 @@ function ChatPanel({
           Upuść zdjęcie albo skan
         </div>
       )}
-      <header
-        className={cn(
-          'flex items-center gap-2 border-b px-4 py-2.5',
-          openReport || openNote ? 'min-[120rem]:hidden' : 'lg:hidden',
-        )}
-      >
-        <DropdownMenu>
-          <DropdownMenuTrigger render={<Button variant="ghost" className="-ml-2 min-w-0 flex-1 justify-start" />}>
-            <SparklesIcon data-icon="inline-start" />
-            <span className="truncate">{title}</span>
-            <ChevronDownIcon data-icon="inline-end" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-72">
-            <DropdownMenuItem onClick={() => onConversation(null)}>
-              <MessageSquarePlusIcon />
-              Nowa rozmowa
-            </DropdownMenuItem>
-            {conversations.slice(0, 20).map((item) => (
-              <DropdownMenuItem key={item.id} onClick={() => onConversation(item.id)}>
-                <span className="truncate">{item.title}</span>
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <CodeLinksButton storeId={storeId} className="shrink-0" />
-        <NewArticlesButton storeId={storeId} className="-mr-2 shrink-0" />
+      <header className="flex items-center gap-1 border-b bg-card px-2 py-1.5 sm:px-3">
+        <Button
+          variant="ghost"
+          size="icon"
+          className={panelBeside ? 'min-[120rem]:hidden' : 'lg:hidden'}
+          aria-label="Lista rozmów"
+          title="Lista rozmów"
+          onClick={onOpenList}
+        >
+          <MenuIcon />
+        </Button>
+        <span
+          aria-hidden
+          className="mx-1 flex size-10 shrink-0 items-center justify-center rounded-full bg-chat-out text-chat-accent max-sm:hidden"
+        >
+          <SparklesIcon className="size-5" />
+        </span>
+        <div className="min-w-0 flex-1 px-1">
+          <h2 className="truncate text-[0.95rem] font-semibold">{title}</h2>
+          <p className="truncate text-xs text-muted-foreground">
+            {pending || runQuick.isPending ? (
+              <span className="text-chat-accent">sprawdza dane…</span>
+            ) : lastSaleDate ? (
+              `Sprzedaż wgrana do ${formatShortDate(lastSaleDate)}`
+            ) : (
+              'Asystent AI'
+            )}
+          </p>
+        </div>
+        <div className={cn('flex shrink-0', panelBeside ? 'min-[120rem]:hidden' : 'lg:hidden')}>
+          <CodeLinksButton storeId={storeId} iconOnly className="px-2" />
+          <NewArticlesButton storeId={storeId} iconOnly className="px-2" />
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Nowa rozmowa"
+            title="Nowa rozmowa"
+            onClick={onNewConversation}
+          >
+            <MessageSquarePlusIcon />
+          </Button>
+        </div>
       </header>
       {/* Tabela kodów stoi z boku czatu, a gdy czat jest wąski (telefon, otwarta karta artykułu), nad polem tekstu. */}
       <div className="@container flex min-h-0 flex-1 flex-col">
@@ -537,61 +587,131 @@ function ChatPanel({
             codesOpen && '@3xl:grid-cols-[minmax(0,1fr)_17rem] @3xl:grid-rows-[minmax(0,1fr)_auto]',
           )}
         >
-          <div ref={scroller} className="col-start-1 row-start-1 min-h-0 overflow-y-auto px-4 py-5 sm:px-6">
-            {conversationId && conversation.isPending ? (
-              <LoadingPanel className="h-64 rounded-xl" />
-            ) : messages.length === 0 && !pending ? (
-              <EmptyState configured={configured} lastSaleDate={lastSaleDate} onPick={send} />
-            ) : (
-              <div className="mx-auto flex max-w-3xl flex-col gap-5">
-                {messages.map((message) =>
-                  message.role === 'USER' ? (
-                    <UserBubble
-                      key={message.id}
-                      photos={message.photos.map((id) => assistantPhotoUrl(storeId, id))}
-                      documents={message.documents.map((id) => assistantPhotoUrl(storeId, id))}
-                    >
-                      {message.content}
-                    </UserBubble>
-                  ) : (
-                    <AnswerBlock
-                      key={message.id}
-                      storeId={storeId}
-                      conversationId={conversationId ?? ''}
-                      message={message}
-                      asking={questions.some(({ kind, messageId }) => kind === 'CHOICE' && messageId === message.id)}
-                      canOpenArticles={canOpenArticles}
-                      openArticle={openArticle}
-                      openReport={openReport}
-                      onOpenArticle={onOpenArticle}
-                      onOpenReport={onOpenReport && showReport}
-                      olderNotes={
-                        new Set(
-                          message.transferNotes?.notes
-                            .filter(({ id }) => latestNote.get(id) !== message.id)
-                            .map(({ id }) => id),
-                        )
-                      }
-                      openNote={openNote}
-                      onOpenNote={onOpenNote && showNote}
-                    />
-                  ),
-                )}
-                {pending && (
-                  <>
-                    <UserBubble
-                      photos={pendingUrls}
-                      documents={pending.photos.filter((file) => !isChatImage(file)).map(() => '')}
-                    >
-                      {pending.text}
-                    </UserBubble>
-                    <div className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-                      <Spinner iconClassName="size-4" />
-                      {pending.photos.length > 0 ? 'Odczytuję pliki i sprawdzam kartotekę…' : 'Sprawdzam dane sklepu…'}
-                    </div>
-                  </>
+          <div
+            className="chat-wallpaper relative col-start-1 row-start-1 flex min-h-0 flex-col"
+            style={chatThemeStyle(undefined, resolvedTheme === 'dark')}
+          >
+            <div
+              ref={scroller}
+              className="relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 py-4 [overflow-anchor:none] sm:px-5"
+              onWheel={stopFollowing}
+              onTouchMove={stopFollowing}
+              onPointerDown={stopFollowing}
+              onKeyDown={stopFollowing}
+              onScroll={(event) => {
+                const element = event.currentTarget
+                setFarFromBottom(element.scrollHeight - element.scrollTop - element.clientHeight > 600)
+              }}
+            >
+              <div ref={content} className="flex min-h-full flex-col">
+                {conversationId && conversation.isPending ? (
+                  <LoadingPanel className="h-64 rounded-lg" />
+                ) : conversation.isError && !missing && messages.length === 0 ? (
+                  <div className="m-auto flex max-w-sm flex-col items-center gap-3 rounded-lg bg-chat-in p-5 text-center shadow-xs">
+                    <p className="font-medium">Nie udało się wczytać rozmowy</p>
+                    <Button variant="outline" loading={conversation.isFetching} onClick={() => conversation.refetch()}>
+                      Spróbuj ponownie
+                    </Button>
+                  </div>
+                ) : messages.length === 0 && !pending ? (
+                  <div className="my-auto">
+                    {statusLoaded && (
+                      <QuickPanel
+                        commands={commands}
+                        configured={configured}
+                        onCommand={(command) => openQuick(command)}
+                        onExample={(example) => {
+                          closeQuick()
+                          setText(example)
+                          requestAnimationFrame(() => input.current?.focus())
+                        }}
+                      />
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-2.5">
+                    {messages.map((message, index) => {
+                      const day =
+                        index === 0 || !isSameDay(messages[index - 1].createdAt, message.createdAt) ? (
+                          <DayPill at={message.createdAt} />
+                        ) : null
+                      return message.role === 'USER' ? (
+                        <div key={message.id} data-asked className="flex flex-col gap-2.5">
+                          {day}
+                          <UserBubble
+                            time={message.createdAt}
+                            photos={message.photos.map((id) => assistantPhotoUrl(storeId, id))}
+                            documents={message.documents.map((id) => assistantPhotoUrl(storeId, id))}
+                          >
+                            {message.content}
+                          </UserBubble>
+                        </div>
+                      ) : (
+                        <div key={message.id} className="flex flex-col gap-2.5">
+                          {day}
+                          <AnswerBlock
+                            storeId={storeId}
+                            conversationId={conversationId ?? ''}
+                            message={message}
+                            asking={questions.some(
+                              ({ kind, messageId }) => kind === 'CHOICE' && messageId === message.id,
+                            )}
+                            canOpenArticles={canOpenArticles}
+                            openArticle={openArticle}
+                            openReport={openReport}
+                            onOpenArticle={onOpenArticle}
+                            onOpenReport={onOpenReport && showReport}
+                            olderNotes={
+                              new Set(
+                                message.transferNotes?.notes
+                                  .filter(({ id }) => latestNote.get(id) !== message.id)
+                                  .map(({ id }) => id),
+                              )
+                            }
+                            openNote={openNote}
+                            onOpenNote={onOpenNote && showNote}
+                          />
+                        </div>
+                      )
+                    })}
+                    {pending && (
+                      <>
+                        <div data-asked>
+                          <UserBubble
+                            photos={pendingUrls}
+                            documents={pending.photos.filter((file) => !isChatImage(file)).map(() => '')}
+                          >
+                            {pending.text}
+                          </UserBubble>
+                        </div>
+                        <Thinking>
+                          {pending.photos.length > 0
+                            ? 'Odczytuję pliki i sprawdzam kartotekę'
+                            : 'Sprawdzam dane sklepu'}
+                        </Thinking>
+                      </>
+                    )}
+                  </div>
                 )}
               </div>
+            </div>
+            {farFromBottom && (
+              <Button
+                size="icon"
+                variant="secondary"
+                aria-label="Przewiń na dół"
+                title="Przewiń na dół"
+                className="absolute right-3 bottom-3 z-10 size-10 rounded-full bg-card text-muted-foreground shadow-md hover:text-foreground"
+                onClick={() => {
+                  stopFollowing()
+                  scroller.current?.scrollTo({
+                    top: scroller.current.scrollHeight,
+                    behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+                  })
+                }}
+              >
+                <ArrowDownIcon />
+              </Button>
             )}
           </div>
           {codesOpen && (
@@ -604,7 +724,24 @@ function ChatPanel({
             />
           )}
           <div className={cn('col-start-1 row-start-3', codesOpen && '@3xl:row-start-2')}>
-            {conversationId && (
+            {quick && (
+              <QuickForm
+                storeId={storeId}
+                draft={quick}
+                question={quickQuestion}
+                error={quickError}
+                running={runQuick.isPending}
+                onChange={(changes) => {
+                  setQuickError(null)
+                  // Inny kod to inne pytanie; samo wskazanie artykułu odpowiada na obecne.
+                  if ('code' in changes) setQuickQuestion(null)
+                  onQuick({ ...quick, ...changes })
+                }}
+                onRun={(answer) => execute(quick, answer)}
+                onClose={closeQuick}
+              />
+            )}
+            {conversationId && !quick && (
               // W wąskim czacie tabela z kodami zajmuje miejsce pytania do czasu wysłania.
               <div className={cn(codesOpen && codes.length > 0 && '@max-3xl:hidden')}>
                 <QuestionDock
@@ -620,19 +757,36 @@ function ChatPanel({
                 />
               </div>
             )}
+            {nextSteps.length > 0 && !quick && (
+              <div role="group" aria-label="Podpowiedzi" className="flex flex-wrap gap-1.5 bg-muted px-2 pt-2 sm:px-3">
+                {nextSteps.map((suggestion) => (
+                  <button
+                    key={suggestion.label}
+                    type="button"
+                    disabled={ask.isPending || runQuick.isPending}
+                    onClick={() => pickSuggestion(suggestion)}
+                    className="flex min-h-8 items-center gap-1.5 rounded-full bg-card px-3 py-1 text-sm transition-colors outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                  >
+                    {suggestion.kind === 'quick' && <ZapIcon aria-hidden className="size-3.5 text-chat-accent" />}
+                    {suggestion.label}
+                  </button>
+                ))}
+              </div>
+            )}
             <form
-              className="border-t px-4 py-3 sm:px-6"
+              hidden={quickOpen}
+              className="bg-muted px-2 py-1.5 sm:px-3"
               onSubmit={(event) => {
                 event.preventDefault()
                 send(text)
               }}
             >
               {photos.length > 0 && (
-                <ul className="mx-auto mb-2 flex max-w-3xl flex-wrap gap-2">
+                <ul className="mb-1.5 flex flex-wrap gap-2 pt-1.5">
                   {photos.map((photo, index) => (
                     <li key={`${photo.name}-${index}`} className="relative">
                       {!isChatImage(photo) && (
-                        <span className="flex size-18 flex-col items-center justify-center gap-1 rounded-lg border bg-background px-1.5 text-xs dark:bg-input/30">
+                        <span className="flex size-18 flex-col items-center justify-center gap-1 rounded-lg bg-card px-1.5 text-xs">
                           <FileTextIcon aria-hidden className="size-5 text-muted-foreground" />
                           <span className="w-full truncate text-center" title={photo.name}>
                             {photo.name}
@@ -643,7 +797,7 @@ function ChatPanel({
                         <img
                           src={photoUrls[index]}
                           alt={`Zdjęcie ${index + 1}`}
-                          className="size-18 rounded-lg border object-cover"
+                          className="size-18 rounded-lg object-cover"
                         />
                       )}
                       <Button
@@ -661,7 +815,49 @@ function ChatPanel({
                   ))}
                 </ul>
               )}
-              <div className="mx-auto flex max-w-3xl items-end gap-2">
+              <div className="flex items-end gap-1">
+                {commands.length > 0 && (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      render={
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-lg"
+                          className={ROUND_BUTTON}
+                          aria-label="Szybkie polecenia"
+                          title="Szybkie polecenia"
+                        />
+                      }
+                    >
+                      <ZapIcon />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent side="top" align="start" sideOffset={8} className="w-64">
+                      {QUICK_GROUPS.map(({ label, commands: group }) => {
+                        const allowed = group.filter((command) => commands.includes(command))
+                        if (allowed.length === 0) return null
+                        return (
+                          <DropdownMenuGroup key={label}>
+                            <DropdownMenuLabel>{label}</DropdownMenuLabel>
+                            {allowed.map((command) => {
+                              const { icon: Icon, label: name } = QUICK_COMMANDS[command]
+                              return (
+                                <DropdownMenuItem
+                                  key={command}
+                                  className="gap-2.5 py-1.5"
+                                  onClick={() => openQuick(command)}
+                                >
+                                  <Icon className="text-chat-accent" />
+                                  {name}
+                                </DropdownMenuItem>
+                              )
+                            })}
+                          </DropdownMenuGroup>
+                        )
+                      })}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
                 <input
                   ref={picker}
                   type="file"
@@ -679,7 +875,7 @@ function ChatPanel({
                   type="button"
                   variant="ghost"
                   size="icon-lg"
-                  className="size-10 rounded-full"
+                  className={ROUND_BUTTON}
                   aria-label="Dodaj zdjęcie albo skan"
                   title="Dodaj zdjęcie albo skan"
                   loading={preparing}
@@ -692,7 +888,7 @@ function ChatPanel({
                   type="button"
                   variant={codesOpen ? 'secondary' : 'ghost'}
                   size="icon-lg"
-                  className="relative size-10 rounded-full"
+                  className={cn(ROUND_BUTTON, 'relative')}
                   aria-label="Tabela kodów EAN"
                   title="Tabela kodów EAN"
                   aria-pressed={codesOpen}
@@ -710,7 +906,6 @@ function ChatPanel({
                   ref={input}
                   rows={1}
                   value={text}
-                  maxLength={2000}
                   disabled={!configured}
                   placeholder={
                     addingToNote
@@ -763,375 +958,22 @@ function ChatPanel({
                     }
                     if (event.key === 'Enter') send(text)
                   }}
-                  className="max-h-40 min-h-10 flex-1 resize-none field-sizing-content overflow-y-auto rounded-2xl border border-input bg-background px-4 py-2.5 text-[0.9rem] leading-snug outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50 dark:bg-input/30"
+                  className="max-h-40 min-h-10 min-w-0 flex-1 resize-none field-sizing-content overflow-y-auto rounded-lg bg-card px-3.5 py-2.5 text-[0.9rem] leading-snug outline-none placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring/40 disabled:opacity-50"
                 />
-                <Button
-                  type="submit"
-                  size="icon-lg"
-                  className="size-10 rounded-full"
-                  aria-label="Wyślij pytanie"
+                <ChatSendButton
+                  label="Wyślij pytanie"
                   loading={ask.isPending}
                   disabled={!configured || preparing || (!text.trim() && photos.length === 0 && codes.length === 0)}
+                  onClick={() => send(text)}
                 >
                   <SendHorizonalIcon />
-                </Button>
+                </ChatSendButton>
               </div>
             </form>
           </div>
         </div>
       </div>
     </section>
-  )
-}
-
-function EmptyState({
-  configured,
-  lastSaleDate,
-  onPick,
-}: {
-  configured: boolean
-  lastSaleDate: string | null
-  onPick: (question: string) => void
-}) {
-  return (
-    <div className="mx-auto flex h-full max-w-2xl flex-col justify-center gap-6 py-6">
-      <div>
-        <h2 className="text-xl font-semibold tracking-tight">O co chcesz zapytać?</h2>
-        <p className="mt-1.5 text-sm text-muted-foreground">
-          Asystent sprawdza sprzedaż, zakupy z przyjęć i marżę w danych sklepu, a przy artykule pokazuje jego kartę.
-          Poproszony o listę albo zestawienie, otworzy gotowy raport z filtrami. Towar znajdzie też po zdjęciu, nazwie
-          albo kodzie EAN, a kod, który się nie czyta, pomoże dopiąć do artykułu. Ze skanu formularza zamówienia garmażu
-          uzupełnionego długopisem przygotuje MM. Możesz też napisać: „wystaw MM na sklep…” i podać towary z ilościami.
-          {lastSaleDate && <> Sprzedaż jest wgrana do {formatShortDate(lastSaleDate)}.</>}
-        </p>
-      </div>
-      {configured ? (
-        <div className="grid gap-2 sm:grid-cols-2">
-          {EXAMPLES.map((example) => (
-            <button
-              key={example}
-              type="button"
-              onClick={() => onPick(example)}
-              className="rounded-xl border bg-background px-4 py-3 text-left text-sm transition-colors hover:bg-muted dark:bg-input/30"
-            >
-              {example}
-            </button>
-          ))}
-        </div>
-      ) : (
-        <p className="rounded-xl bg-warning/15 px-4 py-3 text-sm">
-          Asystent nie jest jeszcze skonfigurowany: brakuje klucza do modelu AI na serwerze.
-        </p>
-      )}
-    </div>
-  )
-}
-
-/**
- * Pytanie osoby: zdjęcia i skany nad tekstem, klik otwiera je w nowej karcie (pusty adres = plik jeszcze się wysyła).
- */
-function UserBubble({
-  photos = [],
-  documents = [],
-  children,
-}: {
-  photos?: string[]
-  documents?: string[]
-  children: string
-}) {
-  const { text, codes } = splitCodes(children)
-  return (
-    <div className="ml-auto flex max-w-[85%] flex-col items-end gap-2">
-      {photos.some(Boolean) && (
-        <div className="flex flex-wrap justify-end gap-2">
-          {photos.filter(Boolean).map((url, index) => (
-            <a key={url} href={url} target="_blank" rel="noreferrer" className="rounded-xl">
-              <img
-                src={url}
-                alt={`Zdjęcie ${index + 1} do pytania`}
-                className="h-40 w-32 rounded-xl border bg-muted object-cover"
-              />
-            </a>
-          ))}
-        </div>
-      )}
-      {documents.map((url, index) => (
-        <a
-          key={index}
-          href={url || undefined}
-          target="_blank"
-          rel="noreferrer"
-          className="flex items-center gap-2 rounded-xl border bg-background px-3 py-2 text-sm dark:bg-input/30"
-        >
-          <FileTextIcon aria-hidden className="size-4 text-muted-foreground" />
-          Skan PDF{documents.length > 1 && ` ${index + 1}`}
-        </a>
-      ))}
-      {text && (
-        <div className="rounded-2xl rounded-br-md bg-primary px-4 py-2.5 text-[0.9rem] break-words whitespace-pre-wrap text-primary-foreground">
-          {text}
-        </div>
-      )}
-      {codes.length > 0 && (
-        <details className="rounded-xl border bg-background px-3 py-1.5 text-sm dark:bg-input/30">
-          <summary className="cursor-pointer select-none">Kody ({codes.length})</summary>
-          <ol className="mt-1 list-decimal pb-1 pl-6 tabular-nums">
-            {codes.map((code) => (
-              <li key={code}>{code}</li>
-            ))}
-          </ol>
-        </details>
-      )}
-    </div>
-  )
-}
-
-function AnswerBlock({
-  storeId,
-  conversationId,
-  message,
-  asking,
-  canOpenArticles,
-  openArticle,
-  openReport,
-  onOpenArticle,
-  onOpenReport,
-  olderNotes,
-  openNote,
-  onOpenNote,
-}: {
-  storeId: string
-  conversationId: string
-  message: AssistantMessage
-  /** Pytanie z wyborem stoi teraz nad polem tekstu, więc w rozmowie go nie powtarzamy. */
-  asking: boolean
-  canOpenArticles: boolean
-  openArticle: string | null
-  openReport: string | null
-  onOpenArticle: (itm8: string) => void
-  onOpenReport?: (path: string) => void
-  /** MM z tej odpowiedzi pokazane też w nowszej. */
-  olderNotes: ReadonlySet<string>
-  openNote: string | null
-  onOpenNote?: (value: string) => void
-}) {
-  return (
-    <div className="flex flex-col gap-3">
-      {message.content && <RichText text={message.content} />}
-      {onOpenReport && <ReportTiles reports={message.reports} openReport={openReport} onOpen={onOpenReport} />}
-      {message.tables.map((table) => (
-        <AnswerTable key={table.title} table={table} />
-      ))}
-      {message.choice && !asking && <p className="text-[0.9rem] leading-relaxed">{message.choice.question}</p>}
-      {/* Tu tylko to, co już zatwierdzone; pytania czekają nad polem tekstu (QuestionDock). */}
-      <CodeTiles storeId={storeId} proposals={message.codeProposals} />
-      <NewArticleTiles storeId={storeId} proposals={message.articleProposals} />
-      <PluTiles storeId={storeId} proposals={message.pluProposals} />
-      <PromoTiles storeId={storeId} proposals={message.promoProposals} />
-      <SaleFixTiles storeId={storeId} proposals={message.saleFixProposals} />
-      <TransferTiles storeId={storeId} proposals={message.transferProposals} />
-      <DeletionTiles storeId={storeId} proposals={message.deleteProposals} />
-      {onOpenNote && (
-        <TransferNoteTiles
-          storeId={storeId}
-          transferNotes={message.transferNotes}
-          hidden={olderNotes}
-          openNote={openNote}
-          onOpen={onOpenNote}
-        />
-      )}
-      <DeclinedQuestions storeId={storeId} conversationId={conversationId} message={message} />
-      {message.articles.map((article) => (
-        // Karta po prawej działa w sklepie rozmowy, więc artykuł z innego sklepu jej nie otwiera.
-        <ArticleFacts
-          key={`${article.store?.number ?? ''}-${article.itm8}`}
-          article={article}
-          open={!article.store && openArticle === article.itm8}
-          onOpen={canOpenArticles && !article.store ? () => onOpenArticle(article.itm8) : undefined}
-        />
-      ))}
-      {message.toolCalls.length > 0 && (
-        <details className="text-xs text-muted-foreground">
-          <summary className="cursor-pointer select-none hover:text-foreground">
-            Sprawdzone dane ({message.toolCalls.length})
-          </summary>
-          <ul className="mt-1.5 flex flex-col gap-0.5 pl-4">
-            {message.toolCalls.map((call, index) => (
-              <li key={index} className="list-disc">
-                {call.summary}
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
-    </div>
-  )
-}
-
-/** Odpowiedź modelu: akapity, listy „- ” i **pogrubienie**, bez HTML-a z odpowiedzi. */
-function RichText({ text }: { text: string }) {
-  const blocks: ReactNode[] = []
-  let list: string[] = []
-  const flush = () => {
-    if (list.length === 0) return
-    const items = list
-    blocks.push(
-      <ul key={blocks.length} className="flex list-disc flex-col gap-1 pl-5">
-        {items.map((item, index) => (
-          <li key={index}>{inline(item)}</li>
-        ))}
-      </ul>,
-    )
-    list = []
-  }
-  for (const line of text.split('\n')) {
-    const item = /^\s*[-*•]\s+(.*)$/.exec(line)
-    if (item) {
-      list.push(item[1])
-      continue
-    }
-    flush()
-    if (line.trim()) blocks.push(<p key={blocks.length}>{inline(line)}</p>)
-  }
-  flush()
-  return <div className="flex flex-col gap-2.5 text-[0.9rem] leading-relaxed">{blocks}</div>
-}
-
-function inline(text: string): ReactNode[] {
-  return text.split(/(\*\*[^*]+\*\*)/g).map((part, index) =>
-    part.startsWith('**') && part.endsWith('**') && part.length > 4 ? (
-      <strong key={index} className="font-semibold">
-        {part.slice(2, -2)}
-      </strong>
-    ) : (
-      part
-    ),
-  )
-}
-
-/** Najważniejsze dane artykułu przy odpowiedzi i przycisk karty po prawej. */
-function ArticleFacts({ article, open, onOpen }: { article: AssistantArticle; open: boolean; onOpen?: () => void }) {
-  const promo = article.promoPrice != null
-  const { leafletPromotion: leaflet, tillPromotion: till } = article
-  return (
-    <div className={cn('rounded-xl border bg-background p-4 dark:bg-input/20', open && 'border-ring/60')}>
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-        <div className="min-w-0">
-          <p className="font-medium">
-            {article.name ?? article.itm8}
-            {article.brand && <> - {article.brand}</>}
-            {article.active === false && (
-              <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-xs font-normal text-muted-foreground">
-                nieaktywny
-              </span>
-            )}
-          </p>
-          <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
-            ITM8 {article.itm8}
-            {article.ean && <> · EAN {article.ean}</>}
-            {article.scaleCode && article.scaleCode !== article.ean && <> · Kod wagi {article.scaleCode}</>}
-          </p>
-          {article.store && (
-            <p className="mt-1.5 w-fit rounded bg-sky-200 px-1.5 py-0.5 text-xs font-medium text-sky-950 dark:bg-sky-900/70 dark:text-sky-100">
-              Dane ze sklepu {article.store.number} {article.store.name}
-            </p>
-          )}
-        </div>
-        {onOpen && (
-          <Button variant={open ? 'secondary' : 'outline'} size="sm" onClick={onOpen}>
-            <PanelRightOpenIcon data-icon="inline-start" />
-            {open ? 'Karta otwarta' : 'Otwórz kartę'}
-          </Button>
-        )}
-      </div>
-      <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-4">
-        {article.pluCode && <Fact label="Kod PLU">{article.pluCode}</Fact>}
-        {article.stock != null && <Fact label="Stan">{formatQuantity(article.stock)}</Fact>}
-        {promo ? (
-          <Fact label="Cena (promocja)">
-            {formatMoney(article.promoPrice)} zł{' '}
-            {article.salePrice != null && (
-              <span className="text-xs text-muted-foreground line-through">{formatMoney(article.salePrice)}</span>
-            )}
-          </Fact>
-        ) : (
-          article.salePrice != null && <Fact label="Cena sprzedaży">{formatMoney(article.salePrice)} zł</Fact>
-        )}
-        {article.purchasePrice != null && <Fact label="Zakup netto">{formatPrice(article.purchasePrice)} zł</Fact>}
-        {article.marginPercent != null && <Fact label="Marża z cen">{formatPercent(article.marginPercent)}</Fact>}
-        {article.rotation != null && <Fact label="Rotacja">{formatPrice(article.rotation)}</Fact>}
-        {article.caseSize != null && <Fact label="Karton">{formatPrice(article.caseSize)}</Fact>}
-        {article.vatPercent != null && <Fact label="VAT">{article.vatPercent}%</Fact>}
-      </dl>
-      {(article.suppliers.length > 0 || leaflet || till || article.losses.length > 0) && (
-        <dl className="mt-3 grid gap-x-4 gap-y-2 border-t pt-3 text-sm sm:grid-cols-2">
-          {article.suppliers.length > 0 && (
-            <Detail label={article.suppliers.length === 1 ? 'Ostatni dostawca' : 'Ostatni dostawcy'}>
-              {article.suppliers.map((supplier) => (
-                <span key={`${supplier.code}-${supplier.name}`} className="block">
-                  {supplier.name}{' '}
-                  <span className="text-xs whitespace-nowrap text-muted-foreground">
-                    {numericDate(supplier.lastDelivery)}
-                  </span>
-                </span>
-              ))}
-            </Detail>
-          )}
-          {article.losses.length > 0 && (
-            <Detail label="Straty (% sprzedaży brutto)">
-              {article.losses.map((loss) => (
-                <span key={`${loss.from}-${loss.to}`} className="block">
-                  {loss.percent != null && <>{formatPercent(loss.percent)} · </>}
-                  {formatMoney(loss.value)} zł{' '}
-                  <span className="text-xs whitespace-nowrap text-muted-foreground">
-                    {dateRange(loss.from, loss.to)}
-                  </span>
-                </span>
-              ))}
-            </Detail>
-          )}
-          {leaflet && (
-            <Detail label="Ostatnia gazetka">
-              {dateRange(leaflet.from, leaflet.to)}
-              {leaflet.number && (
-                <span className="block text-xs text-muted-foreground">
-                  MEA {leaflet.number}
-                  {leaflet.title && <> · {leaflet.title}</>}
-                </span>
-              )}
-            </Detail>
-          )}
-          {till && (
-            <Detail label="Ostatnia promocja z kasy">
-              {formatMoney(till.price)} zł{' '}
-              {till.regularPrice != null && till.regularPrice !== till.price && (
-                <span className="text-xs text-muted-foreground line-through">{formatMoney(till.regularPrice)}</span>
-              )}
-              <span className="block text-xs text-muted-foreground">{dateRange(till.from, till.to)}</span>
-            </Detail>
-          )}
-        </dl>
-      )}
-      {article.nomenclature && <p className="mt-3 text-xs text-muted-foreground">{article.nomenclature}</p>}
-    </div>
-  )
-}
-
-function Detail({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="min-w-0">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="break-words tabular-nums">{children}</dd>
-    </div>
-  )
-}
-
-function Fact({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="min-w-0">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="truncate tabular-nums">{children}</dd>
-    </div>
   )
 }
 
@@ -1165,19 +1007,4 @@ function ArticlePanel({
       </div>
     </aside>
   )
-}
-
-/** Dzień z rokiem (12.11.2026), bo ostatnia dostawa albo promocja bywa sprzed wielu miesięcy. */
-const numericDate = (value: string) => value.split('-').reverse().join('.')
-
-const dateRange = (from: string, to: string) =>
-  from === to ? numericDate(from) : `${numericDate(from)} – ${numericDate(to)}`
-
-function formatWhen(value: string) {
-  const date = new Date(value)
-  const today = new Date()
-  const sameDay = date.toDateString() === today.toDateString()
-  return sameDay
-    ? date.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })
-    : date.toLocaleDateString('pl-PL', { day: 'numeric', month: 'short' })
 }

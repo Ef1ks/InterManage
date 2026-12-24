@@ -16,8 +16,8 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
 /**
- * Załącznik wiadomości. Pliki (PDF, Excel…) mają treść w bazie (zaszyfrowaną kluczem aplikacji); zdjęcia leżą w
- * prywatnym R2 ({@code storageKey}) i wygasają po tygodniu ({@code expiresAt}). Filmy dojdą później. Listy czytają
+ * Załącznik wiadomości. Pliki (PDF, Excel…) i wiadomości głosowe mają treść w bazie (zaszyfrowaną kluczem aplikacji);
+ * zdjęcia i filmy leżą w prywatnym R2 ({@code storageKey}) i wygasają po tygodniu ({@code expiresAt}). Listy czytają
  * projekcję bez treści.
  */
 @Entity
@@ -63,6 +63,10 @@ public class ChatAttachment {
     @Column(name = "duration_ms", updatable = false)
     private Integer durationMs;
 
+    /** Kształt fali wiadomości głosowej: liczby 0-100 po przecinku. */
+    @Column(updatable = false)
+    private String waveform;
+
     @Column(name = "expires_at", updatable = false)
     private Instant expiresAt;
 
@@ -104,6 +108,25 @@ public class ChatAttachment {
         attachment.height = height;
         attachment.expiresAt = expiresAt;
         attachment.createdAt = Instant.now();
+        return attachment;
+    }
+
+    /** Film: jak zdjęcie, w prywatnym R2 albo (bez R2) w bazie, i wygasa {@code expiresAt}. */
+    public static ChatAttachment video(ChatMessage message, String fileName, String contentType, long sizeBytes,
+            String storageKey, byte[] storedContent, Instant expiresAt) {
+        ChatAttachment attachment = image(message, fileName, contentType, sizeBytes, storageKey, storedContent, null,
+                null, expiresAt);
+        attachment.kind = ChatAttachmentKind.VIDEO;
+        return attachment;
+    }
+
+    /** Wiadomość głosowa: w bazie jak plik, z długością i kształtem fali do odtwarzacza. */
+    public static ChatAttachment voice(ChatMessage message, String fileName, String contentType, byte[] storedContent,
+            long sizeBytes, int durationMs, String waveform) {
+        ChatAttachment attachment = file(message, fileName, contentType, storedContent, sizeBytes);
+        attachment.kind = ChatAttachmentKind.AUDIO;
+        attachment.durationMs = durationMs;
+        attachment.waveform = waveform;
         return attachment;
     }
 

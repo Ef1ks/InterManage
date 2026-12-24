@@ -1,6 +1,13 @@
 import { useEffect } from 'react'
 import { AppState } from 'react-native'
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type InfiniteData,
+  type QueryClient,
+} from '@tanstack/react-query'
 
 import { api, filePart } from './api'
 import { newClientId } from './chat-outbox'
@@ -14,6 +21,8 @@ import type {
   ChatPeople,
   ChatPerson,
   ChatSearchHit,
+  ChatSettings,
+  ChatStarred,
   ChatTheme,
   ChatThread,
 } from './types'
@@ -29,9 +38,26 @@ const KEY = ['chat'] as const
 /** Przy działającym strumieniu tylko zapas; bez niego „pisze…” i odczyt przychodzą z odpytywania. */
 const pollEvery = (connected: number, offline: number) => () => (isLiveConnected() ? connected : offline)
 
+const settingsKey = [...KEY, 'settings'] as const
+const conversationsKey = (storeId: string | undefined) => [...KEY, 'conversations', storeId ?? null]
+
+/** Zmieniona wiadomość (treść, głos w ankiecie, reakcja) od razu w rozmowie, bez czekania na odświeżenie. */
+function replaceMessage(queryClient: QueryClient, message: ChatMessage) {
+  queryClient.setQueriesData<InfiniteData<ChatThread, string | null>>({ queryKey: [...KEY, 'thread'] }, (data) => {
+    if (!data?.pages.some((page) => page.messages.some((item) => item.id === message.id))) return data
+    return {
+      ...data,
+      pages: data.pages.map((page) => ({
+        ...page,
+        messages: page.messages.map((item) => (item.id === message.id ? message : item)),
+      })),
+    }
+  })
+}
+
 export function useConversations(storeId: string | undefined) {
   return useQuery({
-    queryKey: [...KEY, 'conversations', storeId ?? null],
+    queryKey: conversationsKey(storeId),
     queryFn: () => api<ChatConversation[]>(`/chat/conversations${storeId ? `?storeId=${storeId}` : ''}`),
     staleTime: 10_000,
     refetchInterval: pollEvery(60_000, 15_000),
@@ -91,6 +117,39 @@ export function useChatSearch(conversationId: string, query: string) {
   })
 }
 
+/** Szukanie we wszystkich moich rozmowach (lista rozmów): od 2 znaków. */
+export function useChatSearchAll(query: string) {
+  const text = query.trim()
+  return useQuery({
+    queryKey: [...KEY, 'search', 'all', text],
+    enabled: text.length >= 2,
+    queryFn: () => api<ChatSearchHit[]>(`/chat/search?query=${encodeURIComponent(text)}`),
+    staleTime: 30_000,
+  })
+}
+
+/** Moje wiadomości z gwiazdką, od najnowszej. */
+export function useStarredMessages() {
+  return useQuery({ queryKey: [...KEY, 'starred'], queryFn: () => api<ChatStarred[]>('/chat/starred') })
+}
+
+/** Dłuższego odliczania telefon nie przyjmuje (32 bity milisekund). */
+const MAX_TIMER_MS = 2_000_000_000
+
+/** Wyciszone osoby i rozmowy. Wyciszenie na czas kończy się samo: ustawienia odświeżają się w tej chwili. */
+export function useChatSettings() {
+  return useQuery({
+    queryKey: settingsKey,
+    queryFn: () => api<ChatSettings>('/chat/settings'),
+    staleTime: 5 * 60_000,
+    refetchInterval: (query) => {
+      const at = query.state.data?.nextUnmuteAt
+      if (!at) return false
+      return Math.min(Math.max(new Date(at).getTime() - Date.now(), 0) + 1_000, MAX_TIMER_MS)
+    },
+  })
+}
+
 /** Osoby do grupy: ze sklepu albo (company) ze wszystkich moich sklepów, bez mnie. */
 export function useCandidates(storeId: string | undefined, company: boolean) {
   return useQuery({
@@ -114,8 +173,13 @@ export function usePeople(storeId: string | undefined) {
 export function useChatActions() {
   const queryClient = useQueryClient()
   const onSuccess = () => queryClient.invalidateQueries({ queryKey: KEY })
+  // Wyciszenie: odpowiedź to całe ustawienia, więc podmieniają je w pamięci bez pobierania.
+  const onSettings = (settings: ChatSettings) => {
+    queryClient.setQueryData(settingsKey, settings)
+    void queryClient.invalidateQueries({ queryKey: [...KEY, 'unread'] })
+    void queryClient.invalidateQueries({ queryKey: [...KEY, 'info'] })
+  }
   return {
-    // Tekst z oznaczeniami jako JSON, ze zdjęciami multipart jak w przeglądarce.
     retract: useMutation({
       mutationFn: (messageId: string) => api<ChatMessage>(`/chat/messages/${messageId}/retract`, { method: 'POST' }),
       onSuccess,
@@ -128,7 +192,112 @@ export function useChatActions() {
     react: useMutation({
       mutationFn: ({ messageId, emoji }: { messageId: string; emoji: string }) =>
         api<ChatMessage>(`/chat/messages/${messageId}/reactions`, { method: 'POST', json: { emoji } }),
-      onSuccess: () => queryClient.invalidateQueries({ queryKey: [...KEY, 'thread'] }),
+      onSuccess: (message) => {
+        replaceMessage(queryClient, message)
+        void queryClient.invalidateQueries({ queryKey: [...KEY, 'thread'] })
+      },
+    }),
+    edit: useMutation({
+      mutationFn: ({ messageId, body, mentions }: { messageId: string; body: string; mentions: string[] }) =>
+        api<ChatMessage>(`/chat/messages/${messageId}`, { method: 'PUT', json: { body, mentions } }),
+      onSuccess: (message) => {
+        replaceMessage(queryClient, message)
+        void onSuccess()
+      },
+    }),
+    forward: useMutation({
+      mutationFn: (input: { messageIds: string[]; conversationIds: string[] }) =>
+        api<unknown>('/chat/forward', { method: 'POST', json: input }),
+      onSuccess,
+    }),
+    star: useMutation({
+      mutationFn: (input: { messageIds: string[]; starred: boolean }) =>
+        api<unknown>('/chat/starred', { method: 'PUT', json: input }),
+      onSuccess: () => {
+        void queryClient.invalidateQueries({ queryKey: [...KEY, 'thread'] })
+        void queryClient.invalidateQueries({ queryKey: [...KEY, 'starred'] })
+      },
+    }),
+    // „Usuń u mnie”: wiadomość znika tylko u mnie i da się ją przywrócić.
+    hide: useMutation({
+      mutationFn: (messageIds: string[]) => api<unknown>('/chat/hidden', { method: 'POST', json: { messageIds } }),
+      onSuccess,
+    }),
+    unhide: useMutation({
+      mutationFn: (messageIds: string[]) =>
+        api<unknown>('/chat/hidden/restore', { method: 'POST', json: { messageIds } }),
+      onSuccess,
+    }),
+    pin: useMutation({
+      mutationFn: ({ messageId, hours }: { messageId: string; hours: number }) =>
+        api<unknown>(`/chat/messages/${messageId}/pin`, { method: 'PUT', json: { hours } }),
+      onSuccess,
+    }),
+    unpin: useMutation({
+      mutationFn: (messageId: string) => api<unknown>(`/chat/messages/${messageId}/pin`, { method: 'DELETE' }),
+      onSuccess,
+    }),
+    createPoll: useMutation({
+      mutationFn: ({
+        conversationId,
+        ...input
+      }: {
+        conversationId: string
+        question: string
+        options: string[]
+        multiple: boolean
+        clientId: string
+      }) => api<ChatMessage>(`/chat/conversations/${conversationId}/polls`, { method: 'POST', json: input }),
+      onSuccess,
+    }),
+    vote: useMutation({
+      mutationFn: ({ messageId, optionIds }: { messageId: string; optionIds: string[] }) =>
+        api<ChatMessage>(`/chat/messages/${messageId}/votes`, { method: 'POST', json: { optionIds } }),
+      onSuccess: (message) => replaceMessage(queryClient, message),
+    }),
+    // Układ listy (przypięta, archiwum, nieprzeczytana): odpowiedź to cała rozmowa, więc lista zmienia się od razu.
+    setState: useMutation({
+      mutationFn: ({
+        conversationId,
+        storeId,
+        ...input
+      }: {
+        conversationId: string
+        storeId: string | undefined
+        pinned?: boolean
+        archived?: boolean
+        markedUnread?: boolean
+      }) =>
+        api<ChatConversation>(`/chat/conversations/${conversationId}/state${storeId ? `?storeId=${storeId}` : ''}`, {
+          method: 'PUT',
+          json: input,
+        }),
+      onSuccess: (conversation, { storeId }) => {
+        queryClient.setQueryData<ChatConversation[]>(conversationsKey(storeId), (list) =>
+          list?.map((item) => (item.id === conversation.id ? conversation : item)),
+        )
+        void queryClient.invalidateQueries({ queryKey: [...KEY, 'conversations'] })
+        void queryClient.invalidateQueries({ queryKey: [...KEY, 'unread'] })
+        void queryClient.invalidateQueries({ queryKey: settingsKey })
+      },
+    }),
+    setPosting: useMutation({
+      mutationFn: ({ conversationId, adminsOnly }: { conversationId: string; adminsOnly: boolean }) =>
+        api<ChatConversation>(`/chat/conversations/${conversationId}/posting`, {
+          method: 'PUT',
+          json: { adminsOnly },
+        }),
+      onSuccess,
+    }),
+    leave: useMutation({
+      mutationFn: (conversationId: string) =>
+        api<unknown>(`/chat/conversations/${conversationId}/leave`, { method: 'POST' }),
+      onSuccess,
+    }),
+    rejoin: useMutation({
+      mutationFn: (conversationId: string) =>
+        api<ChatConversation>(`/chat/conversations/${conversationId}/rejoin`, { method: 'POST' }),
+      onSuccess,
     }),
     // Kontakt (karta osoby) idzie od razu, bez kolejki wysyłki.
     sendContact: useMutation({
@@ -195,14 +364,25 @@ export function useChatActions() {
       onSuccess,
     }),
     muteUser: useMutation({
-      mutationFn: ({ userId, muted }: { userId: string; muted: boolean }) =>
-        api<unknown>(`/chat/mutes/users/${userId}`, { method: 'PUT', json: { muted } }),
-      onSuccess,
+      mutationFn: ({ userId, muted, hours }: { userId: string; muted: boolean; hours?: number | null }) =>
+        api<ChatSettings>(`/chat/mutes/users/${userId}`, { method: 'PUT', json: { muted, hours: hours ?? null } }),
+      onSuccess: onSettings,
     }),
     muteConversation: useMutation({
-      mutationFn: ({ conversationId, muted }: { conversationId: string; muted: boolean }) =>
-        api<unknown>(`/chat/mutes/conversations/${conversationId}`, { method: 'PUT', json: { muted } }),
-      onSuccess,
+      mutationFn: ({
+        conversationId,
+        muted,
+        hours,
+      }: {
+        conversationId: string
+        muted: boolean
+        hours?: number | null
+      }) =>
+        api<ChatSettings>(`/chat/mutes/conversations/${conversationId}`, {
+          method: 'PUT',
+          json: { muted, hours: hours ?? null },
+        }),
+      onSuccess: onSettings,
     }),
     read: useMutation({
       mutationFn: (conversationId: string) =>

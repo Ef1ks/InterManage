@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { CameraIcon, PlusIcon } from 'lucide-react'
+import { useLocation } from 'react-router'
 import { toast } from 'sonner'
 
 import { useCurrentUser } from '@/features/auth/api'
@@ -25,6 +26,8 @@ export function QuickTaskButton() {
   const me = useCurrentUser()
   const store = useCurrentStore()
   const page = useTaskSource('SCREENSHOT')
+  const { pathname, search } = useLocation()
+  const inConversation = pathname === '/czat' && new URLSearchParams(search).has('rozmowa')
   const [capturing, setCapturing] = useState(false)
   const [shot, setShot] = useState<Blob | null>(null)
   const [draft, setDraft] = useState<TaskDraft | null>(null)
@@ -48,7 +51,16 @@ export function QuickTaskButton() {
 
   return (
     <>
-      <div data-quick-task className="fixed bottom-3 left-2 z-50 flex flex-col gap-2 transition-opacity duration-150 md:left-[5.25rem] md:group-has-[aside:not([data-rail])]/layout:pointer-events-none md:group-has-[aside:not([data-rail])]/layout:opacity-0">
+      <div
+        data-quick-task
+        className={cn(
+          'fixed bottom-3 left-2 z-50 flex flex-col gap-2 transition-opacity duration-150 md:left-[5.25rem] md:group-has-[aside:not([data-rail])]/layout:pointer-events-none md:group-has-[aside:not([data-rail])]/layout:opacity-0',
+          // Otwarta rozmowa na wąskim ekranie: nad polem wiadomości, żeby nie zasłaniać „+” (załączniki).
+          inConversation && 'max-lg:bottom-20',
+          // U asystenta w tym miejscu są szybkie polecenia i ich formularz o różnej wysokości.
+          pathname === '/asystent' && 'max-lg:hidden',
+        )}
+      >
         <button
           type="button"
           onClick={() => setDraft({ source: { ...page, kind: 'PAGE' } })}

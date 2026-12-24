@@ -16,6 +16,7 @@ import { PromoQuestion } from './promotions'
 import { QuestionPanel } from './question-panel'
 import { SaleFixQuestion } from './sale-fixes'
 import { TransferQuestion } from './stock-transfers'
+import { ProtocolQuestion } from './store-protocols'
 import { TransferNoteQuestion } from './transfer-notes'
 
 /**
@@ -64,7 +65,7 @@ export function QuestionDock({
   const decline = () => settle(true, true)
 
   return (
-    <div className="border-t bg-muted/50 px-4 py-3 sm:px-6">
+    <div className="bg-muted px-3 pt-3 pb-1.5 sm:px-4">
       <div className={cn('relative mx-auto max-w-3xl', questions.length > 1 && '[&_h3]:pr-36')}>
         {questions.length > 1 && (
           <div className="absolute top-0 right-0 flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
@@ -136,6 +137,8 @@ function Question({
       return <SaleFixQuestion storeId={storeId} proposals={question.proposals} onDecline={onDecline} />
     case 'TRANSFER':
       return <TransferQuestion storeId={storeId} proposals={question.proposals} onDecline={onDecline} />
+    case 'PROTOCOL':
+      return <ProtocolQuestion storeId={storeId} proposals={question.proposals} onDecline={onDecline} />
     case 'ARTICLE_DELETE':
       return <DeletionQuestion storeId={storeId} proposals={question.proposals} onDecline={onDecline} />
     case 'TRANSFER_NOTE':
@@ -193,6 +196,11 @@ const DECLINED: { kind: QuestionKind; label: string; pending: (message: Assistan
     kind: 'ARTICLE_DELETE',
     label: 'usunięcie artykułu',
     pending: (message) => message.deleteProposals.some((proposal) => !proposal.request),
+  },
+  {
+    kind: 'PROTOCOL',
+    label: 'protokół',
+    pending: (message) => message.protocolProposals.some((proposal) => !proposal.request),
   },
   {
     kind: 'TRANSFER_NOTE',

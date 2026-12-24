@@ -108,3 +108,7 @@ export function periodLabel(mode: PeriodMode, range: DateRange) {
 
 export const rangeLabel = (range: DateRange) =>
   range.from === range.to ? dmy(range.from) : `${dm(range.from)} – ${dmy(range.to)}`
+
+/** Bez roku, do wąskiej kolumny: 16.11 – 22.11. */
+export const shortRangeLabel = (range: DateRange) =>
+  range.from === range.to ? dm(range.from) : `${dm(range.from)} – ${dm(range.to)}`

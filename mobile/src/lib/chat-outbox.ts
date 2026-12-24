@@ -3,13 +3,14 @@ import { useSyncExternalStore } from 'react'
 import type { InfiniteData, QueryClient } from '@tanstack/react-query'
 
 import { api, ApiError, filePart } from './api'
-import type { PickedImage } from './chat-images'
+import { rememberSentFile } from './chat-files'
+import type { PickedFile } from './chat-images'
 import type { ChatMessage, ChatReply, ChatThread } from './types'
 
 /*
  * Wysyłka bez sieci (jak w WhatsAppie). Wiadomość trafia najpierw do kolejki w telefonie i od razu stoi w rozmowie,
  * a kolejka wysyła ją, gdy jest sieć: od razu, po połączeniu strumienia na żywo, po powrocie aplikacji na ekran i co
- * jakiś czas. Kolejka i kopie zdjęć leżą w folderze dokumentów aplikacji, więc przetrwają zamknięcie aplikacji.
+ * jakiś czas. Kolejka i kopie plików leżą w folderze dokumentów aplikacji, więc przetrwają zamknięcie aplikacji.
  *
  * Każda wiadomość ma identyfikator nadany tutaj (`clientId`): serwer z tym samym identyfikatorem oddaje zapisaną
  * wiadomość, więc ponowienie po zerwanej odpowiedzi nie dodaje jej drugi raz. Wiadomości jednej rozmowy idą po kolei.
@@ -22,7 +23,9 @@ export type OutboxEntry = {
   conversationId: string
   body: string
   mentions: string[]
-  images: PickedImage[]
+  files: PickedFile[]
+  /** Wiadomość głosowa: jedyny plik to nagranie. */
+  voice?: { durationMs: number; waveform: string } | null
   /** Odpowiedź na wiadomość (podgląd w dymku, zanim wiadomość dojdzie). Starsze wpisy kolejki jej nie mają. */
   replyTo?: ChatReply | null
   author: { id: string; name: string; avatarUrl: string | null }
@@ -33,7 +36,7 @@ export type OutboxEntry = {
 }
 
 const FILE = new File(Paths.document, 'chat-outbox.json')
-const IMAGES = new Directory(Paths.document, 'chat-outbox')
+const FILES = new Directory(Paths.document, 'chat-outbox')
 const RETRY_MIN_MS = 3_000
 const RETRY_MAX_MS = 60_000
 
@@ -84,9 +87,14 @@ export function startOutbox(client: QueryClient, user: string | null) {
   loaded ??= (async () => {
     try {
       if (FILE.exists) {
-        const saved = JSON.parse(await FILE.text()) as OutboxEntry[]
+        // Wpisy sprzed głosówek i filmów trzymały pliki pod nazwą `images`.
+        const saved = JSON.parse(await FILE.text()) as (OutboxEntry & { images?: PickedFile[] })[]
         if (Array.isArray(saved)) {
-          entries = saved.map((entry) => (entry.state === 'sending' ? { ...entry, state: 'waiting' } : entry))
+          entries = saved.map(({ images, ...entry }) => ({
+            ...entry,
+            files: entry.files ?? images ?? [],
+            state: entry.state === 'sending' ? 'waiting' : entry.state,
+          }))
           emit()
         }
       }
@@ -106,30 +114,30 @@ export function newClientId(): string {
   })
 }
 
-/** Dodaje wiadomość do kolejki i od razu próbuje ją wysłać. Zdjęcia kopiuje, bo pliki z aparatu są w pamięci podręcznej. */
+/** Dodaje wiadomość do kolejki i od razu próbuje ją wysłać. Pliki kopiuje, bo z aparatu są w pamięci podręcznej. */
 export async function enqueueMessage(input: Omit<OutboxEntry, 'clientId' | 'createdAt' | 'state' | 'error'>) {
   // Autor to zalogowane konto. Bez tego po przeładowaniu samego modułu (Fast Refresh w Metro) kolejka nie znała
   // konta i nowe wiadomości stały na „wysyłanie…”, bo startOutbox nie uruchamia się drugi raz.
   userId ??= input.author.id
   const clientId = newClientId()
-  const images: PickedImage[] = []
-  if (input.images.length > 0) {
-    IMAGES.create({ intermediates: true, idempotent: true })
-    for (const [index, image] of input.images.entries()) {
+  const files: PickedFile[] = []
+  if (input.files.length > 0) {
+    FILES.create({ intermediates: true, idempotent: true })
+    for (const [index, file] of input.files.entries()) {
       try {
-        const extension = image.type === 'image/gif' ? '.gif' : '.jpg'
-        const copy = new File(IMAGES, `${clientId}-${index}${extension}`)
-        await new File(image.uri).copy(copy)
-        images.push({ ...image, uri: copy.uri })
+        const extension = /\.[a-z0-9]{1,8}$/i.exec(file.name)?.[0].toLowerCase() ?? ''
+        const copy = new File(FILES, `${clientId}-${index}${extension}`)
+        await new File(file.uri).copy(copy)
+        files.push({ ...file, uri: copy.uri })
       } catch {
-        images.push(image)
+        files.push(file)
       }
     }
   }
   if (loaded) await loaded
   update([
     ...entries,
-    { ...input, images, clientId, createdAt: new Date().toISOString(), state: 'sending', error: null },
+    { ...input, files, clientId, createdAt: new Date().toISOString(), state: 'sending', error: null },
   ])
   void flushOutbox()
 }
@@ -145,41 +153,55 @@ export function retryMessage(clientId: string) {
 export function removeMessage(clientId: string) {
   const entry = entries.find((item) => item.clientId === clientId)
   update(entries.filter((item) => item.clientId !== clientId))
-  if (entry) deleteImages(entry)
+  if (entry) deleteFiles(entry)
   return entry ?? null
 }
 
 /**
- * Wysyła kolejkę po kolei. Brak sieci, błąd serwera (5xx, 429) albo wygasłe logowanie zatrzymują wysyłkę i ponawiają
- * ją później; odmowa (inne 4xx) oznacza tylko tę wiadomość jako niewysłaną, a kolejne idą dalej.
+ * Wysyła kolejkę po kolei. Brak sieci, błąd serwera (5xx, 429) albo wygasłe logowanie ponawiają wiadomość później;
+ * odmowa (inne 4xx) oznacza tylko tę wiadomość jako niewysłaną. Kolejność liczy się tylko w rozmowie: wiadomość, która
+ * czeka (np. duży film na słabej sieci), wstrzymuje swoją rozmowę, a pozostałe idą dalej (jak w przeglądarce).
  */
 export async function flushOutbox() {
   if (running) return
   if (loaded) await loaded
+  if (running) return
   running = true
   clearTimeout(retryTimer)
+  const held = new Set<string>()
+  const retryLater = () => {
+    retryTimer = setTimeout(() => void flushOutbox(), retryDelay)
+    retryDelay = Math.min(retryDelay * 2, RETRY_MAX_MS)
+  }
   try {
     for (;;) {
-      const entry = entries.find((item) => item.state !== 'failed' && item.author.id === userId)
+      const entry = entries.find(
+        (item) => item.state !== 'failed' && item.author.id === userId && !held.has(item.conversationId),
+      )
       if (!entry) {
-        retryDelay = RETRY_MIN_MS
+        if (held.size > 0) retryLater()
+        else retryDelay = RETRY_MIN_MS
         return
       }
       patch(entry.clientId, { state: 'sending' })
       try {
         const message = await send(entry)
         update(entries.filter((item) => item.clientId !== entry.clientId))
-        keepSentImages(entry, message)
-        deleteImages(entry)
+        keepSentFiles(entry, message)
+        deleteFiles(entry)
         placeInThread(entry.conversationId, message)
         retryDelay = RETRY_MIN_MS
       } catch (error) {
         if (retryable(error)) {
           // Powód zostaje przy wiadomości: dotknięcie „czeka na sieć” go pokazuje (inaczej nie wiadomo, czemu stoi).
           patch(entry.clientId, { state: 'waiting', error: describe(error) })
-          retryTimer = setTimeout(() => void flushOutbox(), retryDelay)
-          retryDelay = Math.min(retryDelay * 2, RETRY_MAX_MS)
-          return
+          // Bez sieci, po wylogowaniu i przy limicie zapytań stoi każda rozmowa: czekamy z całą kolejką.
+          if (stopsQueue(error)) {
+            retryLater()
+            return
+          }
+          held.add(entry.conversationId)
+          continue
         }
         patch(entry.clientId, {
           state: 'failed',
@@ -190,6 +212,10 @@ export async function flushOutbox() {
   } finally {
     running = false
   }
+}
+
+function stopsQueue(error: unknown) {
+  return error instanceof ApiError && (error.status === 0 || error.status === 401 || error.status === 429)
 }
 
 /** Brak sieci, serwer chwilowo niedostępny albo wygasłe logowanie (jak w przeglądarce): wiadomość czeka. */
@@ -206,7 +232,7 @@ function retryable(error: unknown) {
 
 function send(entry: OutboxEntry) {
   const path = `/chat/conversations/${entry.conversationId}/messages`
-  if (entry.images.length === 0) {
+  if (entry.files.length === 0) {
     return api<ChatMessage>(path, {
       method: 'POST',
       json: { body: entry.body, mentions: entry.mentions, replyToId: entry.replyTo?.id, clientId: entry.clientId },
@@ -218,7 +244,12 @@ function send(entry: OutboxEntry) {
   if (entry.replyTo) form.append('replyToId', entry.replyTo.id)
   entry.mentions.forEach((token) => form.append('mentions', token))
   // Plik jako część dla expo/fetch (filePart w api.ts), nie stara część {uri} z React Native.
-  entry.images.forEach((image) => form.append('files', filePart(image.uri, image.name, image.type)))
+  entry.files.forEach((file) => form.append('files', filePart(file.uri, file.name, file.type)))
+  if (entry.voice) {
+    form.append('voice', 'true')
+    form.append('durationMs', String(entry.voice.durationMs))
+    form.append('waveform', entry.voice.waveform)
+  }
   return api<ChatMessage>(path, { method: 'POST', form, timeoutMs: 120_000 })
 }
 
@@ -237,42 +268,37 @@ function placeInThread(conversationId: string, message: ChatMessage) {
 }
 
 /*
- * Wysłane zdjęcia dymek pokazuje dalej z pliku w telefonie: bez ponownego wczytania z serwera, które dawało pusty
- * prostokąt zaraz po wysłaniu. Kopie idą do pamięci podręcznej (system ją czyści), a po restarcie aplikacji zdjęcie
- * wczytuje się już z serwera.
+ * Wysłane zdjęcia, filmy i głosówki dymek pokazuje dalej z pliku w telefonie: bez ponownego wczytania z serwera, które
+ * dawało pusty prostokąt zaraz po wysłaniu. Kopie idą do pamięci podręcznej (system ją czyści), a po restarcie aplikacji
+ * plik wczytuje się już z serwera.
  */
 const SENT = new Directory(Paths.cache, 'chat-sent')
-const sentImages = new Map<string, string>()
 
-export function sentImageUri(attachmentId: string): string | null {
-  return sentImages.get(attachmentId) ?? null
-}
-
-function keepSentImages(entry: OutboxEntry, message: ChatMessage) {
-  const left = [...entry.images]
+function keepSentFiles(entry: OutboxEntry, message: ChatMessage) {
+  const left = [...entry.files]
   for (const attachment of message.attachments) {
-    if (attachment.kind !== 'IMAGE') continue
-    const index = left.findIndex((image) => image.name === attachment.fileName)
-    const image = index >= 0 ? left.splice(index, 1)[0] : left.shift()
-    if (!image) break
+    const index = left.findIndex((file) => file.name === attachment.fileName)
+    const picked = index >= 0 ? left.splice(index, 1)[0] : left.shift()
+    if (!picked) break
+    if (attachment.kind === 'FILE') continue
     try {
       SENT.create({ intermediates: true, idempotent: true })
-      const file = new File(image.uri)
+      const file = new File(picked.uri)
       const target = new File(SENT, file.name)
-      // Synchronicznie: move() jest asynchroniczne, a zaraz potem deleteImages kasuje pliki kolejki (NoSuchFileException).
+      // Synchronicznie: move() jest asynchroniczne, a zaraz potem deleteFiles kasuje pliki kolejki (NoSuchFileException).
       file.moveSync(target)
-      sentImages.set(attachment.id, target.uri)
+      rememberSentFile(attachment.id, target.uri)
     } catch {
-      // Bez kopii zdjęcie wczyta się z serwera.
+      // Bez kopii plik wczyta się z serwera.
     }
   }
 }
 
-function deleteImages(entry: OutboxEntry) {
-  entry.images.forEach((image) => {
-    if (!image.uri.startsWith(IMAGES.uri)) return
+function deleteFiles(entry: OutboxEntry) {
+  entry.files.forEach((picked) => {
+    if (!picked.uri.startsWith(FILES.uri)) return
     try {
-      new File(image.uri).delete()
+      new File(picked.uri).delete()
     } catch {
       // Plik już zniknął.
     }

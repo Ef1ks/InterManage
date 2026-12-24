@@ -3,20 +3,24 @@ import { useEffect, useRef, useState } from 'react'
 import {
   Animated,
   Easing,
+  Pressable,
   StyleSheet,
   Text,
   View,
+  type AccessibilityActionEvent,
   type GestureResponderEvent,
   type LayoutChangeEvent,
 } from 'react-native'
 
-import { Card, Loading, Muted } from '@/components/ui'
+import { Bone, Skeleton } from '@/components/Skeleton'
+import { Button, Card, Muted } from '@/components/ui'
 import { shortDate } from '@/lib/format'
 import { useReduceMotion } from '@/lib/motion'
 import { useDashboardSettings, useReportsOverview, useStoreHistory } from '@/lib/queries'
 import { useTheme, type Theme } from '@/lib/theme'
 import type { DashboardChartMetric, SalesHistory } from '@/lib/types'
 import {
+  axisMetric,
   changePercent,
   compactMetric,
   formatChange,
@@ -31,6 +35,8 @@ import {
 } from '@/lib/week'
 
 const PLOT = 156
+/** Miejsce na kwoty osi z lewej, żeby nie zasłaniały słupków poniedziałku. */
+const AXIS = 44
 const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1)
 const DURATION = 480
 const STAGGER = 40
@@ -38,10 +44,56 @@ const STAGGER = 40
 /**
  * Wyniki sklepu na ekranie głównym (na razie tylko właściciel), jak panel na pulpicie w przeglądarce: tydzień pon.-niedz.
  * z ostatnim dniem ze sprzedażą (dni po nim są puste) wobec tych samych dni tygodnia rok temu, dwa wykresy nałożone na siebie i pasek trendu z 12 tygodni.
- * Co pokazuje wykres, wybiera się w panelu konta.
+ * Co pokazuje wykres, wybiera się w panelu konta. `titled = false`: nazwa sklepu stoi już nad kartą.
  */
-export function StoreResultsCard({ storeId, storeNumber }: { storeId: string; storeNumber: string }) {
+export function StoreResultsCard({
+  storeId,
+  storeNumber,
+  titled = true,
+}: {
+  storeId: string
+  storeNumber: string
+  titled?: boolean
+}) {
   const t = useTheme()
+  const { overview, current, yearAgo, metric, lastSaleDate, pending } = useStoreSales(storeId)
+  const label = METRICS.find((item) => item.value === metric)?.label ?? ''
+
+  let body
+  if (pending) {
+    body = <ResultsSkeleton />
+  } else if (overview.isError || current.isError || yearAgo.isError) {
+    const failed = [overview, current, yearAgo].filter((query) => query.isError)
+    body = (
+      <View style={{ gap: 12 }}>
+        <Muted style={{ fontSize: 14 }}>Nie udało się wczytać sprzedaży.</Muted>
+        <Button
+          title="Spróbuj ponownie"
+          variant="secondary"
+          loading={failed.some((query) => query.isFetching)}
+          onPress={() => failed.forEach((query) => void query.refetch())}
+        />
+      </View>
+    )
+  } else if (!lastSaleDate || !current.data || !yearAgo.data) {
+    body = <Muted>Sklep nie ma jeszcze wgranej sprzedaży.</Muted>
+  } else {
+    body = <Results metric={metric} current={current.data} yearAgo={yearAgo.data} lastSaleDate={lastSaleDate} />
+  }
+
+  return (
+    <Card style={styles.card}>
+      <View style={{ gap: 2 }}>
+        {titled ? <Text style={[styles.title, { color: t.text }]}>Wyniki sklepu {storeNumber}</Text> : null}
+        <Muted>{label} · tydzień pon.–niedz. wobec roku temu</Muted>
+      </View>
+      {body}
+    </Card>
+  )
+}
+
+/** Sprzedaż sklepu do karty i do wiersza na liście sklepów; te same zapytania, więc drugie użycie ma je z pamięci. */
+function useStoreSales(storeId: string) {
   const overview = useReportsOverview(storeId)
   const settings = useDashboardSettings()
   const metric: DashboardChartMetric = settings.data?.salesChartMetric ?? 'SALES'
@@ -49,27 +101,86 @@ export function StoreResultsCard({ storeId, storeNumber }: { storeId: string; st
   const range = lastSaleDate ? storeWindow(lastSaleDate) : null
   const current = useStoreHistory(storeId, range?.current ?? null)
   const yearAgo = useStoreHistory(storeId, range?.yearAgo ?? null)
-  const label = METRICS.find((item) => item.value === metric)?.label ?? ''
+  const pending = overview.isPending || (range !== null && (current.isPending || yearAgo.isPending))
+  return { overview, current, yearAgo, metric, lastSaleDate, pending }
+}
 
-  let body
-  if (overview.isPending || (range && (current.isPending || yearAgo.isPending))) {
-    body = <Loading />
-  } else if (overview.isError || current.isError || yearAgo.isError) {
-    body = <Muted>Nie udało się wczytać sprzedaży.</Muted>
-  } else if (!range || !current.data || !yearAgo.data) {
-    body = <Muted>Sklep nie ma jeszcze wgranej sprzedaży.</Muted>
-  } else {
-    body = <Results metric={metric} current={current.data} yearAgo={yearAgo.data} lastSaleDate={lastSaleDate!} />
-  }
-
+/** Sklep w jednym wierszu: wynik tygodnia i zmiana wobec roku temu; dotknięcie przewija do jego wyników. */
+export function StoreWeekRow({
+  store,
+  current: isCurrent,
+  last,
+  onPress,
+}: {
+  store: { id: string; number: string; name: string }
+  current: boolean
+  last: boolean
+  onPress: () => void
+}) {
+  const t = useTheme()
+  const { current, yearAgo, metric, lastSaleDate, pending } = useStoreSales(store.id)
+  const weeks =
+    lastSaleDate && current.data && yearAgo.data ? weeklyChanges(metric, current.data, yearAgo.data, lastSaleDate) : []
+  const week = weeks.at(-1)
   return (
-    <Card style={styles.card}>
-      <View style={{ gap: 2 }}>
-        <Text style={[styles.title, { color: t.text }]}>Wyniki sklepu {storeNumber}</Text>
-        <Muted>{label} · tydzień pon.–niedz. wobec roku temu</Muted>
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      style={({ pressed }) => [
+        styles.storeRow,
+        { borderColor: t.border },
+        last && { borderBottomWidth: 0 },
+        pressed && { backgroundColor: t.muted },
+      ]}
+    >
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={{ color: t.text, fontSize: 15, fontWeight: '600' }} numberOfLines={2}>
+          {store.number} {store.name}
+        </Text>
+        <Muted>
+          {week ? `${shortDate(week.from)} – ${shortDate(week.through)}` : pending ? 'wczytuję…' : 'bez sprzedaży'}
+          {isCurrent ? ' · bieżący sklep' : ''}
+        </Muted>
       </View>
-      {body}
-    </Card>
+      {week ? (
+        <View style={{ alignItems: 'flex-end', gap: 3 }}>
+          <Text style={{ color: t.text, fontSize: 16, fontWeight: '700', fontVariant: ['tabular-nums'] }}>
+            {formatMetric(metric, week.now)}
+          </Text>
+          {week.change != null ? (
+            <Text
+              style={{
+                color: week.change >= 0 ? t.up : t.danger,
+                fontSize: 13,
+                fontWeight: '600',
+                fontVariant: ['tabular-nums'],
+              }}
+            >
+              {week.change >= 0 ? '▲ ' : '▼ '}
+              {formatChange(week.change)}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
+    </Pressable>
+  )
+}
+
+/** Wysokość jak gotowej karty, żeby treść pod nią nie skakała. */
+function ResultsSkeleton() {
+  return (
+    <Skeleton on="card">
+      <View style={{ gap: 18 }}>
+        <View style={{ gap: 10 }}>
+          <Bone width="46%" height={12} />
+          <Bone width="68%" height={34} radius={8} />
+          <Bone width="40%" height={12} />
+        </View>
+        <Bone height={STRIP_HEIGHT + 40} radius={8} />
+        <Bone height={PLOT} radius={8} />
+        <Bone height={52} radius={10} />
+      </View>
+    </Skeleton>
   )
 }
 
@@ -262,33 +373,41 @@ function DayChart({
   const t = useTheme()
   const reduce = useReduceMotion()
   const [width, setWidth] = useState(0)
-  const [active, setActive] = useState<number | null>(null)
+  const [touched, setTouched] = useState<number | null>(null)
   const lastHaptic = useRef<number | null>(null)
 
   const now = days.map((day) => Math.max(0, metricValue(metric, day.figures)))
   const before = daysBefore.map((day) => Math.max(0, metricValue(metric, day.figures)))
   const { max, ticks } = niceScale(Math.max(1, ...now, ...before))
-  const offset = (value: number) => PLOT * (1 - value / max)
+  // Zero chowa słupek całkiem pod osią; inaczej zostawała po nim kreska, jakby była tam sprzedaż.
+  const offset = (value: number) => (value > 0 ? PLOT * (1 - value / max) : PLOT + 6)
+  // Od razu ostatni dzień ze sprzedażą, więc porównanie dnia widać bez dotykania wykresu.
+  const latest = days.findLastIndex((day) => day.date <= lastSaleDate && !hasNoSales(day.figures))
+  const active = touched ?? Math.max(0, latest)
   // Kolejność: rok temu za każdy dzień, potem ostatnie 7 dni, żeby stagger szedł tłem, a potem bieżącymi.
   const offsets = useBarOffsets([...before.map(offset), ...now.map(offset)], reduce)
 
-  const slot = width / 7
+  const slot = Math.max(0, width - AXIS) / 7
   const back = Math.min(36, slot * 0.66)
   const front = Math.min(18, slot * 0.34)
 
   const pick = (event: GestureResponderEvent) => {
     if (!slot) return
-    const index = Math.max(0, Math.min(6, Math.floor(event.nativeEvent.locationX / slot)))
+    const index = Math.max(0, Math.min(6, Math.floor((event.nativeEvent.locationX - AXIS) / slot)))
     if (lastHaptic.current !== index) {
       lastHaptic.current = index
       void Haptics.selectionAsync().catch(() => undefined)
     }
-    setActive(index)
+    setTouched(index)
   }
+  const step = (event: AccessibilityActionEvent) =>
+    setTouched(Math.max(0, Math.min(6, active + (event.nativeEvent.actionName === 'increment' ? 1 : -1))))
 
   return (
     <View style={{ gap: 10 }}>
       <View
+        // Dotyk zawsze liczony od lewej krawędzi całego wykresu, a nie słupka albo napisu pod palcem.
+        pointerEvents="box-only"
         onLayout={(event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width)}
         onStartShouldSetResponder={() => true}
         onMoveShouldSetResponder={() => true}
@@ -303,6 +422,9 @@ function DayChart({
           metric,
           before.reduce((a, b) => a + b, 0),
         )}`}
+        accessibilityValue={{ text: `${WEEKDAYS_SHORT[active]}: ${formatMetric(metric, now[active])}` }}
+        accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+        onAccessibilityAction={step}
         style={{ height: PLOT + 1 }}
       >
         {ticks.map((tick) => (
@@ -350,17 +472,19 @@ function DayChart({
               })
             : null}
         </View>
-        {/* Kwoty osi nad słupkami i pasem zaznaczonego dnia, na tle karty, żeby nic ich nie zasłaniało. */}
         {ticks.map((tick) => (
-          <View key={tick} pointerEvents="none" style={[styles.tickRow, { bottom: (tick / max) * PLOT }]}>
-            <Text style={[styles.tick, { color: t.mutedText, backgroundColor: t.card }]}>
-              {compactMetric(metric, tick)}
-            </Text>
-          </View>
+          <Text
+            key={tick}
+            maxFontSizeMultiplier={1.15}
+            numberOfLines={1}
+            style={[styles.tick, { color: t.mutedText, bottom: (tick / max) * PLOT - 7 }]}
+          >
+            {axisMetric(metric, tick)}
+          </Text>
         ))}
       </View>
 
-      <View style={styles.row}>
+      <View style={[styles.row, { paddingLeft: AXIS }]}>
         {days.map((day, index) => {
           // Dzień po ostatniej sprzedaży (tydzień w toku): pusty, bez zmiany.
           const pending = day.date > lastSaleDate
@@ -399,10 +523,10 @@ function DayChart({
       <DayDetail
         metric={metric}
         t={t}
-        day={active == null ? null : days[active]}
-        dayBefore={active == null ? null : daysBefore[active]}
-        now={active == null ? 0 : now[active]}
-        before={active == null ? 0 : before[active]}
+        day={days[active]}
+        dayBefore={daysBefore[active]}
+        now={now[active]}
+        before={before[active]}
         lastSaleDate={lastSaleDate}
       />
     </View>
@@ -420,19 +544,13 @@ function DayDetail({
 }: {
   metric: DashboardChartMetric
   t: Theme
-  day: SalesHistory['days'][number] | null
-  dayBefore: SalesHistory['days'][number] | null
+  day: SalesHistory['days'][number] | undefined
+  dayBefore: SalesHistory['days'][number] | undefined
   now: number
   before: number
   lastSaleDate: string
 }) {
-  if (!day || !dayBefore) {
-    return (
-      <View style={[styles.detail, { backgroundColor: t.muted }]}>
-        <Text style={{ color: t.mutedText, fontSize: 13 }}>Przesuń palcem po wykresie, żeby porównać dni.</Text>
-      </View>
-    )
-  }
+  if (!day || !dayBefore) return null
   return (
     <View style={[styles.detail, { backgroundColor: t.muted }]}>
       <Text style={{ color: t.text, fontWeight: '700' }}>
@@ -528,6 +646,15 @@ function TrendStrip({ weeks, metric }: { weeks: Week[]; metric: DashboardChartMe
 
 const styles = StyleSheet.create({
   card: { gap: 16 },
+  storeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: 64,
+    paddingHorizontal: 16,
+    paddingVertical: 11,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
   title: { fontSize: 17, fontWeight: '700' },
   heroRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   hero: { fontSize: 38, fontWeight: '700', letterSpacing: -0.8, flexShrink: 1 },
@@ -544,21 +671,21 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 3,
   },
   legendText: { fontSize: 12 },
-  gridLine: { position: 'absolute', left: 0, right: 0, borderTopWidth: StyleSheet.hairlineWidth },
-  tickRow: { position: 'absolute', left: 0, right: 0, height: 0 },
+  gridLine: { position: 'absolute', left: AXIS, right: 0, borderTopWidth: StyleSheet.hairlineWidth },
   tick: {
     position: 'absolute',
     left: 0,
-    bottom: 2,
-    paddingRight: 4,
-    borderBottomRightRadius: 4,
-    fontSize: 10,
+    width: AXIS - 6,
+    height: 14,
+    lineHeight: 14,
+    textAlign: 'right',
+    fontSize: 10.5,
     fontVariant: ['tabular-nums'],
   },
   plot: {
     position: 'absolute',
     top: 0,
-    left: 0,
+    left: AXIS,
     right: 0,
     bottom: 0,
     overflow: 'hidden',

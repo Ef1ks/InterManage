@@ -1,7 +1,17 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect } from 'react'
+import {
+  keepPreviousData,
+  queryOptions,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type InfiniteData,
+  type QueryClient,
+} from '@tanstack/react-query'
 
 import { api, ApiError } from './api'
-import { withoutLeadingZeros } from './format'
+import { addDays, withoutLeadingZeros } from './format'
 import type {
   ArticleDelivery,
   ArticleProtocol,
@@ -19,8 +29,11 @@ const reports = (storeId: string) => `/stores/${storeId}/reports`
 
 export type LookupResult =
   | { kind: 'found'; itm8: string }
-  | { kind: 'several'; items: ProductListItem[] }
+  | { kind: 'several'; items: ProductListItem[]; page: ProductListPage }
   | { kind: 'none' }
+
+const productPage = (storeId: string, query: string, page = 0) =>
+  api<ProductListPage>(`/stores/${storeId}/products?${new URLSearchParams({ query, page: String(page) })}`)
 
 /**
  * Kod z aparatu albo wpisany: jak pole EAN w Magazynie. Główny EAN ma pierwszeństwo (krótki kod bywa początkiem
@@ -28,7 +41,7 @@ export type LookupResult =
  */
 export async function lookupArticle(storeId: string, code: string): Promise<LookupResult> {
   const wanted = code.trim()
-  const page = await api<ProductListPage>(`/stores/${storeId}/products?${new URLSearchParams({ query: wanted })}`)
+  const page = await productPage(storeId, wanted)
   // Jak `pickScanned` w Magazynie: artykuł spoza najnowszego raportu kartoteki ma ten EAN tylko z dawnego raportu,
   // więc wygrywa jedyny artykuł z ostatniego raportu (kod jako multikod, np. po połączeniu ITM8 w systemie sklepu).
   const exactItems = page.items.filter((item) => withoutLeadingZeros(item.ean) === withoutLeadingZeros(wanted))
@@ -38,8 +51,30 @@ export async function lookupArticle(storeId: string, code: string): Promise<Look
     (exactItems.length > 0 && others.length === 1 && page.total === page.items.length ? others[0] : exactItems[0])
   if (exact) return { kind: 'found', itm8: exact.itm8 }
   if (page.total === 1 && page.items[0]) return { kind: 'found', itm8: page.items[0].itm8 }
-  if (page.items.length > 0) return { kind: 'several', items: page.items }
+  if (page.items.length > 0) return { kind: 'several', items: page.items, page }
   return { kind: 'none' }
+}
+
+const productSearchKey = (storeId: string, query: string) => ['stores', storeId, 'product-list', query]
+
+/** Artykuły pasujące do hasła, kolejne strony przy przewijaniu; przy zmianie hasła poprzednia lista zostaje do nowej. */
+export function useProductSearch(storeId: string, query: string) {
+  return useInfiniteQuery({
+    queryKey: productSearchKey(storeId, query),
+    queryFn: ({ pageParam }) => productPage(storeId, query, pageParam),
+    initialPageParam: 0,
+    getNextPageParam: (last, _pages, lastPage) => (last.hasMore ? lastPage + 1 : undefined),
+    enabled: query !== '',
+    placeholderData: keepPreviousData,
+  })
+}
+
+/** Strona znaleziona już na ekranie głównym: lista otwiera się od razu, bez drugiego takiego samego zapytania. */
+export function rememberProductSearch(client: QueryClient, storeId: string, query: string, page: ProductListPage) {
+  client.setQueryData<InfiniteData<ProductListPage, number>>(productSearchKey(storeId, query), {
+    pages: [page],
+    pageParams: [0],
+  })
 }
 
 export function useReportsOverview(storeId: string) {
@@ -124,12 +159,27 @@ export function useStoreHistory(storeId: string, range: { from: string; to: stri
   })
 }
 
-/** Własny grafik zalogowanego pracownika (ostatnie publikacje). */
-export function useMySchedule(range: { from: string; to: string }) {
-  return useQuery({
+const myScheduleQuery = (range: { from: string; to: string }) =>
+  queryOptions({
     queryKey: ['my-schedule', range],
     queryFn: () => api<MySchedule>(`/me/schedule?${new URLSearchParams(range)}`),
   })
+
+/** Własny grafik zalogowanego pracownika (ostatnie publikacje). */
+export const useMySchedule = (range: { from: string; to: string }) => useQuery(myScheduleQuery(range))
+
+/** Tydzień grafiku; sąsiednie pobierają się z wyprzedzeniem, żeby strzałka pokazała je od razu. */
+export function useMyScheduleWeek(monday: string) {
+  const client = useQueryClient()
+  const query = useMySchedule({ from: monday, to: addDays(monday, 6) })
+  const loaded = query.isSuccess
+  useEffect(() => {
+    if (!loaded) return
+    for (const start of [addDays(monday, 7), addDays(monday, -7)]) {
+      void client.prefetchQuery({ ...myScheduleQuery({ from: start, to: addDays(start, 6) }), staleTime: 60_000 })
+    }
+  }, [client, monday, loaded])
+  return query
 }
 
 export function usePrices(storeId: string, itm8: string) {

@@ -1,10 +1,11 @@
 import { router } from 'expo-router'
 import { useMemo } from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { Pressable, StyleSheet, Text, View } from 'react-native'
 
 import { ChevronRightIcon } from '@/components/icons'
 import { ScheduleDayContent } from '@/components/ScheduleDay'
-import { Loading, Muted } from '@/components/ui'
+import { Bone, Skeleton } from '@/components/Skeleton'
+import { Muted } from '@/components/ui'
 import { addDays, shortDate } from '@/lib/format'
 import { useMySchedule } from '@/lib/queries'
 import { useTheme } from '@/lib/theme'
@@ -31,7 +32,7 @@ export function MyScheduleCard({ storeNumber }: { storeNumber?: string }) {
       accessibilityLabel="Mój grafik"
       style={({ pressed }) => ({
         borderRadius: 14,
-        borderWidth: 1,
+        borderWidth: StyleSheet.hairlineWidth,
         borderColor: t.border,
         backgroundColor: pressed ? t.muted : t.card,
         padding: 16,
@@ -46,9 +47,19 @@ export function MyScheduleCard({ storeNumber }: { storeNumber?: string }) {
         </View>
       </View>
       {isPending ? (
-        <Loading />
+        <Skeleton on="card">
+          <View style={{ flexDirection: 'row', gap: 24 }}>
+            {[0, 1].map((index) => (
+              <View key={index} style={{ flex: 1, gap: 7 }}>
+                <Bone width="50%" height={11} />
+                <Bone width="80%" height={18} />
+                <Bone width="60%" height={11} />
+              </View>
+            ))}
+          </View>
+        </Skeleton>
       ) : isError || !today ? (
-        <Muted>Nie udało się wczytać grafiku.</Muted>
+        <Muted>Nie udało się wczytać grafiku. Dotknij, żeby otworzyć i spróbować ponownie.</Muted>
       ) : (
         <View style={{ flexDirection: 'row', gap: 12 }}>
           <View style={{ flex: 1, gap: 4 }}>

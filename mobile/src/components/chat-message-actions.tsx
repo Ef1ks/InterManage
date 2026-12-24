@@ -1,17 +1,42 @@
-import * as Clipboard from 'expo-clipboard'
 import * as Haptics from 'expo-haptics'
+import { Image } from 'expo-image'
 import { useEffect, useState, type ReactNode } from 'react'
-import { Alert, Animated, Modal, PanResponder, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { Alert, Animated, PanResponder, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 
-import { CopyIcon, ReplyIcon, SmilePlusIcon } from '@/components/icons'
+import {
+  BellOffIcon,
+  CloseIcon,
+  CopyIcon,
+  ForwardIcon,
+  InfoIcon,
+  ListChecksIcon,
+  MessageIcon,
+  MicIcon,
+  PencilIcon,
+  PinIcon,
+  PinOffIcon,
+  PlusIcon,
+  ReplyIcon,
+  RotateIcon,
+  ShareIcon,
+  StarIcon,
+  StarOffIcon,
+  TrashIcon,
+} from '@/components/icons'
+import { runAfterClose, SheetFrame, SheetItem, type SheetOption } from '@/components/OptionSheet'
+import { imageSource } from '@/lib/api'
+import { chatImagePath } from '@/lib/chat'
+import type { MessageActions } from '@/lib/chat-actions'
+import { replyText } from '@/lib/chat-format'
+import { plainText } from '@/lib/chat-markup'
+import type { ChatColors } from '@/lib/chat-themes'
 import { useReduceMotion } from '@/lib/motion'
-import type { Theme } from '@/lib/theme'
+import { useTheme, type Theme } from '@/lib/theme'
 import type { ChatMessage, ChatReaction, ChatReply } from '@/lib/types'
 
 /*
- * Odpowiedzi i reakcje w rozmowie w telefonie (jak w WhatsAppie): przesunięcie dymka w prawo zaczyna odpowiedź,
- * przytrzymanie otwiera menu z szybkimi reakcjami i akcjami, a pod dymkiem stoją plakietki reakcji.
+ * Odpowiedzi, reakcje i menu wiadomości w telefonie (jak w WhatsAppie): przesunięcie dymka w prawo zaczyna odpowiedź,
+ * przytrzymanie otwiera menu z szybkimi reakcjami i czynnościami, a pod dymkiem stoją plakietki reakcji.
  * Gesty na PanResponder i Animated z samego React Native, bez nowych bibliotek natywnych.
  */
 
@@ -96,10 +121,7 @@ export function SwipeToReply({
     <View {...responder.panHandlers}>
       <Animated.View
         pointerEvents="none"
-        style={[
-          styles.swipeIcon,
-          { backgroundColor: t.muted, opacity: iconOpacity, transform: [{ scale: iconScale }] },
-        ]}
+        style={[styles.swipeIcon, { backgroundColor: t.card, opacity: iconOpacity, transform: [{ scale: iconScale }] }]}
       >
         <ReplyIcon color={t.text} size={16} />
       </Animated.View>
@@ -108,16 +130,9 @@ export function SwipeToReply({
   )
 }
 
-/** Krótki opis wiadomości, na którą ktoś odpowiada (cytat w dymku i pasek nad polem pisania). */
-export function replyPreview(reply: Pick<ChatReply, 'preview' | 'attachmentCount' | 'retracted'>) {
-  if (reply.retracted) return 'Wiadomość cofnięta'
-  if (reply.preview) return reply.preview
-  if (reply.attachmentCount === 1) return 'Zdjęcie'
-  return reply.attachmentCount > 1 ? `Zdjęcia: ${reply.attachmentCount}` : ''
-}
-
 /** Wiadomość jako podgląd odpowiedzi (zanim serwer odda swój). */
 export function replyOf(message: ChatMessage): ChatReply {
+  const first = message.attachments[0]
   return {
     id: message.id,
     authorId: message.authorId,
@@ -125,70 +140,104 @@ export function replyOf(message: ChatMessage): ChatReply {
     preview: message.body ? message.body.slice(0, 140) : null,
     attachmentCount: message.attachments.length,
     retracted: message.retracted,
+    attachmentKind: first?.kind ?? null,
+    durationMs: first?.durationMs ?? null,
+    imageId: first?.kind === 'IMAGE' ? first.id : null,
   }
 }
+
+const authorOf = (reply: ChatReply, meId: string) => (reply.authorId === meId ? 'Ty' : (reply.authorName ?? 'Ktoś'))
 
 /** Cytat w dymku: dotknięcie przewija do wiadomości, na którą to odpowiedź. */
 export function ReplyQuote({
   reply,
+  meId,
   mine,
-  theme: t,
+  colors: c,
   onPress,
+  onLongPress,
 }: {
   reply: ChatReply
+  meId: string
   mine: boolean
-  theme: Theme
+  colors: ChatColors
   onPress: () => void
+  onLongPress?: () => void
 }) {
-  const color = mine ? t.primaryText : t.text
+  const author = authorOf(reply, meId)
   return (
     <Pressable
       onPress={onPress}
+      onLongPress={onLongPress}
+      delayLongPress={350}
       accessibilityRole="button"
-      accessibilityLabel={`Odpowiedź na wiadomość od ${reply.authorName ?? 'nieznanej osoby'}. Pokaż ją`}
+      accessibilityLabel={`Odpowiedź na wiadomość: ${author}. Pokaż ją`}
       style={({ pressed }) => [
         styles.quote,
-        {
-          backgroundColor: mine ? 'rgba(255,255,255,0.18)' : t.card,
-          borderLeftColor: mine ? t.primaryText : t.chartNow,
-          opacity: pressed ? 0.7 : 1,
-        },
+        { backgroundColor: mine ? c.insetOut : c.insetIn, borderLeftColor: c.accent, opacity: pressed ? 0.7 : 1 },
       ]}
     >
-      <Text numberOfLines={1} style={[styles.quoteAuthor, { color }]}>
-        {reply.authorName ?? 'Nieznana osoba'}
-      </Text>
-      <Text
-        numberOfLines={2}
-        style={[styles.quoteText, { color, opacity: 0.8 }, reply.retracted ? { fontStyle: 'italic' } : null]}
-      >
-        {replyPreview(reply)}
-      </Text>
+      <View style={styles.quoteText}>
+        <Text numberOfLines={1} style={[styles.quoteAuthor, { color: c.accent }]}>
+          {author}
+        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+          {reply.attachmentKind === 'AUDIO' && !reply.retracted ? <MicIcon color={c.meta} size={14} /> : null}
+          <Text
+            numberOfLines={2}
+            style={[styles.quoteBody, { color: c.meta }, reply.retracted ? { fontStyle: 'italic' } : null]}
+          >
+            {plainText(replyText(reply))}
+          </Text>
+        </View>
+      </View>
+      {reply.imageId ? (
+        <Image
+          source={imageSource(chatImagePath(reply.imageId))}
+          contentFit="cover"
+          cachePolicy="memory-disk"
+          style={{ width: 48, minHeight: 48 }}
+        />
+      ) : null}
     </Pressable>
   )
 }
 
-/** Pasek nad polem pisania: na co odpowiadam, „×” rezygnuje. */
-export function ReplyBar({ reply, theme: t, onCancel }: { reply: ChatReply; theme: Theme; onCancel: () => void }) {
+/** Pasek nad polem pisania: na co odpowiadam albo co zmieniam; „×” rezygnuje. */
+export function ReplyBar({
+  reply,
+  editing,
+  meId,
+  colors: c,
+  theme: t,
+  onCancel,
+}: {
+  reply: ChatReply
+  editing: boolean
+  meId: string
+  colors: ChatColors
+  theme: Theme
+  onCancel: () => void
+}) {
   return (
-    <View style={[styles.replyBar, { borderLeftColor: t.chartNow }]}>
-      <ReplyIcon color={t.mutedText} size={16} />
+    <View style={[styles.replyBar, { borderLeftColor: c.accent, backgroundColor: t.card }]}>
+      {editing ? <PencilIcon color={t.mutedText} size={17} /> : <ReplyIcon color={t.mutedText} size={17} />}
       <View style={{ flex: 1 }}>
-        <Text numberOfLines={1} style={[styles.quoteAuthor, { color: t.text }]}>
-          Odpowiedź do: {reply.authorName ?? 'nieznanej osoby'}
+        <Text numberOfLines={1} style={[styles.quoteAuthor, { color: c.accent }]}>
+          {editing ? 'Zmiana wiadomości' : authorOf(reply, meId)}
         </Text>
-        <Text numberOfLines={1} style={[styles.quoteText, { color: t.mutedText }]}>
-          {replyPreview(reply)}
+        <Text numberOfLines={1} style={[styles.quoteBody, { color: t.mutedText }]}>
+          {plainText(replyText(reply))}
         </Text>
       </View>
       <Pressable
         onPress={onCancel}
         accessibilityRole="button"
-        accessibilityLabel="Nie odpowiadaj na tę wiadomość"
-        hitSlop={10}
-        style={({ pressed }) => [styles.replyClose, { backgroundColor: t.muted, opacity: pressed ? 0.7 : 1 }]}
+        accessibilityLabel={editing ? 'Nie zmieniaj' : 'Nie odpowiadaj na tę wiadomość'}
+        hitSlop={8}
+        style={({ pressed }) => [styles.replyClose, { opacity: pressed ? 0.6 : 1 }]}
       >
-        <Text style={{ color: t.text, fontSize: 16, lineHeight: 18, fontWeight: '700' }}>×</Text>
+        <CloseIcon color={t.mutedText} size={20} />
       </Pressable>
     </View>
   )
@@ -198,11 +247,13 @@ export function ReplyBar({ reply, theme: t, onCancel }: { reply: ChatReply; them
 export function ReactionChips({
   reactions,
   mine,
+  colors: c,
   theme: t,
   onToggle,
 }: {
   reactions: ChatReaction[]
   mine: boolean
+  colors: ChatColors
   theme: Theme
   onToggle: (emoji: string) => void
 }) {
@@ -219,176 +270,244 @@ export function ReactionChips({
           accessibilityLabel={`${reaction.emoji}: ${reaction.names.join(', ')}${
             reaction.mine ? '. Dotknij, żeby zdjąć swoją reakcję' : '. Dotknij, żeby dodać swoją'
           }`}
-          hitSlop={4}
+          hitSlop={6}
           style={({ pressed }) => [
             styles.chip,
             reaction.mine
-              ? { backgroundColor: t.infoBg, borderColor: t.infoText }
-              : { backgroundColor: t.card, borderColor: t.border },
+              ? { backgroundColor: c.out, borderColor: c.accent }
+              : { backgroundColor: c.in, borderColor: t.border },
             pressed ? { transform: [{ scale: 0.94 }] } : null,
           ]}
         >
           <Text style={styles.chipEmoji}>{reaction.emoji}</Text>
-          {reaction.count > 1 ? (
-            <Text style={[styles.chipCount, { color: reaction.mine ? t.infoText : t.mutedText }]}>
-              {reaction.count}
-            </Text>
-          ) : null}
+          {reaction.count > 1 ? <Text style={[styles.chipCount, { color: c.text }]}>{reaction.count}</Text> : null}
         </Pressable>
       ))}
     </View>
   )
 }
 
-/**
- * Menu po przytrzymaniu wiadomości: szybkie reakcje (moje zaznaczone, „+” wpisuje dowolną emotkę z klawiatury),
- * „Odpowiedz” i cofnięcie albo przywrócenie, gdy wolno.
- */
-export function MessageMenu({
-  message,
-  theme: t,
-  onClose,
-  onReact,
-  onReply,
-  onRetract,
-  onRestore,
-}: {
-  message: ChatMessage | null
-  theme: Theme
+const PIN_TIMES = [
+  { hours: 24, label: 'Na 24 godziny' },
+  { hours: 168, label: 'Na 7 dni' },
+  { hours: 720, label: 'Na 30 dni' },
+]
+
+/** `openedAt`: czy wiadomość da się jeszcze zmienić, liczy się w chwili otwarcia menu. */
+export type MenuTarget = { message: ChatMessage; openedAt: number }
+
+type MenuProps = {
+  target: MenuTarget | null
+  colors: ChatColors
   onClose: () => void
+  mine: boolean
+  group: boolean
+  pinned: boolean
+  canPin: boolean
+  canPost: boolean
+  muted: boolean
+  actions: MessageActions
   onReact: (message: ChatMessage, emoji: string) => void
   onReply: (message: ChatMessage) => void
-  onRetract: (message: ChatMessage) => void
-  onRestore: (message: ChatMessage) => void
-}) {
-  const insets = useSafeAreaInsets()
-  const [custom, setCustom] = useState(false)
-  const [shown, setShown] = useState<ChatMessage | null>(message)
-  // Treść zostaje na czas znikania okna; nowa wiadomość zaczyna bez pola własnej emotki.
-  if (message && message !== shown) {
-    setShown(message)
-    setCustom(false)
-  }
-  const current = message ?? shown
-  const canReact = !!current && !current.retracted
-  const mine = new Set((current?.reactions ?? []).filter((reaction) => reaction.mine).map((reaction) => reaction.emoji))
+  onEdit: (message: ChatMessage) => void
+  onForward: (message: ChatMessage) => void
+  onShare: (message: ChatMessage) => void
+  onSelect: (message: ChatMessage) => void
+  onInfo: (message: ChatMessage) => void
+  onWrite: (message: ChatMessage) => void
+  onMuteAuthor: (message: ChatMessage) => void
+}
 
-  const react = (emoji: string) => {
-    if (!current) return
-    onClose()
-    onReact(current, emoji)
-  }
-  const action = (run: (message: ChatMessage) => void) => () => {
-    if (!current) return
-    onClose()
-    run(current)
-  }
-
+/** Menu po przytrzymaniu wiadomości: szybkie reakcje i czynności w kolejności z WhatsAppa. */
+export function MessageMenu(props: MenuProps) {
+  const { target, onClose } = props
+  // Treść zostaje na czas znikania okna.
+  const [shown, setShown] = useState<MenuTarget | null>(target)
+  if (target && target !== shown) setShown(target)
   return (
-    <Modal visible={message !== null} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Zamknij menu wiadomości">
-        <Pressable
-          // Dotknięcie karty nie zamyka menu.
-          onPress={() => undefined}
-          style={[styles.menu, { backgroundColor: t.card, marginBottom: Math.max(insets.bottom, 12) + 8 }]}
-        >
-          {current?.body ? (
-            <Text numberOfLines={3} style={[styles.menuPreview, { color: t.mutedText }]}>
-              {current.body}
-            </Text>
-          ) : null}
-          {canReact ? (
-            custom ? (
-              <TextInput
-                autoFocus
-                placeholder="Wpisz emotkę z klawiatury"
-                placeholderTextColor={t.mutedText}
-                onChangeText={(value) => {
-                  const emoji = value.trim()
-                  if (emoji) react(emoji)
-                }}
-                style={[styles.customInput, { color: t.text, borderColor: t.border, backgroundColor: t.background }]}
-              />
-            ) : (
-              <View style={styles.quickRow}>
-                {QUICK_REACTIONS.map((emoji) => (
-                  <Pressable
-                    key={emoji}
-                    onPress={() => react(emoji)}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: mine.has(emoji) }}
-                    accessibilityLabel={mine.has(emoji) ? `Zdejmij reakcję ${emoji}` : `Zareaguj ${emoji}`}
-                    style={({ pressed }) => [
-                      styles.quick,
-                      mine.has(emoji) ? { backgroundColor: t.infoBg } : null,
-                      pressed ? { transform: [{ scale: 0.9 }], backgroundColor: t.muted } : null,
-                    ]}
-                  >
-                    <Text style={styles.quickEmoji}>{emoji}</Text>
-                  </Pressable>
-                ))}
-                <Pressable
-                  onPress={() => setCustom(true)}
-                  accessibilityRole="button"
-                  accessibilityLabel="Inna emotka"
-                  style={({ pressed }) => [styles.quick, { backgroundColor: pressed ? t.border : t.muted }]}
-                >
-                  <SmilePlusIcon color={t.text} size={20} />
-                </Pressable>
-              </View>
-            )
-          ) : null}
-          {canReact ? (
-            <MenuItem label="Odpowiedz" theme={t} onPress={action(onReply)} icon={<ReplyIcon color={t.text} />} />
-          ) : null}
-          {canReact && current?.body ? (
-            <MenuItem
-              label="Kopiuj"
-              theme={t}
-              onPress={action((message) => {
-                void Clipboard.setStringAsync(message.body ?? '')
-                  .then(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success))
-                  .catch(() => Alert.alert('Nie udało się skopiować'))
-              })}
-              icon={<CopyIcon color={t.text} />}
-            />
-          ) : null}
-          {current?.canRetract ? (
-            <MenuItem label="Cofnij dla wszystkich" theme={t} danger onPress={action(onRetract)} />
-          ) : null}
-          {current?.canRestore ? <MenuItem label="Przywróć wiadomość" theme={t} onPress={action(onRestore)} /> : null}
-        </Pressable>
-      </Pressable>
-    </Modal>
+    <SheetFrame visible={target !== null} onClose={onClose}>
+      {shown ? <MenuContent key={`${shown.message.id}:${shown.openedAt}`} {...props} target={shown} /> : null}
+    </SheetFrame>
   )
 }
 
-function MenuItem({
-  label,
-  theme: t,
-  icon,
-  danger,
-  onPress,
-}: {
-  label: string
-  theme: Theme
-  icon?: ReactNode
-  danger?: boolean
-  onPress: () => void
-}) {
+function MenuContent({
+  target,
+  colors: c,
+  onClose,
+  mine,
+  group,
+  pinned,
+  canPin,
+  canPost,
+  muted,
+  actions,
+  ...on
+}: MenuProps & { target: MenuTarget }) {
+  const t = useTheme()
+  const [view, setView] = useState<'main' | 'emoji' | 'pin'>('main')
+  const { message } = target
+  const ids = [message.id]
+  const alive = !message.retracted
+  const file =
+    message.attachments.length === 1 && message.attachments[0].kind !== 'AUDIO' ? message.attachments[0] : null
+  const editable = !!message.editableUntil && new Date(message.editableUntil).getTime() > target.openedAt
+  const active = new Set((message.reactions ?? []).filter((reaction) => reaction.mine).map((item) => item.emoji))
+
+  const run = (action: () => void, opens = false) => {
+    onClose()
+    runAfterClose(action, opens)
+  }
+  const react = (emoji: string) => run(() => on.onReact(message, emoji))
+
+  if (view === 'emoji') {
+    return (
+      <TextInput
+        autoFocus
+        placeholder="Wpisz emotkę z klawiatury"
+        placeholderTextColor={t.mutedText}
+        onChangeText={(value) => {
+          const emoji = value.trim()
+          if (emoji) react(emoji)
+        }}
+        style={[styles.customInput, { color: t.text, borderColor: t.border, backgroundColor: t.background }]}
+      />
+    )
+  }
+  if (view === 'pin') {
+    return (
+      <>
+        <Text style={[styles.pinTitle, { color: t.mutedText }]}>Jak długo ma być przypięta?</Text>
+        {PIN_TIMES.map((time) => (
+          <SheetItem
+            key={String(time.hours)}
+            label={time.label}
+            icon={(color) => <PinIcon color={color} size={20} />}
+            onPress={() => run(() => actions.pinMessage(message.id, time.hours))}
+          />
+        ))}
+      </>
+    )
+  }
+
+  const items: (SheetOption | false | null)[] = [
+    alive &&
+      canPost && {
+        label: 'Odpowiedz',
+        icon: (color) => <ReplyIcon color={color} size={20} />,
+        onPress: () => run(() => on.onReply(message)),
+      },
+    group &&
+      !mine &&
+      !!message.authorId && {
+        label: `Napisz do: ${message.authorName ?? 'tej osoby'}`,
+        icon: (color) => <MessageIcon color={color} size={20} />,
+        onPress: () => run(() => on.onWrite(message)),
+      },
+    mine &&
+      alive && {
+        label: 'Informacje o wiadomości',
+        icon: (color) => <InfoIcon color={color} size={20} />,
+        onPress: () => run(() => on.onInfo(message)),
+      },
+    alive &&
+      !!message.body && {
+        label: 'Kopiuj',
+        icon: (color) => <CopyIcon color={color} size={20} />,
+        onPress: () => run(() => actions.copy([message])),
+      },
+    alive &&
+      editable && {
+        label: 'Edytuj',
+        icon: (color) => <PencilIcon color={color} size={20} />,
+        onPress: () => run(() => on.onEdit(message)),
+      },
+    alive && {
+      label: 'Przekaż',
+      icon: (color) => <ForwardIcon color={color} size={20} />,
+      onPress: () => run(() => on.onForward(message)),
+    },
+    alive &&
+      !!file && {
+        label: 'Zapisz albo udostępnij',
+        icon: (color) => <ShareIcon color={color} size={20} />,
+        onPress: () => run(() => on.onShare(message), true),
+      },
+    alive &&
+      canPin && {
+        label: pinned ? 'Odepnij' : 'Przypnij',
+        icon: (color) => (pinned ? <PinOffIcon color={color} size={20} /> : <PinIcon color={color} size={20} />),
+        onPress: () => (pinned ? run(() => actions.unpinMessage(message.id)) : setView('pin')),
+      },
+    alive && {
+      label: message.starred ? 'Zdejmij gwiazdkę' : 'Oznacz gwiazdką',
+      icon: (color) =>
+        message.starred ? <StarOffIcon color={color} size={20} /> : <StarIcon color={color} size={20} />,
+      onPress: () => run(() => actions.setStarred(ids, !message.starred)),
+    },
+    {
+      label: 'Zaznacz',
+      icon: (color) => <ListChecksIcon color={color} size={20} />,
+      onPress: () => run(() => on.onSelect(message)),
+    },
+    group &&
+      !mine &&
+      !muted &&
+      !!message.authorId && {
+        label: `Wycisz: ${message.authorName ?? 'tę osobę'}`,
+        icon: (color) => <BellOffIcon color={color} size={20} />,
+        onPress: () => run(() => on.onMuteAuthor(message)),
+      },
+    message.canRestore && {
+      label: 'Przywróć wiadomość',
+      icon: (color) => <RotateIcon color={color} size={20} />,
+      onPress: () => run(() => actions.restoreMessage(message.id)),
+    },
+    {
+      label: 'Usuń u mnie',
+      icon: (color) => <TrashIcon color={color} size={20} />,
+      onPress: () => run(() => actions.hideForMe(ids)),
+    },
+    message.canRetract && {
+      label: 'Usuń u wszystkich',
+      icon: (color) => <TrashIcon color={color} size={20} />,
+      danger: true,
+      onPress: () => run(() => void actions.removeForAll(ids)),
+    },
+  ]
+
   return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      style={({ pressed }) => [
-        styles.menuItem,
-        { borderTopColor: t.border },
-        pressed ? { backgroundColor: t.muted } : null,
-      ]}
-    >
-      {icon ?? <View style={{ width: 20 }} />}
-      <Text style={[styles.menuLabel, { color: danger ? t.danger : t.text }]}>{label}</Text>
-    </Pressable>
+    <>
+      {alive ? (
+        <View style={[styles.quickRow, { borderBottomColor: t.border }]}>
+          {QUICK_REACTIONS.map((emoji) => (
+            <Pressable
+              key={emoji}
+              onPress={() => react(emoji)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active.has(emoji) }}
+              accessibilityLabel={active.has(emoji) ? `Zdejmij reakcję ${emoji}` : `Zareaguj ${emoji}`}
+              style={({ pressed }) => [
+                styles.quick,
+                active.has(emoji) ? { backgroundColor: c.out } : null,
+                pressed ? { transform: [{ scale: 0.9 }], backgroundColor: t.muted } : null,
+              ]}
+            >
+              <Text style={styles.quickEmoji}>{emoji}</Text>
+            </Pressable>
+          ))}
+          <Pressable
+            onPress={() => setView('emoji')}
+            accessibilityRole="button"
+            accessibilityLabel="Inna emotka"
+            style={({ pressed }) => [styles.quick, { backgroundColor: pressed ? t.border : t.muted }]}
+          >
+            <PlusIcon color={t.text} size={20} />
+          </Pressable>
+        </View>
+      ) : null}
+      {items.map((item) => (item ? <SheetItem key={item.label} {...item} /> : null))}
+    </>
   )
 }
 
@@ -404,20 +523,30 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  quote: { borderLeftWidth: 3, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4, marginBottom: 4 },
-  quoteAuthor: { fontSize: 12, fontWeight: '700' },
-  quoteText: { fontSize: 13, lineHeight: 17 },
+  quote: {
+    flexDirection: 'row',
+    minWidth: 150,
+    borderLeftWidth: 4,
+    borderRadius: 6,
+    overflow: 'hidden',
+    marginBottom: 4,
+  },
+  quoteText: { flexGrow: 1, flexShrink: 1, paddingHorizontal: 8, paddingVertical: 5 },
+  quoteAuthor: { fontSize: 13, fontWeight: '700' },
+  quoteBody: { fontSize: 13.5, lineHeight: 18, flexShrink: 1 },
   replyBar: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    marginHorizontal: 12,
-    marginTop: 8,
+    marginHorizontal: 8,
+    marginBottom: 6,
     paddingLeft: 10,
-    borderLeftWidth: 3,
+    paddingVertical: 4,
+    borderLeftWidth: 4,
+    borderRadius: 10,
   },
-  replyClose: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: -4, marginHorizontal: 6 },
+  replyClose: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: -5, marginHorizontal: 8, marginBottom: 2 },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -428,29 +557,26 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   chipEmoji: { fontSize: 14 },
-  chipCount: { fontSize: 12, fontWeight: '600', fontVariant: ['tabular-nums'] },
-  backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.35)', paddingHorizontal: 12 },
-  menu: { borderRadius: 18, overflow: 'hidden', paddingTop: 12 },
-  menuPreview: { fontSize: 13, lineHeight: 18, paddingHorizontal: 16, marginBottom: 8 },
-  quickRow: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 10, paddingBottom: 10 },
-  quick: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
-  quickEmoji: { fontSize: 24 },
+  chipCount: { fontSize: 12.5, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  quickRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingTop: 6,
+    paddingBottom: 10,
+    marginBottom: 4,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  quick: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  quickEmoji: { fontSize: 26 },
+  pinTitle: { fontSize: 13.5, fontWeight: '600', paddingHorizontal: 18, paddingTop: 10, paddingBottom: 6 },
   customInput: {
-    marginHorizontal: 12,
-    marginBottom: 10,
+    marginHorizontal: 14,
+    marginVertical: 10,
     borderWidth: 1,
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 16,
   },
-  menuItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    borderTopWidth: StyleSheet.hairlineWidth,
-  },
-  menuLabel: { fontSize: 16 },
 })

@@ -144,8 +144,8 @@ export function useLiveStream(storeId: string | undefined, queryClient: QueryCli
 }
 
 /**
- * Czat odświeża tylko to, co się zmieniło (jak w przeglądarce): odczyt i reakcja samą rozmowę, nowa albo cofnięta wiadomość
- * rozmowę, listę i licznik, zmiana grupy cały czat. „Pisze…” zbiera sama rozmowa z `onLiveMessage`.
+ * Czat odświeża tylko to, co się zmieniło (jak w przeglądarce): odczyt, reakcja, głos w ankiecie i przypięcie samą
+ * rozmowę, nowa, zmieniona albo usunięta wiadomość rozmowę, listę i licznik, zmiana grupy cały czat. „Pisze…” zbiera sama rozmowa z `onLiveMessage`.
  */
 function invalidateChat(queryClient: QueryClient, message: LiveMessage) {
   const thread = ['chat', 'thread', String(message.conversationId)]
@@ -154,7 +154,19 @@ function invalidateChat(queryClient: QueryClient, message: LiveMessage) {
       return
     case 'read':
     case 'reaction':
+    case 'poll':
+    case 'pinned':
       void queryClient.invalidateQueries({ queryKey: thread })
+      return
+    // Moja gwiazdka albo układ listy zmienione w przeglądarce.
+    case 'star':
+      void queryClient.invalidateQueries({ queryKey: thread })
+      void queryClient.invalidateQueries({ queryKey: ['chat', 'starred'] })
+      return
+    case 'state':
+      void queryClient.invalidateQueries({ queryKey: ['chat', 'conversations'] })
+      void queryClient.invalidateQueries({ queryKey: ['chat', 'unread'] })
+      void queryClient.invalidateQueries({ queryKey: ['chat', 'settings'] })
       return
     case 'conversation':
       void queryClient.invalidateQueries({ queryKey: ['chat'] })

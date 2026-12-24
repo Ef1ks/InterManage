@@ -29,6 +29,17 @@ const key = (storeId: string) => ['stores', storeId, 'deliveries'] as const
 /** Odczyt małym modelem trwa kilka sekund; przy słabym zasięgu dłużej. */
 const SCAN_TIMEOUT_MS = 60_000
 
+/** Norma temperatury towaru w °C, jak na serwerze (rejestr temperatur). */
+export const CHILLED_MAX = 8
+export const FROZEN_MAX = -15
+
+export const DELIVERY_CATEGORIES: { value: DeliveryCategory; label: string }[] = [
+  { value: 'STANDARD', label: 'Zwykła' },
+  { value: 'COST', label: 'Kosztowe' },
+  { value: 'FREE', label: 'Gratis' },
+  { value: 'BASE', label: 'Baza' },
+]
+
 /** Tyle zdjęć przyjmie serwer w jednej dostawie. */
 export const MAX_DELIVERY_PHOTOS = 20
 
@@ -102,10 +113,11 @@ export function useSuppliers(storeId: string) {
 }
 
 /** Dostawy sklepu z ostatnich 30 dni. */
-export function useIntakeDeliveries(storeId: string) {
+export function useIntakeDeliveries(storeId: string | undefined) {
   return useQuery({
-    queryKey: [...key(storeId), 'list'],
-    queryFn: () => api<IntakeDelivery[]>(path(storeId)),
+    queryKey: [...key(storeId ?? ''), 'list'],
+    queryFn: () => api<IntakeDelivery[]>(path(storeId!)),
+    enabled: storeId !== undefined,
   })
 }
 
@@ -229,10 +241,19 @@ export function retryDelivery(id: string) {
   void flushDeliveryOutbox()
 }
 
-export function removeQueuedDelivery(id: string) {
+/** Dłużej niż pasek „Przywróć”, żeby zdjęcia na pewno jeszcze były. */
+const KEEP_REMOVED_MS = 20_000
+
+/** Zdejmuje dostawę z kolejki. Zwraca przywrócenie: zdjęcia kasują się dopiero po chwili. */
+export function removeQueuedDelivery(id: string): () => void {
   const entry = entries.find((item) => item.id === id)
+  if (!entry) return () => undefined
   update(entries.filter((item) => item.id !== id))
-  if (entry) deleteImages(entry)
+  const timer = setTimeout(() => deleteImages(entry), KEEP_REMOVED_MS)
+  return () => {
+    clearTimeout(timer)
+    if (!entries.some((item) => item.id === id)) update([...entries, entry])
+  }
 }
 
 /**

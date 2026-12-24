@@ -26,7 +26,10 @@ import com.intermanage.backend.assistant.dto.AssistantAnsweredRequest;
 import com.intermanage.backend.assistant.dto.AssistantAskRequest;
 import com.intermanage.backend.assistant.dto.AssistantConversationResponse;
 import com.intermanage.backend.assistant.dto.AssistantConversationSummary;
+import com.intermanage.backend.assistant.dto.AssistantQuickReply;
+import com.intermanage.backend.assistant.dto.AssistantQuickRequest;
 import com.intermanage.backend.assistant.dto.AssistantReply;
+import com.intermanage.backend.assistant.dto.AssistantReportView;
 import com.intermanage.backend.assistant.dto.AssistantStatus;
 import com.intermanage.backend.assistant.service.AssistantService;
 import com.intermanage.backend.auth.security.Access;
@@ -53,7 +56,7 @@ public class AssistantController {
     @GetMapping
     @PreAuthorize(VIEW)
     public AssistantStatus status(@PathVariable UUID storeId, @AuthenticationPrincipal AppUserPrincipal principal) {
-        return service.status(storeId, principal.getId());
+        return service.status(storeId, principal);
     }
 
     @GetMapping("/conversations/{conversationId}")
@@ -79,6 +82,17 @@ public class AssistantController {
         return service.ask(storeId, principal, question, conversationId, files);
     }
 
+    /**
+     * Szybkie polecenie z kodem artykułu, bez pytania modelu. Tylko odczyt i propozycja we własnej rozmowie, więc
+     * wystarcza VIEW; które polecenia ma osoba, sprawdza serwis, a zatwierdzenie propozycji ma własne uprawnienie.
+     */
+    @PostMapping("/quick")
+    @PreAuthorize(VIEW)
+    public AssistantQuickReply quick(@PathVariable UUID storeId, @Valid @RequestBody AssistantQuickRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return service.quick(storeId, principal, request);
+    }
+
     /** „Nie” na pytanie nad polem tekstu (też cofnięcie); dotyczy własnej rozmowy, więc wystarcza VIEW. */
     @PutMapping("/conversations/{conversationId}/messages/{messageId}/answered")
     @PreAuthorize(VIEW)
@@ -87,6 +101,15 @@ public class AssistantController {
             @Valid @RequestBody AssistantAnsweredRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         service.answered(storeId, principal.getId(), conversationId, messageId, request);
+    }
+
+    /** Raport z odpowiedzi policzony teraz, jako tabela do aplikacji mobilnej ({@code index}: który przy odpowiedzi). */
+    @GetMapping("/conversations/{conversationId}/messages/{messageId}/reports/{index}")
+    @PreAuthorize("hasAuthority('SALES:VIEW') and " + VIEW)
+    public AssistantReportView report(@PathVariable UUID storeId, @PathVariable UUID conversationId,
+            @PathVariable UUID messageId, @PathVariable int index,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return service.report(storeId, principal.getId(), conversationId, messageId, index);
     }
 
     /** Zdjęcie z własnej rozmowy: z prywatnego R2 przekierowanie na podpisany adres, z bazy sam obraz. */

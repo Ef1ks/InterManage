@@ -3,7 +3,7 @@ import { router, usePathname } from 'expo-router'
 import { BlurView } from 'expo-blur'
 import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect'
 import { useEffect, useMemo, useState, type ComponentRef, type ReactNode, type RefObject } from 'react'
-import { Animated, Easing, Keyboard, Platform, Pressable, StyleSheet, Text, useColorScheme, View } from 'react-native'
+import { Animated, Easing, Platform, Pressable, StyleSheet, Text, useColorScheme, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { CalendarIcon, HomeIcon, InboxIcon, MessageIcon, ScanIcon } from '@/components/icons'
@@ -14,6 +14,7 @@ import { useReduceMotion } from '@/lib/motion'
 import { useMySchedule } from '@/lib/queries'
 import { useMyAnomalies } from '@/lib/requests'
 import { useTheme } from '@/lib/theme'
+import { useKeyboardOpen } from '@/lib/use-bottom-inset'
 import { todayIso } from '@/lib/week'
 
 const ITEM_WIDTH = 72
@@ -29,6 +30,7 @@ const LIQUID_GLASS = Platform.OS === 'ios' && isLiquidGlassAvailable()
 function showsDock(pathname: string) {
   return (
     pathname === '/' ||
+    pathname === '/search' ||
     pathname === '/schedule' ||
     pathname === '/requests' ||
     pathname === '/chat' ||
@@ -290,22 +292,6 @@ function GlassBackground({
       />
     </View>
   )
-}
-
-/** Przy otwartej klawiaturze pasek się chowa, żeby nie wjechał nad nią (Android zmniejsza okno). */
-function useKeyboardOpen() {
-  const [open, setOpen] = useState(false)
-  useEffect(() => {
-    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow'
-    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide'
-    const show = Keyboard.addListener(showEvent, () => setOpen(true))
-    const hide = Keyboard.addListener(hideEvent, () => setOpen(false))
-    return () => {
-      show.remove()
-      hide.remove()
-    }
-  }, [])
-  return open
 }
 
 const styles = StyleSheet.create({

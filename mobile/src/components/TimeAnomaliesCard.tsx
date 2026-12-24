@@ -2,6 +2,7 @@ import { router } from 'expo-router'
 import { Pressable, Text, View } from 'react-native'
 
 import { ChevronRightIcon, InboxIcon } from '@/components/icons'
+import { plural } from '@/lib/format'
 import { useMyAnomalies } from '@/lib/requests'
 import { useTheme } from '@/lib/theme'
 
@@ -11,9 +12,7 @@ export function TimeAnomaliesCard() {
   const { data } = useMyAnomalies()
   const open = data?.open ?? 0
   if (open === 0) return null
-  const ones = open % 10
-  const tens = open % 100
-  const word = open === 1 ? 'różnica' : ones >= 2 && ones <= 4 && (tens < 12 || tens > 14) ? 'różnice' : 'różnic'
+  const word = plural(open, 'różnica', 'różnice', 'różnic')
 
   return (
     <Pressable

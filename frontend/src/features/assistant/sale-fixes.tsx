@@ -309,7 +309,7 @@ function SaleFixTile({
   const { tone, icon: Icon, label } = statusOf(request)
   const { status } = request
   return (
-    <section aria-label="Naprawa kart artykułów" className="rounded-xl border bg-background p-4 dark:bg-input/20">
+    <section aria-label="Naprawa kart artykułów" className="rounded-lg bg-chat-in p-4 shadow-xs">
       <div className="flex flex-wrap items-center gap-2">
         <span
           role="status"

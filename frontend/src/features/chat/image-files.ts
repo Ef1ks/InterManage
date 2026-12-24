@@ -55,6 +55,11 @@ export function isChatImage(file: File): boolean {
   return RESIZABLE.has(file.type) || file.type === 'image/gif'
 }
 
+/** Zdjęcie albo film: w dymku i w polu stoi jako podgląd, a nie jako plik. Te same rodzaje filmów zna serwer. */
+export function isChatMedia(file: File): boolean {
+  return isChatImage(file) || ['video/mp4', 'video/webm', 'video/quicktime'].includes(file.type)
+}
+
 /** Pliki z wklejenia (Ctrl+V): `files`, a gdy przeglądarka daje tylko elementy, obrazy z `items`. */
 export function clipboardFiles(data: DataTransfer): File[] {
   if (data.files.length > 0) return Array.from(data.files)

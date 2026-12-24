@@ -13,17 +13,36 @@ import {
 
 import { Button } from '@/components/ui/button'
 import { EmbeddedReportContext } from '@/features/sales/embedded-report'
-import { LowMarginReport } from '@/features/sales/LowMarginReport'
-import { NegativeStockReport } from '@/features/sales/NegativeStockReport'
-import { salesPaths } from '@/features/sales/paths'
-import { PeriodSalesReport } from '@/features/sales/PeriodSalesReport'
+import { ArticleMarginsReport, CurrentPromotionsReport } from '@/features/sales/ArticleMarginReports'
+import { ArticleListReport } from '@/features/sales/ArticleListReport'
+import { CounterReport } from '@/features/sales/CounterReport'
+import { DailySalesReport } from '@/features/sales/DailySalesReport'
 import { DepartmentGrowthReport } from '@/features/sales/DepartmentGrowthReport'
+import { GratisReport } from '@/features/sales/GratisReport'
+import { LowMarginReport } from '@/features/sales/LowMarginReport'
+import { LoyaltyReport } from '@/features/sales/LoyaltyReport'
+import { MissingAssortmentReport } from '@/features/sales/MissingAssortmentReport'
+import { NegativeStockReport } from '@/features/sales/NegativeStockReport'
+import { OverpaymentReport } from '@/features/sales/OverpaymentReport'
+import { PeriodSalesReport } from '@/features/sales/PeriodSalesReport'
+import { PeriodSummaryReport } from '@/features/sales/PeriodSummaryReport'
+import { PriceCheckReport } from '@/features/sales/PriceCheckReport'
 import { PriceOpportunityReport } from '@/features/sales/PriceOpportunityReport'
+import { PromotionReport } from '@/features/sales/PromotionReport'
 import { ProtocolReport } from '@/features/sales/ProtocolReport'
+import { PurchasePriceReport } from '@/features/sales/PurchasePriceReport'
+import { ShelfPriceReport } from '@/features/sales/ShelfPriceReport'
 import { SlowMovingReport } from '@/features/sales/SlowMovingReport'
+import { StockGapReport } from '@/features/sales/StockGapReport'
 import { SupplierTurnoverReport } from '@/features/sales/SupplierTurnoverReport'
 import { TopSalesReport } from '@/features/sales/TopSalesReport'
 import { ZeroStockReport } from '@/features/sales/ZeroStockReport'
+import { SalesComparisonReport } from '@/features/sales/SalesComparisonReport'
+import { salesPaths } from '@/features/sales/paths'
+
+function DeliCostReport({ storeId }: { storeId: string }) {
+  return <SalesComparisonReport storeId={storeId} kind="deli" />
+}
 
 /** Raporty, które otwiera asystent (`AssistantReports` na serwerze); innego adresu panel nie pokaże. */
 const REPORTS: Record<string, ComponentType<{ storeId: string }>> = {
@@ -37,6 +56,23 @@ const REPORTS: Record<string, ComponentType<{ storeId: string }>> = {
   [salesPaths.supplierTurnover]: SupplierTurnoverReport,
   [salesPaths.priceOpportunities]: PriceOpportunityReport,
   [salesPaths.departmentGrowth]: DepartmentGrowthReport,
+  [salesPaths.articleList]: ArticleListReport,
+  [salesPaths.counter]: CounterReport,
+  [salesPaths.dailySales]: DailySalesReport,
+  [salesPaths.gratis]: GratisReport,
+  [salesPaths.loyalty]: LoyaltyReport,
+  [salesPaths.missingAssortment]: MissingAssortmentReport,
+  [salesPaths.overpayments]: OverpaymentReport,
+  [salesPaths.periodSummary]: PeriodSummaryReport,
+  [salesPaths.priceCheck]: PriceCheckReport,
+  [salesPaths.promotions]: PromotionReport,
+  [salesPaths.purchasePrices]: PurchasePriceReport,
+  [salesPaths.shelfPrices]: ShelfPriceReport,
+  [salesPaths.stockGaps]: StockGapReport,
+  [salesPaths.comparison]: SalesComparisonReport,
+  [salesPaths.deliCosts]: DeliCostReport,
+  [salesPaths.articleMargins]: ArticleMarginsReport,
+  [salesPaths.currentPromotions]: CurrentPromotionsReport,
 }
 
 /** Panel przewija się sam, więc nagłówki tabel kleją się do jego góry, a nie pod nagłówkiem aplikacji. */

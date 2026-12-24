@@ -14,10 +14,11 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useCan } from '@/features/auth/api'
-import { ProductSearchField } from '@/features/deli-order/ProductSearchField'
 import { cn } from '@/lib/utils'
 
+import { ArticlePicker } from './article-picker'
 import { ArticleLine } from './code-links'
+import { formatNumber as number, parseQuantity, quantityText } from './quantity'
 import { QuestionPanel } from './question-panel'
 import {
   plusSides,
@@ -31,27 +32,13 @@ import {
   withPrint,
 } from './stock-transfers-api'
 
-const number = (value: number) => value.toLocaleString('pl-PL', { maximumFractionDigits: 3 })
-
 const money = (value: number) =>
   `${value.toLocaleString('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} zł`
-
-/** Ilość z pola: dodatnia, przecinek albo kropka, najwyżej 3 miejsca; `null` = nie da się przenieść. */
-function parseQuantity(text: string) {
-  const plain = text.trim().replace(',', '.')
-  const value = /^\d{1,6}(\.\d{1,3})?$/.test(plain) ? Number(plain) : 0
-  return value > 0 ? value : null
-}
-
-const quantityText = (value: number | null) =>
-  value === null ? '' : value.toLocaleString('pl-PL', { maximumFractionDigits: 3, useGrouping: false })
 
 const signTone = (sign: '−' | '+') =>
   sign === '−'
     ? 'bg-red-200 text-red-950 dark:bg-red-900/70 dark:text-red-100'
     : 'bg-emerald-200 text-emerald-950 dark:bg-emerald-900/70 dark:text-emerald-100'
-
-const NO_PRODUCTS = new Set<string>()
 
 /** Zmiany osoby w propozycji, zanim ją zatwierdzi. */
 type SideEdit = { article?: TransferCandidate; quantity?: string; removed?: boolean; picking?: boolean }
@@ -170,35 +157,12 @@ function EditableSide({
         )}
       </div>
       {picking && (
-        <div className="grid gap-2">
-          <p className="text-sm font-medium">
-            {sign === '−' ? 'Z którego artykułu zejdzie stan?' : 'Który to artykuł?'}
-          </p>
-          {!!side.candidates?.length && (
-            <div className="flex flex-wrap gap-2">
-              {side.candidates.map((candidate) => (
-                <Button
-                  key={candidate.itm8}
-                  variant="outline"
-                  className="h-auto min-h-9 flex-col items-start gap-0 py-1.5 text-left whitespace-normal"
-                  onClick={() => pick(candidate)}
-                >
-                  <span>
-                    {candidate.name}
-                    {candidate.brand && <> - {candidate.brand}</>}
-                  </span>
-                  <span className="text-xs text-muted-foreground tabular-nums">EAN {candidate.ean}</span>
-                </Button>
-              ))}
-            </div>
-          )}
-          <ProductSearchField
-            source={{ storeId }}
-            addedProductIds={NO_PRODUCTS}
-            placeholder="Szukaj w kartotece: nazwa, marka, EAN"
-            onAdd={({ itm8, ean, name, brand }) => pick({ itm8, ean, name, brand })}
-          />
-        </div>
+        <ArticlePicker
+          storeId={storeId}
+          title={sign === '−' ? 'Z którego artykułu zejdzie stan?' : 'Który to artykuł?'}
+          candidates={side.candidates}
+          onPick={pick}
+        />
       )}
     </div>
   )
@@ -466,7 +430,7 @@ function TransferTile({
   const { tone, icon: Icon, label } = statusOf(request)
   const { status } = request
   return (
-    <section aria-label="Przeniesienie stanu" className="rounded-xl border bg-background p-4 dark:bg-input/20">
+    <section aria-label="Przeniesienie stanu" className="rounded-lg bg-chat-in p-4 shadow-xs">
       <div className="flex flex-wrap items-center gap-2">
         <span
           role="status"

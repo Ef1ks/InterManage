@@ -1,14 +1,23 @@
 import * as Haptics from 'expo-haptics'
 import { router } from 'expo-router'
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useRef } from 'react'
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native'
 import { useQueryClient } from '@tanstack/react-query'
 
 import { useDockInset } from '@/components/FloatingDock'
 import { ChevronRightIcon } from '@/components/icons'
-import { ChangeText, CompareTile, GoalBar, marginShare, PointsText, TileGrid } from '@/components/report-parts'
-import { StoreResultsCard } from '@/components/StoreResultsCard'
-import { Card, Loading, Muted } from '@/components/ui'
+import {
+  ChangeText,
+  CompareTile,
+  GoalBar,
+  marginShare,
+  PointsText,
+  ReportList,
+  TileGrid,
+} from '@/components/report-parts'
+import { Bone, Skeleton } from '@/components/Skeleton'
+import { StoreResultsCard, StoreWeekRow } from '@/components/StoreResultsCard'
+import { Card, EmptyState, Muted } from '@/components/ui'
 import { useAuth } from '@/lib/auth'
 import { date, percent, zloty } from '@/lib/format'
 import { yearAgoRange } from '@/lib/periods'
@@ -16,10 +25,12 @@ import { useReportsOverview } from '@/lib/queries'
 import { useProfitTargetProgress, useSalesComparison } from '@/lib/reports'
 import { useTheme } from '@/lib/theme'
 import type { StoreSummary } from '@/lib/types'
+import { useRefresh } from '@/lib/use-refresh'
 
 /**
  * Wyniki wszystkich sklepów konta z uprawnieniem Wyniki sklepów, jak strona w przeglądarce: w każdym sklepie cel marży,
- * wykres tygodnia wobec roku temu i ostatni dzień ze sprzedażą. U góry numery sklepów do szybkiego przejścia.
+ * wykres tygodnia wobec roku temu i ostatni dzień ze sprzedażą. U góry wszystkie sklepy obok siebie (tydzień i zmiana);
+ * dotknięcie wiersza przewija do sklepu.
  */
 export default function StoreResultsScreen() {
   const t = useTheme()
@@ -28,70 +39,54 @@ export default function StoreResultsScreen() {
   const queryClient = useQueryClient()
   const scroll = useRef<ScrollViewInstance>(null)
   const positions = useRef<Record<string, number>>({})
-  const [refreshing, setRefreshing] = useState(false)
-
-  const refresh = async () => {
-    setRefreshing(true)
-    await queryClient.invalidateQueries({ queryKey: ['stores'] })
-    setRefreshing(false)
-  }
+  const { refreshing, onRefresh } = useRefresh(() => queryClient.invalidateQueries({ queryKey: ['stores'] }))
 
   if (resultStores.length === 0) {
     return (
       <View style={{ padding: 20 }}>
-        <Card>
-          <Muted style={{ fontSize: 15 }}>Żaden z Twoich sklepów nie pokazuje Ci wyników.</Muted>
-        </Card>
+        <EmptyState title="Brak dostępu do wyników">Żaden z Twoich sklepów nie pokazuje Ci wyników.</EmptyState>
       </View>
     )
   }
 
+  const jump = (id: string) => {
+    void Haptics.selectionAsync().catch(() => undefined)
+    scroll.current?.scrollTo({ y: Math.max(0, (positions.current[id] ?? 0) - 12) })
+  }
+
   return (
-    <View style={{ flex: 1 }}>
+    <ScrollView
+      ref={scroll}
+      contentContainerStyle={{ padding: 20, gap: 32, paddingBottom: dockInset }}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={t.mutedText} />}
+    >
       {resultStores.length > 1 ? (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={{ flexGrow: 0, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: t.border }}
-          contentContainerStyle={styles.jumpBar}
-        >
-          {resultStores.map((item) => (
-            <Pressable
+        <ReportList>
+          {resultStores.map((item, index) => (
+            <StoreWeekRow
               key={item.id}
-              onPress={() => {
-                void Haptics.selectionAsync().catch(() => undefined)
-                scroll.current?.scrollTo({ y: Math.max(0, (positions.current[item.id] ?? 0) - 8) })
-              }}
-              style={({ pressed }) => [
-                styles.jump,
-                { borderColor: t.border, backgroundColor: pressed ? t.muted : t.card },
-              ]}
-            >
-              <Text style={{ color: t.text, fontWeight: '600' }}>{item.number}</Text>
-            </Pressable>
+              store={item}
+              current={item.id === store?.id}
+              last={index === resultStores.length - 1}
+              onPress={() => jump(item.id)}
+            />
           ))}
-        </ScrollView>
+        </ReportList>
       ) : null}
-      <ScrollView
-        ref={scroll}
-        contentContainerStyle={{ padding: 20, gap: 36, paddingBottom: dockInset }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} />}
-      >
-        {resultStores.map((item) => (
-          <View
-            key={item.id}
-            onLayout={(event) => (positions.current[item.id] = event.nativeEvent.layout.y)}
-            style={{ gap: 12 }}
-          >
-            <StoreSection store={item} current={item.id === store?.id} />
-          </View>
-        ))}
-      </ScrollView>
-    </View>
+      {resultStores.map((item) => (
+        <View
+          key={item.id}
+          onLayout={(event) => (positions.current[item.id] = event.nativeEvent.layout.y)}
+          style={{ gap: 12 }}
+        >
+          <StoreSection store={item} />
+        </View>
+      ))}
+    </ScrollView>
   )
 }
 
-function StoreSection({ store, current }: { store: StoreSummary; current: boolean }) {
+function StoreSection({ store }: { store: StoreSummary }) {
   const t = useTheme()
   const overview = useReportsOverview(store.id)
   const lastSaleDate = overview.data?.lastSaleDate ?? null
@@ -99,19 +94,16 @@ function StoreSection({ store, current }: { store: StoreSummary; current: boolea
 
   return (
     <>
-      <View style={{ gap: 2, paddingHorizontal: 4 }}>
-        <Text style={{ color: t.text, fontSize: 20, fontWeight: '700' }}>
-          {store.number} {store.name}
-        </Text>
-        {current ? <Muted>bieżący sklep</Muted> : null}
-      </View>
+      <Text style={{ color: t.text, fontSize: 20, fontWeight: '700', paddingHorizontal: 4 }} accessibilityRole="header">
+        {store.number} {store.name}
+      </Text>
       {progress.data ? (
         <Card>
           <GoalBar progress={progress.data} label="Marża po likwidacjach wobec celu roku" />
         </Card>
       ) : null}
-      <StoreResultsCard storeId={store.id} storeNumber={store.number} />
-      {overview.isPending ? <Loading /> : lastSaleDate ? <LastDay store={store} day={lastSaleDate} /> : null}
+      <StoreResultsCard storeId={store.id} storeNumber={store.number} titled={false} />
+      {lastSaleDate ? <LastDay store={store} day={lastSaleDate} /> : null}
     </>
   )
 }
@@ -153,25 +145,36 @@ function LastDay({ store, day }: { store: StoreSummary; day: string }) {
           {comparison.isError ? (
             <Muted>Nie udało się wczytać porównania dnia.</Muted>
           ) : !now || !before ? (
-            <Loading />
+            <Skeleton>
+              <TileGrid>
+                {[0, 1].map((index) => (
+                  <View key={index} style={{ flexGrow: 1, flexBasis: '45%' }}>
+                    <Bone height={98} radius={14} />
+                  </View>
+                ))}
+              </TileGrid>
+            </Skeleton>
           ) : (
             <TileGrid>
               <CompareTile
                 label="Sprzedaż brutto"
                 value={zloty(now.saleValueGross)}
                 change={<ChangeText previous={before.saleValueGross} current={now.saleValueGross} />}
-                previousLabel={zloty(before.saleValueGross)}
+                previousLabel={before.saleValueGross > 0 ? zloty(before.saleValueGross) : null}
               />
               <CompareTile
                 label="Marża"
-                value={`${zloty(now.marginValue)} · ${percent(marginShare(now.marginValue, now.saleValueGross))}`}
+                value={zloty(now.marginValue)}
+                detail={`${percent(marginShare(now.marginValue, now.saleValueGross))} od brutto`}
                 change={
                   <PointsText
                     previous={marginShare(before.marginValue, before.saleValueGross)}
                     current={marginShare(now.marginValue, now.saleValueGross)}
                   />
                 }
-                previousLabel={zloty(before.marginValue)}
+                previousLabel={
+                  before.saleValueGross > 0 ? percent(marginShare(before.marginValue, before.saleValueGross)) : null
+                }
               />
             </TileGrid>
           )}
@@ -182,14 +185,5 @@ function LastDay({ store, day }: { store: StoreSummary; day: string }) {
 }
 
 const styles = StyleSheet.create({
-  jumpBar: { flexDirection: 'row', gap: 8, paddingHorizontal: 20, paddingVertical: 10 },
-  jump: {
-    minHeight: 36,
-    minWidth: 64,
-    borderRadius: 18,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   dayHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 4 },
 })
