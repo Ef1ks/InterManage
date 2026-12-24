@@ -12,7 +12,10 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
-/** Wyciszenie osoby albo rozmowy przez konto. Odciszenie to znacznik, ponowne wyciszenie to nowy wiersz. */
+/**
+ * Wyciszenie osoby albo rozmowy przez konto, na zawsze albo do {@code mutedUntil}. Odciszenie to znacznik, ponowne
+ * wyciszenie to nowy wiersz.
+ */
 @Entity
 @Table(name = "chat_mutes")
 public class ChatMute {
@@ -41,18 +44,27 @@ public class ChatMute {
     @Column(name = "removed_at")
     private Instant removedAt;
 
+    /** Koniec wyciszenia na czas; puste = zawsze. */
+    @Column(name = "muted_until", updatable = false)
+    private Instant mutedUntil;
+
     protected ChatMute() {
     }
 
-    public ChatMute(UUID userId, Kind kind, UUID targetId) {
+    public ChatMute(UUID userId, Kind kind, UUID targetId, Instant mutedUntil) {
         this.userId = userId;
         this.kind = kind;
         this.targetId = targetId;
+        this.mutedUntil = mutedUntil;
         this.createdAt = Instant.now();
     }
 
     public void remove() {
         removedAt = Instant.now();
+    }
+
+    public Instant getMutedUntil() {
+        return mutedUntil;
     }
 
     public UUID getId() {

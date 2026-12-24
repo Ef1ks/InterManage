@@ -26,6 +26,8 @@ export type OutboxEntry = {
   mentions: string[]
   replyTo: ChatMessage | null
   files: File[]
+  /** Wiadomość głosowa: jedyny plik to nagranie. */
+  voice?: { durationMs: number; waveform: string } | null
   author: { id: string; name: string; avatarUrl: string | null }
   createdAt: string
   state: OutboxState
@@ -310,6 +312,11 @@ function send(entry: OutboxEntry) {
   if (entry.replyTo) formData.append('replyToId', entry.replyTo.id)
   entry.files.forEach((file) => formData.append('files', file, file.name))
   entry.mentions.forEach((token) => formData.append('mentions', token))
+  if (entry.voice) {
+    formData.append('voice', 'true')
+    formData.append('durationMs', String(entry.voice.durationMs))
+    formData.append('waveform', entry.voice.waveform)
+  }
   return api<ChatMessage>(`/chat/conversations/${entry.conversationId}/messages`, { method: 'POST', formData })
 }
 

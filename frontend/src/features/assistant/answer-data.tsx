@@ -32,8 +32,8 @@ export function ReportTiles({
       <div
         key={report.path}
         className={cn(
-          'flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border bg-background p-3 dark:bg-input/20',
-          open && 'border-ring/60',
+          'flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-chat-in p-3 shadow-xs',
+          open && 'ring-2 ring-ring/60',
         )}
       >
         <ChartColumnIcon aria-hidden className="size-5 shrink-0 text-muted-foreground" />
@@ -58,7 +58,7 @@ export function AnswerTable({ table }: { table: AssistantTable }) {
   const [all, setAll] = useState(false)
   const rows = all ? table.rows : table.rows.slice(0, ROWS)
   return (
-    <section aria-label={table.title} className="overflow-hidden rounded-xl border bg-background dark:bg-input/20">
+    <section aria-label={table.title} className="overflow-hidden rounded-lg bg-chat-in shadow-xs">
       <h3 className="border-b px-3 py-2.5 text-sm font-medium text-pretty">{table.title}</h3>
       <Table>
         <TableHeader>

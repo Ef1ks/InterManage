@@ -1,4 +1,4 @@
-import type { ChatConversation } from './types'
+import type { ChatConversation, ChatReply } from './types'
 
 // Formaty tworzone raz, nie przy każdym wierszu listy.
 const time = new Intl.DateTimeFormat('pl-PL', { hour: '2-digit', minute: '2-digit' })
@@ -46,7 +46,10 @@ export function lastSeen(iso: string | null, online: boolean): string {
 }
 
 export function conversationTitle(conversation: ChatConversation): string {
-  if (conversation.kind === 'DIRECT') return conversation.peer?.name ?? 'Rozmowa'
+  if (conversation.kind === 'DIRECT') {
+    const name = conversation.peer?.name ?? 'Rozmowa'
+    return conversation.self ? `${name} (Ty)` : name
+  }
   if (conversation.kind === 'STORE') return conversation.name ?? defaultStoreChatName(conversation)
   return conversation.name ?? 'Grupa'
 }
@@ -56,28 +59,76 @@ export function defaultStoreChatName(conversation: ChatConversation): string {
   return `Cały sklep ${conversation.storeNumber ?? ''}`.trim()
 }
 
-export function preview(conversation: ChatConversation, meId: string): string {
-  const last = conversation.lastMessage
-  if (!last) {
-    if (conversation.kind === 'GROUP') return `${conversation.memberCount} osób`
-    return conversation.kind === 'STORE' ? 'Wszyscy z tego sklepu' : 'Napisz pierwszą wiadomość'
-  }
-  const who =
-    last.authorId === meId ? 'Ty: ' : conversation.kind === 'DIRECT' ? '' : `${(last.authorName ?? '').split(' ')[0]}: `
-  if (last.retracted) return `${who}wiadomość cofnięta`
-  if (last.preview) return who + last.preview
-  return who + attachmentsLabel(last)
-}
-
 export function fileSize(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} kB`
   return `${(bytes / 1024 / 1024).toFixed(1).replace('.', ',')} MB`
 }
 
+export function filesLabel(count: number): string {
+  if (count === 1) return 'plik'
+  const last = count % 10
+  const lastTwo = count % 100
+  return last >= 2 && last <= 4 && (lastTwo < 12 || lastTwo > 14) ? `${count} pliki` : `${count} plików`
+}
+
+const EMOJI_ONLY = /^(?:\p{Extended_Pictographic}|\p{Emoji_Component}|\u200d|\ufe0f|\s)+$/u
+const segmenter =
+  typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter('pl', { granularity: 'grapheme' }) : null
+
+/** Wiadomość z samych emotek (1-3): w dymku duże, jak w WhatsAppie. Cyfry i # same nie są emotką. */
+export function emojiOnly(body: string | null): boolean {
+  if (!body || !EMOJI_ONLY.test(body) || !/\p{Extended_Pictographic}/u.test(body)) return false
+  const text = body.replace(/\s/g, '')
+  const count = segmenter ? Array.from(segmenter.segment(text)).length : Array.from(text).length
+  return count <= 3
+}
+
 /** Podpis wiadomości bez tekstu na liście rozmów: GIF, zdjęcie albo plik. */
-export function attachmentsLabel(last: { attachmentCount: number; imageCount?: number; gifCount?: number }): string {
+export function attachmentsLabel(last: {
+  attachmentCount: number
+  imageCount?: number
+  gifCount?: number
+  videoCount?: number
+}): string {
   const count = last.attachmentCount
+  if (count > 0 && last.videoCount === count) return count === 1 ? 'film' : `filmy (${count})`
   if (count > 0 && last.gifCount === count) return count === 1 ? 'GIF' : `GIF-y (${count})`
   if (count > 0 && last.imageCount === count) return count === 1 ? 'zdjęcie' : `zdjęcia (${count})`
   return count === 1 ? 'plik' : `pliki (${count})`
+}
+
+/** Długość nagrania: „0:07”, „12:30”. */
+export function duration(ms: number | null | undefined): string {
+  const seconds = Math.max(0, Math.round((ms ?? 0) / 1000))
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+}
+
+const until = new Intl.DateTimeFormat('pl-PL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+
+/** „do 14:30” (dziś) albo „do 28 gru, 14:30”. */
+export function untilLabel(iso: string): string {
+  const date = new Date(iso)
+  return `do ${sameDay(date, new Date()) ? time.format(date) : until.format(date)}`
+}
+
+/** Podpis cytowanej wiadomości: treść, a bez niej rodzaj załącznika. */
+export function replyText(
+  reply: Pick<ChatReply, 'preview' | 'attachmentCount' | 'retracted' | 'attachmentKind' | 'durationMs'>,
+): string {
+  if (reply.retracted) return DELETED_MESSAGE
+  if (reply.attachmentKind === 'AUDIO') return `Wiadomość głosowa (${duration(reply.durationMs)})`
+  if (reply.preview) return reply.preview
+  if (reply.attachmentCount === 1 && reply.attachmentKind === 'IMAGE') return 'Zdjęcie'
+  if (reply.attachmentCount === 1 && reply.attachmentKind === 'VIDEO') return 'Film'
+  return filesLabel(reply.attachmentCount)
+}
+
+export const DELETED_MESSAGE = 'Ta wiadomość została usunięta'
+
+/** Odmiana po liczbie: „1 osoba”, „3 osoby”, „12 osób”. */
+export function counted(count: number, one: string, few: string, many: string): string {
+  const last = count % 10
+  const lastTwo = count % 100
+  const word = count === 1 ? one : last >= 2 && last <= 4 && (lastTwo < 12 || lastTwo > 14) ? few : many
+  return `${count} ${word}`
 }

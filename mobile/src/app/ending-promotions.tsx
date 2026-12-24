@@ -3,16 +3,18 @@ import { router } from 'expo-router'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, SectionList, StyleSheet, Text, View } from 'react-native'
 
+import { FilterChips } from '@/components/FilterChips'
 import { useDockInset } from '@/components/FloatingDock'
 import { CheckIcon } from '@/components/icons'
-import { Segmented } from '@/components/report-parts'
-import { Badge, ErrorText, Loading, Muted } from '@/components/ui'
+import { ReportSkeleton } from '@/components/Skeleton'
+import { Badge, EmptyState, ErrorState, ErrorText, Muted } from '@/components/ui'
 import { ApiError } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 import { dateTime, money, quantity, shortDate } from '@/lib/format'
 import { tabOf, useEndingPromotions, useRemovalActions, type EndingTab } from '@/lib/promotions'
 import { useTheme } from '@/lib/theme'
 import type { EndingPromotion } from '@/lib/types'
+import { useRefresh } from '@/lib/use-refresh'
 
 const TABS: { value: EndingTab; label: string; hint: string }[] = [
   {
@@ -38,6 +40,7 @@ export default function EndingPromotionsScreen() {
   const t = useTheme()
   const dockInset = useDockInset()
   const report = useEndingPromotions(store?.id)
+  const { refreshing, onRefresh } = useRefresh(report.refetch)
   const { remove, cancel } = useRemovalActions(store?.id ?? '')
   const [tab, setTab] = useState<EndingTab>('AFTER')
   const [error, setError] = useState<string | null>(null)
@@ -120,18 +123,23 @@ export default function EndingPromotionsScreen() {
   const open = useCallback((itm8: string) => router.push({ pathname: '/article/[itm8]', params: { itm8 } }), [])
   const spec = TABS.find((item) => item.value === tab)!
 
-  if (report.isPending) return <Loading />
-  if (report.isError)
+  if (report.isPending || report.isError)
     return (
       <View style={{ padding: 20 }}>
-        <ErrorText>Nie udało się wczytać kończących się promocji.</ErrorText>
+        {report.isPending ? (
+          <ReportSkeleton tiles={0} rows={7} />
+        ) : (
+          <ErrorState onRetry={() => void report.refetch()} busy={report.isFetching}>
+            Nie udało się wczytać kończących się promocji.
+          </ErrorState>
+        )}
       </View>
     )
 
   const header = (
     <View style={{ gap: 12, paddingBottom: 4 }}>
-      <Segmented
-        options={TABS.map((item) => ({ value: item.value, label: `${item.label} ${counts[item.value]}` }))}
+      <FilterChips
+        options={TABS.map((item) => ({ value: item.value, label: item.label, count: counts[item.value] }))}
         value={tab}
         onChange={setTab}
       />
@@ -163,13 +171,13 @@ export default function EndingPromotionsScreen() {
         stickySectionHeadersEnabled
         ListHeaderComponent={header}
         ListEmptyComponent={
-          <Muted style={{ paddingTop: 12 }}>
-            {tab === 'REMOVED' ? 'Nic jeszcze nie oznaczono.' : 'Wszystko załatwione w tej zakładce.'}
-          </Muted>
+          <View style={{ paddingTop: 8 }}>
+            <EmptyState title={tab === 'REMOVED' ? 'Nic jeszcze nie oznaczono' : 'Nic tu nie czeka'} />
+          </View>
         }
         contentContainerStyle={{ padding: 20, paddingBottom: dockInset + (undo ? 64 : 0) }}
-        onRefresh={() => void report.refetch()}
-        refreshing={report.isRefetching}
+        onRefresh={onRefresh}
+        refreshing={refreshing}
       />
       {undo ? (
         <View

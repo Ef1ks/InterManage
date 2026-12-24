@@ -625,7 +625,14 @@ class StaffScheduleIntegrationTests {
                 .andExpect(jsonPath("$.days[0].shifts[0].start").value("06:00:00"))
                 .andExpect(jsonPath("$.days[0].shifts[0].department").value("Kasy"))
                 .andExpect(jsonPath("$.days[1].dayOff.kind").value("W5"))
-                .andExpect(jsonPath("$.days[2].shifts", hasSize(0)));
+                .andExpect(jsonPath("$.days[2].shifts", hasSize(0)))
+                .andExpect(jsonPath("$.days[2].published").value(true));
+
+        // Grudzień jest opublikowany, styczeń jeszcze nie: pusty dzień stycznia to nie dzień wolny.
+        send(worker, get("/api/me/schedule?from=2026-12-28&to=2027-01-03"), null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.days[3].published").value(true))
+                .andExpect(jsonPath("$.days[4].published").value(false));
 
         send(worker, get("/api/me/schedule?from=2026-12-01&to=2027-03-01"), null)
                 .andExpect(status().isBadRequest());

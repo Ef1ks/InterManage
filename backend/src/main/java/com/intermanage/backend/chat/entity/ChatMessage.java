@@ -3,6 +3,7 @@ package com.intermanage.backend.chat.entity;
 import java.time.Instant;
 import java.util.UUID;
 
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.UuidGenerator;
 
 import com.intermanage.backend.auth.entity.AppUser;
@@ -15,8 +16,13 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
-/** Wiadomość. Treści się nie zmienia; cofnięcie (dla wszystkich) to znacznik, który da się zdjąć. */
+/**
+ * Wiadomość. Treść zmienia tylko autor ({@link #edit}, poprzednia zostaje w {@link ChatMessageEdit}); cofnięcie (dla
+ * wszystkich) to znacznik, który da się zdjąć. {@code system}: informacja o zmianie w grupie („Anna dodaje: Jan”).
+ * Zapis tylko zmienionych kolumn, żeby cofnięcie nie nadpisało treści zmienionej w tej samej chwili.
+ */
 @Entity
+@DynamicUpdate
 @Table(name = "chat_messages")
 public class ChatMessage {
 
@@ -32,7 +38,7 @@ public class ChatMessage {
     @JoinColumn(name = "author_id", updatable = false)
     private AppUser author;
 
-    @Column(nullable = false, updatable = false)
+    @Column(nullable = false)
     private String body;
 
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -59,6 +65,20 @@ public class ChatMessage {
     @JoinColumn(name = "contact_user_id", updatable = false)
     private AppUser contactUser;
 
+    @Column(name = "edited_at")
+    private Instant editedAt;
+
+    /** Przekazana dalej z innej rozmowy. */
+    @Column(nullable = false, updatable = false)
+    private boolean forwarded;
+
+    @Column(nullable = false, updatable = false)
+    private boolean system;
+
+    /** Ankieta: {@code true} = kilka odpowiedzi, {@code false} = jedna; puste = zwykła wiadomość. */
+    @Column(name = "poll_multiple", updatable = false)
+    private Boolean pollMultiple;
+
     protected ChatMessage() {
     }
 
@@ -79,6 +99,47 @@ public class ChatMessage {
     public ChatMessage withContact(AppUser contactUser) {
         this.contactUser = contactUser;
         return this;
+    }
+
+    public ChatMessage asForwarded() {
+        this.forwarded = true;
+        return this;
+    }
+
+    public ChatMessage asSystem() {
+        this.system = true;
+        return this;
+    }
+
+    public ChatMessage asPoll(boolean multiple) {
+        this.pollMultiple = multiple;
+        return this;
+    }
+
+    /** Nowa treść od autora; {@code storedBody} jest już zaszyfrowana. */
+    public void edit(String storedBody) {
+        this.body = storedBody;
+        this.editedAt = Instant.now();
+    }
+
+    public Instant getEditedAt() {
+        return editedAt;
+    }
+
+    public boolean isForwarded() {
+        return forwarded;
+    }
+
+    public boolean isSystem() {
+        return system;
+    }
+
+    public boolean isPoll() {
+        return pollMultiple != null;
+    }
+
+    public Boolean getPollMultiple() {
+        return pollMultiple;
     }
 
     public AppUser getContactUser() {

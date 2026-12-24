@@ -9,7 +9,7 @@ import com.intermanage.backend.assistant.entity.AssistantRole;
 
 /**
  * Wiadomość rozmowy; przy pytaniu id zdjęć i skanów PDF ({@code documents}), przy odpowiedzi artykuły, o które pytano, propozycje dopięcia kodu
- * i założenia kartoteki, propozycje kodu PLU, promocji, naprawy karty i przeniesienia stanu, pytanie z odpowiedziami do kliknięcia, raporty
+ * i założenia kartoteki, propozycje kodu PLU, promocji, naprawy karty, przeniesienia stanu i protokołu, pytanie z odpowiedziami do kliknięcia, raporty
  * i tabele oraz sprawdzone dane.
  * {@code answered}: pytania, na które osoba odpowiedziała „Nie” albo które już załatwiła.
  */
@@ -27,6 +27,7 @@ public record AssistantMessageResponse(
         List<AssistantSaleFixProposal> saleFixProposals,
         List<AssistantTransferProposal> transferProposals,
         List<AssistantDeleteProposal> deleteProposals,
+        List<AssistantProtocolProposal> protocolProposals,
         AssistantTransferNotes transferNotes,
         AssistantChoice choice,
         Set<AssistantQuestionKind> answered,

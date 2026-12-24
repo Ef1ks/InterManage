@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { api } from '@/lib/api'
 import type { AiUsageSummary } from '@/lib/types'
@@ -9,6 +9,7 @@ import type { ArticleProposal } from './new-articles-api'
 import type { PluProposal } from './plu-codes'
 import type { PromoProposal } from './promotions'
 import type { SaleFixProposal } from './sale-fixes'
+import type { ProtocolProposal } from './store-protocols'
 import type { TransferProposal } from './stock-transfers-api'
 import type { AssistantTransferNotes } from './transfer-notes-api'
 
@@ -60,6 +61,7 @@ export type QuestionKind =
   | 'ARTICLE_DELETE'
   | 'TRANSFER'
   | 'TRANSFER_NOTE'
+  | 'PROTOCOL'
   | 'LABELS'
   | 'CHOICE'
 
@@ -100,6 +102,7 @@ export type AssistantMessage = {
   saleFixProposals: SaleFixProposal[]
   transferProposals: TransferProposal[]
   deleteProposals: DeleteProposal[]
+  protocolProposals: ProtocolProposal[]
   transferNotes: AssistantTransferNotes | null
   choice: AssistantChoice | null
   /** Pytania, na które osoba odpowiedziała „Nie” albo które już załatwiła. */
@@ -119,6 +122,8 @@ export type AssistantStatus = {
   configured: boolean
   lastSaleDate: string | null
   conversations: AssistantConversationSummary[]
+  /** Szybkie polecenia, które osoba może zlecić w tym sklepie; działają też bez klucza AI. */
+  quickCommands: QuickCommand[]
 }
 
 export type AssistantReply = {
@@ -127,6 +132,29 @@ export type AssistantReply = {
   answer: AssistantMessage
   usage: AiUsageSummary | null
 }
+
+/** Szybkie polecenie z kodem: liczy je serwer, bez pytania modelu AI. */
+export type QuickCommand =
+  'ARTICLE' | 'SALES' | 'PURCHASES' | 'LINK' | 'PROMO_CODES' | 'PLU' | 'PRICE' | 'PROMOTION' | 'SALE_FIX' | 'BLOCK'
+
+/** Pola zależne od polecenia; `weighed`, `pack`, `move`, `unblock` i `vatPercent` to odpowiedzi na pytanie serwera. */
+export type QuickRequest = {
+  command: QuickCommand
+  code: string
+  target?: string
+  price?: number
+  to?: string
+  weighed?: boolean
+  pack?: number
+  move?: boolean
+  unblock?: boolean
+  vatPercent?: number
+}
+
+/** Bez odpowiedzi do wyboru osoba podaje artykuł w polu `target`. */
+export type QuickQuestion = { text: string; options: { label: string; answer: Partial<QuickRequest> }[] }
+
+export type QuickReply = { reply: AssistantReply | null; question: QuickQuestion | null }
 
 const statusKey = (storeId: string) => ['stores', storeId, 'assistant'] as const
 const conversationKey = (storeId: string, id: string) => ['stores', storeId, 'assistant', 'conversations', id] as const
@@ -149,9 +177,30 @@ export function useAssistantConversation(storeId: string, id: string | null) {
 }
 
 /**
- * Pytanie do asystenta. Odpowiedź od razu trafia do pamięci zapytań rozmowy, żeby nowa rozmowa nie migała
- * wczytywaniem po przejściu na jej adres.
+ * Odpowiedź od razu trafia do pamięci zapytań rozmowy, żeby nowa rozmowa nie migała wczytywaniem po przejściu na jej
+ * adres.
  */
+function remember(queryClient: QueryClient, storeId: string, reply: AssistantReply) {
+  queryClient.setQueryData<AssistantConversation>(conversationKey(storeId, reply.conversation.id), (current) => ({
+    id: reply.conversation.id,
+    title: reply.conversation.title,
+    messages: [...(current?.messages ?? []), reply.question, reply.answer],
+  }))
+}
+
+/** Szybkie polecenie; pytanie serwera (`question`) niczego nie zapisuje. */
+export function useQuickCommand(storeId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: QuickRequest & { conversationId: string | null }) =>
+      api<QuickReply>(`/stores/${storeId}/assistant/quick`, { method: 'POST', json: body }),
+    onSuccess: ({ reply }) => {
+      if (reply) remember(queryClient, storeId, reply)
+    },
+  })
+}
+
+/** Pytanie do asystenta. */
 export function useAskAssistant(storeId: string) {
   const queryClient = useQueryClient()
   return useMutation({
@@ -164,13 +213,7 @@ export function useAskAssistant(storeId: string) {
       photos.forEach((photo) => formData.append('files', photo))
       return api<AssistantReply>(path, { method: 'POST', formData })
     },
-    onSuccess: (reply) => {
-      queryClient.setQueryData<AssistantConversation>(conversationKey(storeId, reply.conversation.id), (current) => ({
-        id: reply.conversation.id,
-        title: reply.conversation.title,
-        messages: [...(current?.messages ?? []), reply.question, reply.answer],
-      }))
-    },
+    onSuccess: (reply) => remember(queryClient, storeId, reply),
   })
 }
 

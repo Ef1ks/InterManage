@@ -11,7 +11,7 @@ import { useTheme } from '@/lib/theme'
 export type PickerOption = { value: string; label: string; hint?: string | null; search?: string | null }
 
 /** Bez wielkości liter i polskich znaków. */
-const plain = (text: string) =>
+export const plain = (text: string) =>
   text
     .toLowerCase()
     .replace(/ł/g, 'l')

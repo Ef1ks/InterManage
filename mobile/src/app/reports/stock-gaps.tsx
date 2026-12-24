@@ -1,33 +1,43 @@
 import { router } from 'expo-router'
 import { memo, useCallback, useMemo, useState } from 'react'
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native'
+import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 
+import { FilterChips } from '@/components/FilterChips'
 import { useDockInset } from '@/components/FloatingDock'
 import { ChevronRightIcon } from '@/components/icons'
-import { Segmented } from '@/components/report-parts'
-import { Badge, ErrorText, Loading, Muted } from '@/components/ui'
+import { ReportSkeleton } from '@/components/Skeleton'
+import { Badge, EmptyState, ErrorState, Muted } from '@/components/ui'
 import { useAuth } from '@/lib/auth'
 import { date, quantity, zloty } from '@/lib/format'
 import { useStockGaps } from '@/lib/reports'
 import { useTheme } from '@/lib/theme'
 import type { StockGapItem, StockGapKind } from '@/lib/types'
+import { useRefresh } from '@/lib/use-refresh'
 
-const KINDS: { value: StockGapKind; label: string; hint: string }[] = [
+const KINDS: { value: StockGapKind; label: string; hint: string; empty: string }[] = [
   {
     value: 'MISSING',
     label: 'Brakuje',
     hint: 'Towar stale w ofercie, niski stan, cisza w sprzedaży i brak świeżej dostawy. Najpewniej nie ma go na półce.',
+    empty: 'Niczego nie brakuje',
   },
-  { value: 'RUNNING_OUT', label: 'Kończy się', hint: 'Jeszcze się sprzedaje, ale stan wystarczy najwyżej na 3 dni.' },
+  {
+    value: 'RUNNING_OUT',
+    label: 'Kończy się',
+    hint: 'Jeszcze się sprzedaje, ale stan wystarczy najwyżej na 3 dni.',
+    empty: 'Nic się teraz nie kończy',
+  },
   {
     value: 'WRONG_STOCK',
-    label: 'Stan',
+    label: 'Zły stan',
     hint: 'Stan 0 albo ujemny, a artykuł dalej się sprzedaje: towar jest, tylko stan się nie zgadza.',
+    empty: 'Stany się zgadzają',
   },
   {
     value: 'ONE_OFF',
     label: 'Jednorazowe',
     hint: 'Skończyły się, ale to towar z 1-2 dostaw spoza cadencier (zwykle akcja).',
+    empty: 'Brak skończonych jednorazowych',
   },
 ]
 
@@ -39,12 +49,15 @@ export default function StockGapsScreen() {
   const { store } = useAuth()
   const dockInset = useDockInset()
   const report = useStockGaps(store?.id ?? '')
-  const [kind, setKind] = useState<StockGapKind>('MISSING')
+  const [chosen, setChosen] = useState<StockGapKind | null>(null)
+  const { refreshing, onRefresh } = useRefresh(report.refetch)
   const counts = useMemo(() => {
     const result: Record<StockGapKind, number> = { MISSING: 0, ONE_OFF: 0, RUNNING_OUT: 0, WRONG_STOCK: 0 }
     report.data?.items.forEach((item) => (result[item.kind] += 1))
     return result
   }, [report.data])
+  // Na początek pierwsza zakładka, w której coś jest, żeby raport nie otwierał się pusty.
+  const kind = chosen ?? KINDS.find((item) => counts[item.value] > 0)?.value ?? 'MISSING'
   const items = useMemo(
     () =>
       (report.data?.items ?? []).filter((item) => item.kind === kind).sort((a, b) => b.weeklyMargin - a.weeklyMargin),
@@ -55,10 +68,10 @@ export default function StockGapsScreen() {
 
   const header = (
     <View style={{ gap: 12, paddingBottom: 12 }}>
-      <Segmented
-        options={KINDS.map((item) => ({ value: item.value, label: `${item.label} ${counts[item.value]}` }))}
+      <FilterChips
+        options={KINDS.map((item) => ({ value: item.value, label: item.label, count: counts[item.value] }))}
         value={kind}
-        onChange={setKind}
+        onChange={setChosen}
       />
       <Muted style={{ lineHeight: 18 }}>{spec.hint}</Muted>
       {report.data?.stockReportGeneratedAt ? (
@@ -67,24 +80,34 @@ export default function StockGapsScreen() {
     </View>
   )
 
-  if (report.isPending) return <Loading />
-  if (report.isError)
+  if (report.isPending || report.isError) {
     return (
-      <View style={{ padding: 20 }}>
-        <ErrorText>Nie udało się wczytać braków towaru.</ErrorText>
-      </View>
+      <ScrollView contentContainerStyle={{ padding: 20 }}>
+        {report.isPending ? (
+          <ReportSkeleton tiles={0} rows={7} />
+        ) : (
+          <ErrorState onRetry={() => void report.refetch()} busy={report.isFetching}>
+            Nie udało się wczytać braków towaru.
+          </ErrorState>
+        )}
+      </ScrollView>
     )
+  }
 
   return (
     <FlatList
       data={items}
       keyExtractor={(item) => item.itm8}
       renderItem={({ item }) => <GapRow item={item} kind={kind} onPress={open} />}
+      initialNumToRender={8}
+      windowSize={7}
       ListHeaderComponent={header}
-      ListEmptyComponent={<Muted>Nic w tej zakładce.</Muted>}
+      ListEmptyComponent={
+        <EmptyState title={spec.empty}>Lista liczy się ze sprzedaży i stanów z ostatniej wgranej kartoteki.</EmptyState>
+      }
       contentContainerStyle={{ padding: 20, paddingBottom: dockInset }}
-      onRefresh={() => void report.refetch()}
-      refreshing={report.isRefetching}
+      onRefresh={onRefresh}
+      refreshing={refreshing}
     />
   )
 }

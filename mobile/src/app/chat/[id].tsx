@@ -1,105 +1,60 @@
 import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router'
-import Svg, { Circle, Defs, Pattern, Rect } from 'react-native-svg'
-import { Image } from 'expo-image'
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Alert,
-  Animated,
-  Easing,
+  BackHandler,
   FlatList,
-  Linking,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   useColorScheme,
-  useWindowDimensions,
   View,
   type ListViewToken as ViewToken,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
-import { KeyboardScreen } from '@/components/KeyboardScreen'
-import { Avatar } from '@/components/Avatar'
-import { MentionList, mentionOptions, mentionParts, useMentions, type MentionOption } from '@/components/chat-mentions'
-import { ImageViewer } from '@/components/ChatImageViewer'
-import {
-  MessageMenu,
-  ReactionChips,
-  ReplyBar,
-  ReplyQuote,
-  replyOf,
-  SwipeToReply,
-} from '@/components/chat-message-actions'
-import { GifPicker } from '@/components/GifPicker'
-import { ChatContactCard } from '@/components/ChatContactCard'
+import { MessageRow, type MessageRowData, type RowHandlers } from '@/components/chat-bubble'
+import { Composer, EditComposer } from '@/components/chat-composer'
+import { isExpired, MediaViewer, type GalleryItem } from '@/components/chat-media'
+import { mentionOptions } from '@/components/chat-mentions'
+import { MessageMenu, replyOf, type MenuTarget } from '@/components/chat-message-actions'
+import { PollVotesSheet } from '@/components/chat-poll'
+import { PinnedBar, SelectionBar, ThreadMenu, TypingDots } from '@/components/chat-thread-parts'
+import { ChatBackdrop } from '@/components/ChatBackdrop'
 import { ConversationIcon } from '@/components/ConversationIcon'
-import { CheckIcon, FileIcon, SendIcon } from '@/components/icons'
+import { ArrowDownIcon, ArrowUpIcon, BellOffIcon, MoreVerticalIcon } from '@/components/icons'
+import { KeyboardScreen } from '@/components/KeyboardScreen'
+import { showError, SnackHost } from '@/components/Snackbar'
 import { ErrorText, Loading } from '@/components/ui'
-import { ApiError, imageSource } from '@/lib/api'
-import { linkParts } from '@/lib/links'
 import { useAuth } from '@/lib/auth'
-import { chatImagePath, sendTyping, useChatActions, useChatInfo, useThread } from '@/lib/chat'
-import {
-  enqueueMessage,
-  removeMessage,
-  retryMessage,
-  sentImageUri,
-  useOutbox,
-  type OutboxEntry,
-} from '@/lib/chat-outbox'
-import { onLiveMessage } from '@/lib/live'
-import { useReduceMotion } from '@/lib/motion'
-import { MAX_IMAGES, pickImages, type PickedImage } from '@/lib/chat-images'
-import { conversationTitle, dayLabel, fileSize, isSameDay, lastSeen, messageTime } from '@/lib/chat-format'
-import { chatThemeColors, takeJump } from '@/lib/chat-themes'
+import { useChatActions, useChatInfo, useChatSettings, useThread } from '@/lib/chat'
+import { useMessageActions, useMuteChat } from '@/lib/chat-actions'
+import { requestDraft } from '@/lib/chat-drafts'
+import { shareAttachment } from '@/lib/chat-files'
+import { conversationTitle, counted, dayLabel, isSameDay, lastSeen } from '@/lib/chat-format'
+import { removeMessage, retryMessage, useOutbox, type OutboxEntry } from '@/lib/chat-outbox'
+import { statusOf } from '@/lib/chat-receipts'
+import { chatThemeColors, takeJump, useChatColors } from '@/lib/chat-themes'
+import { mergeTyping, typingLabel, useLiveTyping } from '@/lib/chat-typing'
+import { setVoiceQueue } from '@/lib/chat-voice'
 import { setOpenChat } from '@/lib/push'
-import { useTheme, type Theme } from '@/lib/theme'
-import type { ChatAttachment, ChatMessage, ChatReply } from '@/lib/types'
+import { useTheme } from '@/lib/theme'
+import { useBottomInset } from '@/lib/use-bottom-inset'
+import type { ChatConversation, ChatMessage, ChatPerson } from '@/lib/types'
 
 const RUN_GAP_MS = 5 * 60_000
 /** Najwięcej porcji (po 50 wiadomości) doczytywanych przy szukaniu wiadomości. */
 const MAX_JUMP_PAGES = 120
 const VIEWABILITY = { itemVisiblePercentThreshold: 10 }
-
-/** Tło motywu czatu za listą; przy „Kropkach” wzór z kropek (jak w przeglądarce). */
-function ChatBackdrop({ color, dots }: { color: string; dots: string | null }) {
-  return (
-    <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: color }]}>
-      {dots ? (
-        <Svg width="100%" height="100%">
-          <Defs>
-            <Pattern id="dots" width={18} height={18} patternUnits="userSpaceOnUse">
-              <Circle cx={9} cy={9} r={1.3} fill={dots} />
-            </Pattern>
-          </Defs>
-          <Rect width="100%" height="100%" fill="url(#dots)" />
-        </Svg>
-      ) : null}
-    </View>
-  )
-}
-const TYPING_EVERY_MS = 3_000
-
-type Row = {
-  message: ChatMessage
-  mine: boolean
-  startsRun: boolean
-  newDay: boolean
-  read: boolean
-  /** Wiadomość z kolejki wysyłki (jeszcze nie na serwerze): stan zamiast godziny i ptaszków. */
-  outbox: OutboxEntry | null
-  /** Pod moją ostatnią wiadomością: kto ją wyświetlił (jak w przeglądarce). */
-  seen: { label: string; names: string[] } | null
-}
+/** Bliżej dołu niż tyle: nowa wiadomość sama wjeżdża na ekran. */
+const AT_BOTTOM = 80
+const KEEP_POSITION = { minIndexForVisible: 0, autoscrollToTopThreshold: AT_BOTTOM }
 
 const PENDING_PREFIX = 'pending:'
-/** „Pisze…” ze strumienia: serwer trzyma je 6 s od ostatniego sygnału. */
-const TYPING_SHOWN_MS = 6_000
 
-/** Wiadomość z kolejki jako dymek w rozmowie (zdjęcia z telefonu pokazuje osobno `LocalImages`). */
+/** Wiadomość z kolejki jako dymek w rozmowie (pliki z telefonu pokazuje sam dymek z `OutboxEntry`). */
 function queuedMessage(entry: OutboxEntry): ChatMessage {
   return {
     id: `${PENDING_PREFIX}${entry.clientId}`,
@@ -122,47 +77,74 @@ function queuedMessage(entry: OutboxEntry): ChatMessage {
   }
 }
 
-const OUTBOX_LABELS: Record<OutboxEntry['state'], string> = {
-  sending: 'wysyłanie…',
-  waiting: 'czeka na sieć',
-  failed: 'nie wysłano',
+/** Wiadomość z kolejki: niewysłana (odrzucona) do ponowienia albo usunięcia, czekająca do usunięcia. */
+function onOutboxPress(entry: OutboxEntry) {
+  const failed = entry.state === 'failed'
+  Alert.alert(
+    failed ? 'Wiadomość nie została wysłana' : 'Wiadomość czeka na wysłanie',
+    failed
+      ? (entry.error ?? undefined)
+      : `Wyjdzie sama, gdy będzie sieć.${entry.error ? `\n\nOstatnia próba: ${entry.error}` : ''}`,
+    [
+      { text: 'Anuluj', style: 'cancel' },
+      {
+        text: 'Usuń',
+        style: 'destructive',
+        onPress: () => {
+          const removed = removeMessage(entry.clientId)
+          if (removed?.body) requestDraft(removed.conversationId, removed.body)
+        },
+      },
+      { text: failed ? 'Ponów' : 'Wyślij teraz', onPress: () => retryMessage(entry.clientId) },
+    ],
+  )
 }
 
-function typingText(people: { name: string }[]) {
-  return people.length === 1 ? `${people[0].name.split(' ')[0]} pisze…` : 'kilka osób pisze…'
+const unreadLabel = (count: number) =>
+  counted(count, 'nieprzeczytana wiadomość', 'nieprzeczytane wiadomości', 'nieprzeczytanych wiadomości')
+
+/** Pod nazwą grupy imiona członków (jak w WhatsAppie), pod rozmową dwóch osób sklep. */
+function subtitle(conversation: ChatConversation, members: ChatPerson[], meId: string): string {
+  if (conversation.self) return 'Wiadomości do siebie'
+  if (conversation.kind === 'DIRECT') return conversation.storeName ?? ''
+  const names = members.filter((member) => member.id !== meId).map((member) => member.name.split(' ')[0])
+  return `${counted(members.length, 'osoba', 'osoby', 'osób')} · ${[...names.slice(0, 12), 'Ty'].join(', ')}`
 }
 
-/** Ile osób przeczytało, a przy kilku osobach ich imiona. */
-function seenLabel(seenBy: string[], total: number) {
-  if (total === 1) return 'Wyświetlona'
-  if (seenBy.length >= total) return 'Wyświetlili wszyscy'
-  const first = seenBy.map((name) => name.split(' ')[0])
-  return seenBy.length <= 3 ? `Wyświetlili: ${first.join(', ')}` : `Wyświetlili: ${seenBy.length} z ${total}`
+/** Odpowiedź, zmiana treści i zaznaczanie wykluczają się. */
+type Mode = { kind: 'reply' | 'edit'; message: ChatMessage } | { kind: 'select'; ids: ReadonlySet<string> }
+
+export default function ChatThreadScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>()
+  return <ChatThread key={id} id={id} />
 }
 
 /**
- * Rozmowa w telefonie. Lista jest odwrócona (najnowsze na dole, przy polu pisania), a rozmowa odpytuje serwer co kilka
- * sekund. Przesunięcie dymka w prawo zaczyna odpowiedź, przytrzymanie otwiera menu z reakcjami, „Odpowiedz” i cofnięciem
- * (gdy wolno); plakietki reakcji pod dymkiem dodają albo zdejmują moją. Zdjęcia widać w dymku (dotknięcie powiększa), „+”
- * dołącza zdjęcia z galerii albo aparatu, „@” oznacza osobę, dział albo wszystkich. Inne pliki pobiera się w przeglądarce.
+ * Rozmowa w telefonie. Lista jest odwrócona (najnowsze na dole, przy polu pisania). Przesunięcie dymka w prawo zaczyna
+ * odpowiedź, przytrzymanie otwiera menu z reakcjami i czynnościami, a dotknięcie nazwy informacje o rozmowie.
  */
-export default function ChatThreadScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>()
+function ChatThread({ id }: { id: string }) {
   const t = useTheme()
-  const insets = useSafeAreaInsets()
-  const { me } = useAuth()
+  const c = useChatColors()
+  const dark = useColorScheme() === 'dark'
+  const bottom = useBottomInset()
+  const { me, store } = useAuth()
   const meId = me?.id ?? ''
   const thread = useThread(id)
-  const { read, retract, restore, react } = useChatActions()
-  const [viewing, setViewing] = useState<ChatAttachment | null>(null)
-  const { store } = useAuth()
   const info = useChatInfo(id, store?.id)
+  const { data: settings } = useChatSettings()
+  const { read, react, direct } = useChatActions()
+  const actions = useMessageActions()
+  const { muteAuthor } = useMuteChat()
+  const liveTyping = useLiveTyping()
 
-  // Wiadomości otwartej rozmowy nie pokazują banera powiadomienia.
-  useEffect(() => {
-    setOpenChat(id)
-    return () => setOpenChat(null)
-  }, [id])
+  // Wiadomości otwartej rozmowy nie pokazują banera powiadomienia (na innym ekranie już tak).
+  useFocusEffect(
+    useCallback(() => {
+      setOpenChat(id)
+      return () => setOpenChat(null)
+    }, [id]),
+  )
 
   const pages = thread.data?.pages
   const first = pages?.[0]
@@ -175,33 +157,45 @@ export default function ChatThreadScreen() {
     return outbox.filter((entry) => entry.conversationId === id && !known.has(entry.clientId))
   }, [outbox, messages, id])
 
-  // „Pisze…” ze strumienia na żywo (odpowiedź serwera niesie je tylko przy odpytaniu); znika po 6 s albo z wiadomością.
-  const [liveTyping, setLiveTyping] = useState<{ id: string; name: string; until: number }[]>([])
+  // Po skończonej głosówce idzie następna z tej rozmowy.
   useEffect(() => {
-    const prune = setInterval(() => {
-      setLiveTyping((current) => {
-        const now = Date.now()
-        return current.some((person) => person.until <= now) ? current.filter((person) => person.until > now) : current
-      })
-    }, 1_000)
-    const off = onLiveMessage((message) => {
-      if (message.topic !== 'chat' || message.conversationId !== id) return
-      const userId = String(message.userId ?? message.authorId ?? '')
-      if (message.type === 'typing') {
-        const entry = { id: userId, name: String(message.name ?? ''), until: Date.now() + TYPING_SHOWN_MS }
-        setLiveTyping((current) => [...current.filter((person) => person.id !== userId), entry])
-      } else if (message.type === 'message') {
-        setLiveTyping((current) => current.filter((person) => person.id !== userId))
-      }
-    })
-    return () => {
-      clearInterval(prune)
-      off()
-    }
-  }, [id])
+    setVoiceQueue(
+      messages.flatMap((message) =>
+        message.retracted ? [] : message.attachments.filter((file) => file.kind === 'AUDIO'),
+      ),
+    )
+  }, [messages])
 
-  // Wynik szukania z ekranu informacji: po powrocie rozmowa doczytuje starsze, aż znajdzie wiadomość.
-  const list = useRef<FlatList<Row>>(null)
+  // ---------------------------------------------------------------- nieprzeczytane z chwili otwarcia
+
+  // Kreska przed pierwszą nieprzeczytaną. Stan odczytu zapamiętany z pierwszej odpowiedzi po otwarciu, bo zaraz potem
+  // rozmowa oznacza się jako przeczytana (dane z pamięci sprzed otwarcia są za stare).
+  const [opened, setOpened] = useState<{ readAt: string | null; newestAt: string | null; unread: number } | null>(null)
+  if (!opened && first && thread.isFetchedAfterMount) {
+    setOpened({
+      readAt: first.reads.find((entry) => entry.userId === meId)?.lastReadAt ?? null,
+      newestAt: messages.at(-1)?.createdAt ?? null,
+      unread: first.conversation.unread,
+    })
+  }
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = thread
+  const unreadSince = useMemo(() => {
+    const { readAt, newestAt } = opened ?? {}
+    if (!readAt || !newestAt) return { id: null, count: 0 }
+    const unread = messages.filter(
+      (message) =>
+        message.authorId !== meId && !message.system && message.createdAt > readAt && message.createdAt <= newestAt,
+    )
+    // Pierwsza wczytana może nie być pierwszą nieprzeczytaną: kreska dopiero, gdy wcześniejsze też są wczytane.
+    const complete = unread.length > 0 && (unread[0] !== messages[0] || !hasNextPage)
+    return { id: complete ? unread[0].id : null, count: Math.max(unread.length, opened?.unread ?? 0) }
+  }, [opened, messages, meId, hasNextPage])
+  const [unreadSeen, setUnreadSeen] = useState(false)
+  const [seekingUnread, setSeekingUnread] = useState(false)
+
+  // ---------------------------------------------------------------- przejście do wiadomości
+
+  const list = useRef<FlatList<MessageRowData>>(null)
   const [target, setTarget] = useState<string | null>(null)
   const [highlight, setHighlight] = useState<string | null>(null)
   useFocusEffect(
@@ -211,7 +205,6 @@ export default function ChatThreadScreen() {
     }, [id]),
   )
   const pageCount = pages?.length ?? 0
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = thread
   useEffect(() => {
     if (!target || !pages) return
     if (messages.some((message) => message.id === target)) return
@@ -223,134 +216,52 @@ export default function ChatThreadScreen() {
     // Poza bieżącym przebiegiem efektu: koniec szukania i komunikat.
     requestAnimationFrame(() => {
       setTarget(null)
-      Alert.alert('Nie znaleziono tej wiadomości', 'Mogła zostać cofnięta albo jest bardzo stara.')
+      Alert.alert('Nie znaleziono tej wiadomości', 'Mogła zostać usunięta albo jest bardzo stara.')
     })
   }, [target, pages, messages, isFetchingNextPage, hasNextPage, pageCount, fetchNextPage])
-
-  // Pływająca data u góry (jak w WhatsAppie): dzień najwyższej widocznej wiadomości, znika po chwili spokoju.
-  const [floatingDay, setFloatingDay] = useState<string | null>(null)
-  const topDay = useRef<string | null>(null)
-  const hideDay = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const onViewableItemsChanged = useCallback(({ viewableItems }: { viewableItems: ViewToken[] }) => {
-    // Lista jest odwrócona: najwyższy indeks to wiadomość najwyżej na ekranie.
-    const top = viewableItems.reduce<ViewToken | null>(
-      (best, item) => (best == null || (item.index ?? 0) > (best.index ?? 0) ? item : best),
-      null,
-    )
-    if (top?.item) topDay.current = dayLabel((top.item as Row).message.createdAt)
-  }, [])
-  useEffect(() => () => clearTimeout(hideDay.current), [])
-  const onScroll = useCallback(() => {
-    if (topDay.current) setFloatingDay(topDay.current)
-    clearTimeout(hideDay.current)
-    hideDay.current = setTimeout(() => setFloatingDay(null), 1500)
-  }, [])
-  const colorScheme = useColorScheme()
-  const backdrop = chatThemeColors(first?.theme, colorScheme === 'dark')
-  const newest = messages.at(-1)
-  const othersCount = first ? first.members.filter((member) => member.id !== meId).length : 0
-
-  const markRead = read.mutate
+  // „↑ nieprzeczytane”: doczytuje starsze, aż kreska stanie, i przewija do niej.
   useEffect(() => {
-    if (!newest || !first) return
-    const myRead = first.reads.find((entry) => entry.userId === meId)?.lastReadAt
-    if (newest.authorId === meId || (myRead && myRead >= newest.createdAt)) return
-    markRead(id)
-  }, [id, newest, first, meId, markRead])
+    if (!seekingUnread || isFetchingNextPage) return
+    if (!unreadSince.id && hasNextPage) {
+      void fetchNextPage()
+      return
+    }
+    requestAnimationFrame(() => {
+      setSeekingUnread(false)
+      setUnreadSeen(true)
+      if (unreadSince.id) setTarget(unreadSince.id)
+    })
+  }, [seekingUnread, unreadSince.id, isFetchingNextPage, hasNextPage, fetchNextPage])
+
+  // ---------------------------------------------------------------- wiersze
 
   // Odwrócona lista: od najnowszej.
-  const rows = useMemo<Row[]>(() => {
-    const reads = first?.reads ?? []
-    const names = new Map((first?.members ?? []).map((member) => [member.id, member.name]))
-    const lastMine = [...messages].reverse().find((message) => message.authorId === meId)
+  const rows = useMemo<MessageRowData[]>(() => {
+    if (!first) return []
     const waiting = new Map(queued.map((entry) => [`${PENDING_PREFIX}${entry.clientId}`, entry]))
     const all = [...messages, ...queued.map(queuedMessage)]
-    const result = all.map((message, index) => {
-      const previous = all[index - 1]
-      const newDay = !previous || !isSameDay(previous.createdAt, message.createdAt)
-      const mine = message.authorId === meId
-      const outboxEntry = waiting.get(message.id) ?? null
-      const seen = mine ? reads.filter((entry) => entry.userId !== meId && entry.lastReadAt >= message.createdAt) : []
-      const readers = seen.length
-      return {
-        outbox: outboxEntry,
-        seen:
-          message.id === lastMine?.id && othersCount > 0 && seen.length > 0
-            ? (() => {
-                const seenNames = seen.map((entry) => names.get(entry.userId) ?? '').filter(Boolean)
-                return { label: seenLabel(seenNames, othersCount), names: seenNames }
-              })()
-            : null,
-        message,
-        mine,
-        newDay,
-        startsRun:
-          newDay ||
-          previous.authorId !== message.authorId ||
-          new Date(message.createdAt).getTime() - new Date(previous.createdAt).getTime() > RUN_GAP_MS,
-        read: mine && othersCount > 0 && readers >= othersCount,
-      }
-    })
-    return result.reverse()
-  }, [messages, queued, first?.reads, first?.members, meId, othersCount])
+    return all
+      .map((message, index): MessageRowData => {
+        const previous = all[index - 1]
+        const newDay = !previous || !isSameDay(previous.createdAt, message.createdAt)
+        const mine = message.authorId === meId
+        return {
+          message,
+          mine,
+          newDay,
+          startsRun:
+            newDay ||
+            !!previous.system ||
+            previous.authorId !== message.authorId ||
+            new Date(message.createdAt).getTime() - new Date(previous.createdAt).getTime() > RUN_GAP_MS,
+          status: mine ? statusOf(first, message) : 'SENT',
+          outbox: waiting.get(message.id) ?? null,
+          divider: message.id === unreadSince.id ? unreadLabel(unreadSince.count) : null,
+        }
+      })
+      .reverse()
+  }, [messages, queued, first, meId, unreadSince])
 
-  // Przytrzymanie otwiera menu wiadomości; przesunięcie w prawo od razu zaczyna odpowiedź.
-  const [menuFor, setMenuFor] = useState<ChatMessage | null>(null)
-  const [replying, setReplying] = useState<ChatReply | null>(null)
-  const closeMenu = useCallback(() => setMenuFor(null), [])
-  const fail = useCallback(
-    (error: Error) => Alert.alert('Nie udało się', error instanceof ApiError ? error.message : undefined),
-    [],
-  )
-  const onReply = useCallback((message: ChatMessage) => setReplying(replyOf(message)), [])
-  const reactMutate = react.mutate
-  const onReact = useCallback(
-    (message: ChatMessage, emoji: string) => reactMutate({ messageId: message.id, emoji }, { onError: fail }),
-    [reactMutate, fail],
-  )
-  const retractMutate = retract.mutate
-  const onRetract = useCallback(
-    (message: ChatMessage) =>
-      Alert.alert('Cofnąć wiadomość?', 'Zniknie u wszystkich, zostanie napis „Wiadomość cofnięta”.', [
-        { text: 'Anuluj', style: 'cancel' },
-        {
-          text: 'Cofnij dla wszystkich',
-          style: 'destructive',
-          onPress: () => retractMutate(message.id, { onError: fail }),
-        },
-      ]),
-    [retractMutate, fail],
-  )
-  const restoreMutate = restore.mutate
-  const onRestore = useCallback(
-    (message: ChatMessage) => restoreMutate(message.id, { onError: fail }),
-    [restoreMutate, fail],
-  )
-  // Cytat w dymku: przewinięcie do wiadomości (starsze doczytuje to samo szukanie co wynik z ekranu informacji).
-  const onJump = useCallback((messageId: string) => setTarget(messageId), [])
-
-  // Wiadomość z kolejki: niewysłana (odrzucona) do ponowienia albo usunięcia, czekająca do usunięcia.
-  const onOutboxPress = useCallback((entry: OutboxEntry) => {
-    Alert.alert(
-      entry.state === 'failed' ? 'Wiadomość nie została wysłana' : 'Wiadomość czeka na wysłanie',
-      entry.state === 'failed'
-        ? (entry.error ?? undefined)
-        : `Wyślę ją sama, gdy będzie sieć.${
-            entry.error
-              ? `
-
-Ostatnia próba: ${entry.error}`
-              : ''
-          }`,
-      [
-        { text: 'Anuluj', style: 'cancel' },
-        { text: 'Usuń', style: 'destructive', onPress: () => removeMessage(entry.clientId) },
-        { text: entry.state === 'failed' ? 'Ponów' : 'Wyślij teraz', onPress: () => retryMessage(entry.clientId) },
-      ],
-    )
-  }, [])
-
-  const showAuthors = first?.conversation.kind !== 'DIRECT'
   // Szukana wiadomość jest już w liście: przewinięcie do niej i krótkie podświetlenie.
   const targetIndex = target ? rows.findIndex((row) => row.message.id === target) : -1
   useEffect(() => {
@@ -364,30 +275,149 @@ Ostatnia próba: ${entry.error}`
     })
   }, [targetIndex, target])
 
-  const renderItem = useCallback(
-    ({ item }: { item: Row }) => (
-      <MessageRow
-        row={item}
-        theme={t}
-        showAuthor={showAuthors}
-        onLongPress={setMenuFor}
-        onReply={onReply}
-        onReact={onReact}
-        onJump={onJump}
-        onOpenImage={setViewing}
-        onFailedPress={onOutboxPress}
-        highlighted={item.message.id === highlight}
-      />
-    ),
-    [t, showAuthors, onReply, onReact, onJump, onOutboxPress, highlight],
+  // ---------------------------------------------------------------- przewijanie
+
+  // Pływająca data u góry (jak w WhatsAppie): dzień najwyższej widocznej wiadomości, znika po chwili spokoju.
+  const [floatingDay, setFloatingDay] = useState<string | null>(null)
+  const topDay = useRef<string | null>(null)
+  const hideDay = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const onViewableItemsChanged = useCallback(({ viewableItems }: { viewableItems: ViewToken[] }) => {
+    // Lista jest odwrócona: najwyższy indeks to wiadomość najwyżej na ekranie.
+    const top = viewableItems.reduce<ViewToken | null>(
+      (best, item) => (best == null || (item.index ?? 0) > (best.index ?? 0) ? item : best),
+      null,
+    )
+    if (top?.item) topDay.current = dayLabel((top.item as MessageRowData).message.createdAt)
+    if (viewableItems.some((item) => (item.item as MessageRowData).divider)) setUnreadSeen(true)
+  }, [])
+  useEffect(() => () => clearTimeout(hideDay.current), [])
+
+  // Kto czyta wyżej, nie jest ściągany na dół: przycisk liczy wiadomości, które doszły w tym czasie.
+  const [far, setFar] = useState(false)
+  const [leftAt, setLeftAt] = useState<string | null>(null)
+  const newest = messages.at(-1)
+  const newestAt = newest?.createdAt ?? ''
+  const onScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const offset = event.nativeEvent.contentOffset.y
+      setFar(offset > 600)
+      setLeftAt((current) => (offset < AT_BOTTOM ? null : (current ?? newestAt)))
+      if (offset > 8 && topDay.current) {
+        setFloatingDay(topDay.current)
+        clearTimeout(hideDay.current)
+        hideDay.current = setTimeout(() => setFloatingDay(null), 1500)
+      }
+    },
+    [newestAt],
+  )
+  const unseen =
+    leftAt === null ? 0 : messages.filter((message) => message.authorId !== meId && message.createdAt > leftAt).length
+  const toBottom = useCallback(() => list.current?.scrollToOffset({ offset: 0, animated: true }), [])
+  // Własna wiadomość zawsze pokazuje się na dole, także gdy ktoś czytał wyżej.
+  const onSent = useCallback(() => {
+    setFar(false)
+    setLeftAt(null)
+    setTimeout(() => list.current?.scrollToOffset({ offset: 0, animated: false }), 50)
+  }, [])
+
+  // ---------------------------------------------------------------- odczyt
+
+  const markRead = read.mutate
+  const markedUnread = first?.conversation.markedUnread ?? false
+  const myRead = first?.reads.find((entry) => entry.userId === meId)?.lastReadAt
+  const newestMine = newest?.authorId === meId
+  useEffect(() => {
+    if (!newestAt) return
+    if (!markedUnread && (newestMine || (myRead && myRead >= newestAt))) return
+    markRead(id)
+  }, [id, newestAt, newestMine, myRead, markedUnread, markRead])
+
+  // ---------------------------------------------------------------- czynności
+
+  const [mode, setMode] = useState<Mode | null>(null)
+  const selection = mode?.kind === 'select' ? mode.ids : null
+  const [menu, setMenu] = useState<MenuTarget | null>(null)
+  const [threadMenu, setThreadMenu] = useState(false)
+  const [votesFor, setVotesFor] = useState<string | null>(null)
+  const [mediaId, setMediaId] = useState<string | null>(null)
+  const closeMenu = useCallback(() => setMenu(null), [])
+
+  const reactMutate = react.mutate
+  const on = useMemo<RowHandlers>(
+    () => ({
+      openMenu: (message) => setMenu({ message, openedAt: Date.now() }),
+      reply: (message) => setMode({ kind: 'reply', message }),
+      react: (message, emoji) =>
+        reactMutate({ messageId: message.id, emoji }, { onError: showError('Nie udało się zareagować') }),
+      jump: setTarget,
+      openMedia: (attachment) => setMediaId(attachment.id),
+      openVotes: (message) => setVotesFor(message.id),
+      outbox: onOutboxPress,
+      toggle: (messageId) =>
+        setMode((current) => {
+          if (current?.kind !== 'select') return current
+          const ids = new Set(current.ids)
+          if (!ids.delete(messageId)) ids.add(messageId)
+          return { kind: 'select', ids }
+        }),
+    }),
+    [reactMutate],
+  )
+
+  // „Wstecz” na Androidzie najpierw kończy zaznaczanie.
+  const selecting = selection !== null
+  useEffect(() => {
+    if (!selecting) return
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      setMode(null)
+      return true
+    })
+    return () => subscription.remove()
+  }, [selecting])
+
+  const [now] = useState(() => Date.now())
+  const gallery = useMemo<GalleryItem[]>(
+    () =>
+      messages
+        .filter((message) => !message.retracted)
+        .flatMap((message) =>
+          message.attachments
+            .filter((file) => (file.kind === 'IMAGE' || file.kind === 'VIDEO') && !isExpired(file, now))
+            .map((attachment) => ({
+              attachment,
+              authorName: message.authorId === meId ? 'Ty' : message.authorName,
+              createdAt: message.createdAt,
+            })),
+        ),
+    [messages, meId, now],
   )
   const options = useMemo(
     () => (first ? mentionOptions(first.members, first.departments, first.canMentionAll, meId) : []),
     [first, meId],
   )
 
+  const group = first?.conversation.kind !== 'DIRECT'
+  const canPost = first?.conversation.canPost ?? false
+  const renderItem = useCallback(
+    ({ item }: { item: MessageRowData }) => (
+      <MessageRow
+        row={item}
+        theme={t}
+        colors={c}
+        dark={dark}
+        meId={meId}
+        group={group}
+        canPost={canPost}
+        selected={selection ? selection.has(item.message.id) : null}
+        highlighted={item.message.id === highlight}
+        on={on}
+      />
+    ),
+    [t, c, dark, meId, group, canPost, selection, highlight, on],
+  )
+
   if (thread.isPending) return <Loading />
-  if (thread.isError || !first) {
+  if (!first) {
     return (
       <View style={{ padding: 20 }}>
         <ErrorText>{thread.error?.message ?? 'Nie udało się wczytać rozmowy.'}</ErrorText>
@@ -395,22 +425,35 @@ Ostatnia próba: ${entry.error}`
     )
   }
 
-  // Z odpowiedzi serwera i ze strumienia na żywo, każda osoba raz.
-  const typing = [
-    ...first.typing.filter((person) => person.id !== meId),
-    ...liveTyping.filter((person) => person.id !== meId && !first.typing.some((other) => other.id === person.id)),
-  ]
-  const title = conversationTitle(first.conversation)
-  // Pod nazwą jak w WhatsAppie: ostatnia aktywność drugiej osoby albo liczba członków.
-  const peer = info.data?.peer ?? null
-  const status =
-    first.conversation.kind === 'DIRECT'
-      ? peer
-        ? peer.online
-          ? 'online'
-          : `ostatnio ${lastSeen(peer.lastSeenAt, false)}`
-        : null
-      : `${first.members.length} ${first.members.length === 1 ? 'członek' : 'członków'} · dotknij, żeby zobaczyć`
+  const conversation = first.conversation
+  const typing = mergeTyping(first.typing, liveTyping.get(id) ?? [], meId)
+  const title = conversationTitle(conversation)
+  const peer = conversation.kind === 'DIRECT' && !conversation.self ? conversation.peer : null
+  const profile = peer ? (info.data?.peer ?? null) : null
+  const mutedUsers = new Set((settings?.mutedUsers ?? []).map((person) => person.id))
+  // W rozmowie dwóch osób wycisza się osobę (wszędzie), w czacie sklepu i grupie samą rozmowę.
+  const muted = peer ? mutedUsers.has(peer.id) : !!settings?.mutedConversations.includes(id)
+  const status = profile
+    ? profile.online || !profile.lastSeenAt
+      ? lastSeen(profile.lastSeenAt, profile.online)
+      : `ostatnio ${lastSeen(profile.lastSeenAt, false)}`
+    : subtitle(conversation, first.members, meId)
+  const backdrop = chatThemeColors(first.theme, dark)
+  const chosen = selection ? messages.filter((message) => selection.has(message.id)) : []
+  // Aktualna wersja wiadomości: menu pokazuje stan po ostatniej zmianie, a nie z chwili narysowania dymka.
+  const current = (message: ChatMessage) => messages.find((item) => item.id === message.id) ?? message
+  const forward = (ids: string[]) => {
+    setMode(null)
+    router.push({ pathname: '/chat/forward', params: { ids: ids.join(',') } })
+  }
+  const writeTo = (userId: string) =>
+    direct.mutate(
+      { userId, storeId: store?.id },
+      {
+        onSuccess: (openedChat) => router.push({ pathname: '/chat/[id]', params: { id: openedChat.id } }),
+        onError: showError('Nie udało się otworzyć rozmowy'),
+      },
+    )
 
   return (
     <KeyboardScreen>
@@ -419,737 +462,299 @@ Ostatnia próba: ${entry.error}`
           title,
           headerTitle: () => (
             <Pressable
-              onPress={() => router.push(`/chat/info?id=${id}`)}
+              onPress={() => router.push({ pathname: '/chat/info', params: { id } })}
               accessibilityRole="button"
               accessibilityLabel={`${title}, informacje o rozmowie`}
               hitSlop={6}
               style={({ pressed }) => [styles.headerButton, { opacity: pressed ? 0.7 : 1 }]}
             >
-              <ConversationIcon conversation={first.conversation} title={title} size={34} theme={t} />
+              <ConversationIcon conversation={conversation} title={title} size={36} theme={t} />
               <View style={{ flexShrink: 1 }}>
-                <Text numberOfLines={1} style={[styles.headerTitle, { color: t.text }]}>
-                  {title}
-                </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                  <Text numberOfLines={1} style={[styles.headerTitle, { color: t.text }]}>
+                    {title}
+                  </Text>
+                  {muted ? <BellOffIcon color={t.mutedText} size={14} /> : null}
+                </View>
                 {typing.length > 0 ? (
-                  <Text style={[styles.headerSub, { color: t.okText }]}>{typingText(typing)}</Text>
+                  <Text numberOfLines={1} style={[styles.headerSub, { color: c.accent }]}>
+                    {typingLabel(typing, group)}
+                  </Text>
                 ) : status ? (
-                  <Text numberOfLines={1} style={[styles.headerSub, { color: peer?.online ? t.up : t.mutedText }]}>
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.headerSub, { color: profile?.online ? c.accent : t.mutedText }]}
+                  >
                     {status}
                   </Text>
                 ) : null}
               </View>
             </Pressable>
           ),
+          headerRight: () => (
+            <Pressable
+              onPress={() => setThreadMenu(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Opcje rozmowy"
+              hitSlop={6}
+              style={({ pressed }) => [styles.headerMenu, { opacity: pressed ? 0.6 : 1 }]}
+            >
+              <MoreVerticalIcon color={t.text} size={22} />
+            </Pressable>
+          ),
         }}
       />
-      {/* Pusta rozmowa poza odwróconą listą: Android odwraca ją w obu osiach, więc napis w niej wychodził lustrzany. */}
-      {rows.length === 0 ? (
-        <View style={styles.emptyWrap}>
-          <Text style={[styles.empty, { color: t.mutedText }]}>Nie ma jeszcze wiadomości. Napisz pierwszą.</Text>
-        </View>
-      ) : null}
-      {backdrop ? <ChatBackdrop color={backdrop.background} dots={backdrop.dots} /> : null}
-      <FlatList
-        ref={list}
-        style={rows.length === 0 ? { display: 'none' } : undefined}
-        inverted
-        data={rows}
-        extraData={highlight}
-        onViewableItemsChanged={onViewableItemsChanged}
-        viewabilityConfig={VIEWABILITY}
-        onScroll={onScroll}
-        scrollEventThrottle={100}
-        onScrollToIndexFailed={({ index, averageItemLength }) => {
-          // Wiersz jeszcze nienarysowany: najpierw w przybliżone miejsce, potem dokładnie.
-          list.current?.scrollToOffset({ offset: index * averageItemLength, animated: false })
-          setTimeout(() => list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: true }), 120)
-        }}
-        keyExtractor={(item) => item.message.id}
-        renderItem={renderItem}
-        contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 12 }}
-        onEndReached={() => {
-          if (thread.hasNextPage && !thread.isFetchingNextPage) void thread.fetchNextPage()
-        }}
-        onEndReachedThreshold={0.3}
-        ListFooterComponent={thread.isFetchingNextPage ? <ActivityIndicator style={{ margin: 12 }} /> : undefined}
-        // Odwrócona lista: nagłówek stoi na samym dole, pod najnowszą wiadomością.
-        ListHeaderComponent={typing.length > 0 ? <TypingDots theme={t} label={typingText(typing)} /> : undefined}
-        keyboardDismissMode="interactive"
-        keyboardShouldPersistTaps="handled"
+      <ChatBackdrop background={backdrop.background} doodle={backdrop.doodle} />
+      <PinnedBar
+        pins={first.pins}
+        canPin={first.canPin}
+        colors={c}
+        theme={t}
+        onJump={setTarget}
+        onUnpin={actions.unpinMessage}
       />
-      {floatingDay || target ? (
-        <View pointerEvents="none" style={styles.floatingWrap}>
-          <Text
-            style={[
-              styles.floating,
-              { backgroundColor: target ? t.primary : t.card, color: target ? t.primaryText : t.mutedText },
+      <View style={{ flex: 1 }}>
+        {/* Pusta rozmowa poza odwróconą listą: Android odwraca ją w obu osiach, więc napis wychodził lustrzany. */}
+        {rows.length === 0 ? (
+          <View style={styles.emptyWrap}>
+            <Text style={[styles.empty, { backgroundColor: c.in, color: t.mutedText }]}>
+              {conversation.self
+                ? 'Tu zapiszesz notatki, zdjęcia i pliki tylko dla siebie.'
+                : 'Nie ma jeszcze wiadomości. Napisz pierwszą.'}
+            </Text>
+          </View>
+        ) : null}
+        <FlatList
+          ref={list}
+          style={rows.length === 0 ? { display: 'none' } : { flex: 1 }}
+          inverted
+          data={rows}
+          onViewableItemsChanged={onViewableItemsChanged}
+          viewabilityConfig={VIEWABILITY}
+          onScroll={onScroll}
+          // Ostatnie zdarzenie przewijania bywa pominięte przez ograniczenie częstotliwości.
+          onMomentumScrollEnd={onScroll}
+          scrollEventThrottle={100}
+          maintainVisibleContentPosition={KEEP_POSITION}
+          onScrollToIndexFailed={({ index, averageItemLength }) => {
+            // Wiersz jeszcze nienarysowany: najpierw w przybliżone miejsce, potem dokładnie.
+            list.current?.scrollToOffset({ offset: index * averageItemLength, animated: false })
+            setTimeout(() => list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: true }), 120)
+          }}
+          keyExtractor={(item) => item.message.id}
+          renderItem={renderItem}
+          contentContainerStyle={{ paddingHorizontal: 10, paddingVertical: 10 }}
+          onEndReached={() => {
+            if (thread.hasNextPage && !thread.isFetchingNextPage) void thread.fetchNextPage()
+          }}
+          onEndReachedThreshold={0.3}
+          ListFooterComponent={
+            thread.isFetchingNextPage ? <ActivityIndicator color={t.mutedText} style={{ margin: 12 }} /> : undefined
+          }
+          // Odwrócona lista: nagłówek stoi na samym dole, pod najnowszą wiadomością.
+          ListHeaderComponent={
+            typing.length > 0 ? <TypingDots colors={c} label={typingLabel(typing, group)} indent={group} /> : undefined
+          }
+          keyboardDismissMode="interactive"
+          keyboardShouldPersistTaps="handled"
+        />
+        {floatingDay || target || seekingUnread ? (
+          <View pointerEvents="none" style={styles.floatingWrap}>
+            <Text
+              style={[
+                styles.floating,
+                target || seekingUnread
+                  ? { backgroundColor: t.primary, color: t.primaryText }
+                  : { backgroundColor: c.in, color: t.mutedText },
+              ]}
+            >
+              {target || seekingUnread ? 'Szukam wiadomości…' : floatingDay}
+            </Text>
+          </View>
+        ) : null}
+        {unreadSince.count > 0 && !unreadSeen && !seekingUnread && !target ? (
+          <Pressable
+            onPress={() => setSeekingUnread(true)}
+            accessibilityRole="button"
+            accessibilityLabel={`${unreadLabel(unreadSince.count)}. Przewiń do pierwszej`}
+            hitSlop={8}
+            style={({ pressed }) => [
+              styles.unread,
+              { backgroundColor: c.in },
+              pressed ? { transform: [{ scale: 0.96 }] } : null,
             ]}
           >
-            {target ? 'Szukam wiadomości…' : floatingDay}
-          </Text>
-        </View>
+            <ArrowUpIcon color={c.accent} size={16} />
+            <Text style={{ color: c.accent, fontSize: 13, fontWeight: '600' }}>{unreadLabel(unreadSince.count)}</Text>
+          </Pressable>
+        ) : null}
+        {far || unseen > 0 ? (
+          <Pressable
+            onPress={toBottom}
+            accessibilityRole="button"
+            accessibilityLabel={unseen > 0 ? `Nowe wiadomości: ${unseen}. Przewiń na dół` : 'Przewiń na dół'}
+            hitSlop={6}
+            style={({ pressed }) => [
+              styles.down,
+              { backgroundColor: c.in },
+              pressed ? { transform: [{ scale: 0.95 }] } : null,
+            ]}
+          >
+            <ArrowDownIcon color={t.mutedText} size={20} />
+            {unseen > 0 ? (
+              <Text style={[styles.downCount, { backgroundColor: c.accent, color: c.accentText }]}>
+                {unseen > 99 ? '99+' : unseen}
+              </Text>
+            ) : null}
+          </Pressable>
+        ) : null}
+        <SnackHost bottom={8} />
+      </View>
+      {selection ? (
+        <SelectionBar
+          chosen={chosen}
+          actions={actions}
+          bottom={bottom}
+          onForward={() => forward(chosen.map((message) => message.id))}
+          onClose={() => setMode(null)}
+        />
       ) : null}
-      <Composer
-        conversationId={id}
-        theme={t}
-        bottom={insets.bottom}
-        options={options}
-        reply={replying}
-        onReplyChange={setReplying}
+      {mode?.kind === 'edit' ? (
+        <EditComposer
+          key={mode.message.id}
+          message={mode.message}
+          theme={t}
+          colors={c}
+          bottom={bottom}
+          options={options}
+          onDone={() => setMode(null)}
+        />
+      ) : null}
+      {canPost ? (
+        // Schowane na czas zaznaczania i zmiany treści: wpisany tekst i wybrane pliki czekają.
+        <View style={mode?.kind === 'select' || mode?.kind === 'edit' ? { display: 'none' } : undefined}>
+          <Composer
+            conversationId={id}
+            theme={t}
+            colors={c}
+            bottom={bottom}
+            options={options}
+            reply={mode?.kind === 'reply' ? replyOf(mode.message) : null}
+            onReplyDone={() => setMode(null)}
+            onSent={onSent}
+          />
+        </View>
+      ) : selection ? null : (
+        <Text
+          style={[
+            styles.readOnly,
+            { backgroundColor: t.card, color: t.mutedText, paddingBottom: Math.max(bottom, 14) },
+          ]}
+        >
+          W tej grupie piszą tylko osoby, które nią zarządzają.
+        </Text>
+      )}
+      <MediaViewer items={gallery} openId={mediaId} onClose={() => setMediaId(null)} />
+      <PollVotesSheet
+        message={messages.find((message) => message.id === votesFor) ?? null}
+        onClose={() => setVotesFor(null)}
       />
-      <ImageViewer attachment={viewing} onClose={() => setViewing(null)} />
+      <ThreadMenu
+        visible={threadMenu}
+        conversation={conversation}
+        muted={muted}
+        onClose={() => setThreadMenu(false)}
+        onInfo={() => router.push({ pathname: '/chat/info', params: { id } })}
+        onSearch={() => router.push({ pathname: '/chat/info', params: { id, view: 'search' } })}
+        onSelect={() => setMode({ kind: 'select', ids: new Set() })}
+        onLeft={() => router.back()}
+      />
       <MessageMenu
-        message={menuFor}
-        theme={t}
+        target={menu}
+        colors={c}
         onClose={closeMenu}
-        onReact={onReact}
-        onReply={onReply}
-        onRetract={onRetract}
-        onRestore={onRestore}
+        mine={menu?.message.authorId === meId}
+        group={group}
+        pinned={!!menu && first.pins.some((pin) => pin.messageId === menu.message.id)}
+        canPin={first.canPin}
+        canPost={canPost}
+        muted={!!menu?.message.authorId && mutedUsers.has(menu.message.authorId)}
+        actions={actions}
+        onReact={on.react}
+        onReply={on.reply}
+        onEdit={(message) => setMode({ kind: 'edit', message: current(message) })}
+        onForward={(message) => forward([message.id])}
+        onShare={(message) =>
+          void shareAttachment(message.attachments[0]).catch(showError('Nie udało się udostępnić pliku'))
+        }
+        onSelect={(message) => setMode({ kind: 'select', ids: new Set([message.id]) })}
+        onInfo={(message) => router.push({ pathname: '/chat/message', params: { id, messageId: message.id } })}
+        onWrite={(message) => message.authorId && writeTo(message.authorId)}
+        onMuteAuthor={muteAuthor}
       />
     </KeyboardScreen>
   )
 }
 
-const MessageRow = memo(function MessageRow({
-  row,
-  theme: t,
-  showAuthor,
-  onLongPress,
-  onReply,
-  onReact,
-  onJump,
-  onOpenImage,
-  onFailedPress,
-  highlighted,
-}: {
-  row: Row
-  theme: Theme
-  showAuthor: boolean
-  onLongPress: (message: ChatMessage) => void
-  onReply: (message: ChatMessage) => void
-  onReact: (message: ChatMessage, emoji: string) => void
-  onJump: (messageId: string) => void
-  onOpenImage: (attachment: ChatAttachment) => void
-  onFailedPress: (entry: OutboxEntry) => void
-  highlighted: boolean
-}) {
-  const { message, mine, startsRun, newDay, read, outbox, seen } = row
-  const pending = outbox !== null
-  const failed = outbox?.state === 'failed'
-  const hidden = message.retracted && message.body === null
-  const images = hidden ? [] : message.attachments.filter((file) => file.kind === 'IMAGE')
-  const files = message.attachments.filter((file) => file.kind !== 'IMAGE')
-  const bubbleColor = hidden ? 'transparent' : mine && !message.retracted ? t.primary : t.muted
-  const textColor = mine && !message.retracted ? t.primaryText : message.retracted ? t.mutedText : t.text
-  const withImages = images.length > 0
-  const reactions = message.retracted ? [] : (message.reactions ?? [])
-  // Cofnięta (bez treści) i jeszcze niewysłana nie mają odpowiedzi ani reakcji; przywrócenie dalej z przytrzymania.
-  const interactive = !pending && !message.retracted
-  return (
-    <View>
-      {newDay ? (
-        <View style={styles.dayWrap}>
-          <Text style={[styles.day, { backgroundColor: t.muted, color: t.mutedText }]}>
-            {dayLabel(message.createdAt)}
-          </Text>
-        </View>
-      ) : null}
-      <View style={[styles.line, mine ? styles.lineMine : null, startsRun ? { marginTop: 10 } : null]}>
-        {!mine ? (
-          <View style={{ width: 32 }}>
-            {startsRun ? <Avatar name={message.authorName ?? '?'} size={32} url={message.authorAvatarUrl} /> : null}
-          </View>
-        ) : null}
-        <View style={[styles.column, mine ? { alignItems: 'flex-end' } : null]}>
-          {showAuthor && !mine && startsRun ? (
-            <Text style={[styles.author, { color: t.mutedText }]}>{message.authorName}</Text>
-          ) : null}
-          <SwipeToReply enabled={interactive} onReply={() => onReply(message)} theme={t}>
-            <Pressable
-              onPress={outbox && outbox.state !== 'sending' ? () => onFailedPress(outbox) : undefined}
-              onLongPress={
-                outbox
-                  ? () => onFailedPress(outbox)
-                  : interactive || message.canRestore
-                    ? () => onLongPress(message)
-                    : undefined
-              }
-              delayLongPress={350}
-              style={[
-                styles.bubble,
-                { backgroundColor: bubbleColor },
-                hidden ? { borderWidth: 1, borderStyle: 'dashed', borderColor: t.border } : null,
-                // Oznaczenie mnie: bursztynowa obwódka jak w przeglądarce.
-                message.mentionsMe && !hidden ? { borderWidth: 2, borderColor: t.chartYearAgo } : null,
-                withImages ? { paddingHorizontal: 4, paddingTop: 4 } : null,
-                // Wiadomość z wyniku szukania: obwódka na chwilę.
-                highlighted ? { borderWidth: 2, borderColor: t.chartNow } : null,
-                pending && !failed ? { opacity: 0.75 } : null,
-                failed ? { borderWidth: 2, borderColor: t.danger } : null,
-              ]}
-            >
-              {hidden ? (
-                <Text style={[styles.body, { color: t.mutedText, fontStyle: 'italic' }]}>Wiadomość cofnięta</Text>
-              ) : (
-                <>
-                  {message.replyTo ? (
-                    <View style={withImages ? { paddingHorizontal: 4 } : null}>
-                      <ReplyQuote
-                        reply={message.replyTo}
-                        mine={mine && !message.retracted}
-                        theme={t}
-                        onPress={() => message.replyTo && onJump(message.replyTo.id)}
-                      />
-                    </View>
-                  ) : null}
-                  {withImages ? <MessageImages images={images} theme={t} onOpen={onOpenImage} /> : null}
-                  {outbox && outbox.images.length > 0 ? <LocalImages images={outbox.images} /> : null}
-                  {message.body ? (
-                    <Text
-                      style={[
-                        styles.body,
-                        { color: textColor },
-                        withImages ? { paddingHorizontal: 8, paddingTop: 4 } : null,
-                        message.retracted ? { textDecorationLine: 'line-through' } : null,
-                      ]}
-                    >
-                      {mentionParts(message.body, message.mentions, (part, key) => (
-                        <Text
-                          key={key}
-                          style={{
-                            fontWeight: '700',
-                            color: mine && !message.retracted ? t.primaryText : t.infoText,
-                            backgroundColor: mine && !message.retracted ? 'rgba(255,255,255,0.18)' : t.infoBg,
-                          }}
-                        >
-                          {part}
-                        </Text>
-                      )).flatMap<ReactNode>((part, index) =>
-                        typeof part === 'string'
-                          ? linkParts(part).map((piece, at) =>
-                              piece.href && !message.retracted ? (
-                                <Text
-                                  key={`l${index}-${at}`}
-                                  accessibilityRole="link"
-                                  onPress={() => void Linking.openURL(piece.href!).catch(() => undefined)}
-                                  // Przytrzymanie linku otwiera to samo menu co przytrzymanie dymka.
-                                  onLongPress={interactive ? () => onLongPress(message) : undefined}
-                                  style={{
-                                    fontWeight: '600',
-                                    textDecorationLine: 'underline',
-                                    color: mine ? t.primaryText : t.infoText,
-                                  }}
-                                >
-                                  {piece.text}
-                                </Text>
-                              ) : (
-                                piece.text
-                              ),
-                            )
-                          : [part],
-                      )}
-                    </Text>
-                  ) : null}
-                  {message.contact && !hidden ? (
-                    <ChatContactCard person={message.contact} mine={mine && !message.retracted} theme={t} />
-                  ) : null}
-                  {files.map((file) => (
-                    <View
-                      key={file.id}
-                      style={[styles.file, { backgroundColor: mine ? 'rgba(255,255,255,0.15)' : t.card }]}
-                    >
-                      <FileIcon color={textColor} size={16} />
-                      <Text numberOfLines={1} style={[styles.fileName, { color: textColor }]}>
-                        {file.fileName}
-                      </Text>
-                      <Text style={[styles.meta, { color: textColor, opacity: 0.75 }]}>{fileSize(file.sizeBytes)}</Text>
-                    </View>
-                  ))}
-                </>
-              )}
-              <View style={[styles.metaRow, withImages ? { paddingHorizontal: 8, paddingBottom: 4 } : null]}>
-                <Text style={[styles.meta, { color: textColor, opacity: 0.7 }]}>
-                  {outbox ? OUTBOX_LABELS[outbox.state] : messageTime(message.createdAt)}
-                </Text>
-                {mine && !message.retracted && !pending ? (
-                  <View style={{ flexDirection: 'row' }}>
-                    <CheckIcon color={read ? '#38bdf8' : textColor} size={13} />
-                    {read ? (
-                      <View style={{ marginLeft: -8 }}>
-                        <CheckIcon color="#38bdf8" size={13} />
-                      </View>
-                    ) : null}
-                  </View>
-                ) : null}
-              </View>
-            </Pressable>
-          </SwipeToReply>
-          {reactions.length > 0 ? (
-            <ReactionChips reactions={reactions} mine={mine} theme={t} onToggle={(emoji) => onReact(message, emoji)} />
-          ) : null}
-          {message.retracted && !hidden ? (
-            <Text style={[styles.author, { color: t.mutedText }]}>
-              Cofnięta{message.retractedByName ? ` przez ${message.retractedByName}` : ''}
-            </Text>
-          ) : null}
-          {files.length > 0 && !hidden ? (
-            <Text style={[styles.author, { color: t.mutedText }]}>Pliki pobierzesz w przeglądarce</Text>
-          ) : null}
-          {failed && outbox ? (
-            <Pressable onPress={() => onFailedPress(outbox)} hitSlop={6} accessibilityRole="button">
-              <Text style={[styles.seen, { color: t.danger }]}>
-                {outbox.error ?? 'Nie wysłano'} · dotknij, żeby ponowić albo usunąć
-              </Text>
-            </Pressable>
-          ) : null}
-          {seen ? (
-            <Pressable
-              onPress={() => Alert.alert('Wyświetlili', seen.names.join('\n'))}
-              accessibilityRole="button"
-              accessibilityLabel={`${seen.label}. Pokaż, kto wyświetlił`}
-              hitSlop={6}
-            >
-              <Text style={[styles.seen, { color: t.mutedText }]}>{seen.label}</Text>
-            </Pressable>
-          ) : null}
-        </View>
-      </View>
-    </View>
-  )
-})
-
-/** Dymek „ktoś pisze” jak w przeglądarce: trzy kropki podskakują po kolei; przy ograniczonym ruchu stoją. */
-function TypingDots({ theme: t, label }: { theme: Theme; label: string }) {
-  const reduceMotion = useReduceMotion()
-  const [dots] = useState(() => [0, 1, 2].map(() => new Animated.Value(0)))
-  useEffect(() => {
-    if (reduceMotion) return
-    const loops = dots.map((value, index) =>
-      Animated.loop(
-        Animated.sequence([
-          Animated.delay(index * 160),
-          Animated.timing(value, { toValue: 1, duration: 300, easing: Easing.out(Easing.quad), useNativeDriver: true }),
-          Animated.timing(value, { toValue: 0, duration: 300, easing: Easing.in(Easing.quad), useNativeDriver: true }),
-          Animated.delay((2 - index) * 160 + 240),
-        ]),
-      ),
-    )
-    loops.forEach((loop) => loop.start())
-    return () => loops.forEach((loop) => loop.stop())
-  }, [dots, reduceMotion])
-  return (
-    <View
-      accessible
-      accessibilityLabel={label}
-      accessibilityLiveRegion="polite"
-      style={[styles.typingBubble, { backgroundColor: t.muted }]}
-    >
-      {dots.map((value, index) => (
-        <Animated.View
-          key={index}
-          style={[
-            styles.typingDot,
-            { backgroundColor: t.mutedText },
-            {
-              opacity: value.interpolate({ inputRange: [0, 1], outputRange: [0.45, 1] }),
-              transform: [{ translateY: value.interpolate({ inputRange: [0, 1], outputRange: [0, -4] }) }],
-            },
-          ]}
-        />
-      ))}
-    </View>
-  )
-}
-
-/** Wysokość zdjęcia w dymku: jedno w proporcjach (w granicach), kilka w kwadratach. Ta sama w kolejce i po wysłaniu. */
-/**
- * Zdjęcie i GIF w swoim rozmiarze i proporcjach (bez przycinania), a większe od granic dymka zmniejszone tak, żeby
- * się w nich zmieściły. Bez znanych wymiarów: 4:3 na całą szerokość granicy.
- */
-function imageSize(tile: number, single: boolean, width?: number | null, height?: number | null) {
-  const maxHeight = single ? 360 : tile * 1.5
-  if (!width || !height) return { width: tile, height: Math.min(tile * 0.75, maxHeight) }
-  const scale = Math.min(1, tile / width, maxHeight / height)
-  return { width: Math.round(width * scale), height: Math.round(height * scale) }
-}
-
-/**
- * Zdjęcia wiadomości z kolejki, prosto z telefonu (jeszcze nie na serwerze), w tym samym rozmiarze co po wysłaniu,
- * żeby dymek nie zmieniał wielkości i rozmowa nie skakała.
- */
-function LocalImages({ images }: { images: PickedImage[] }) {
-  const { width: screen } = useWindowDimensions()
-  const maxWidth = Math.min(screen * 0.68, 300)
-  const single = images.length === 1
-  const tile = single ? maxWidth : (maxWidth - 4) / 2
-  return (
-    <View style={[styles.imageList, { maxWidth }]}>
-      {images.map((image) => (
-        <Image
-          key={image.uri}
-          source={{ uri: image.uri }}
-          contentFit="cover"
-          style={[styles.imageBox, imageSize(tile, single, image.width, image.height)]}
-        />
-      ))}
-    </View>
-  )
-}
-
-/** Zdjęcia w dymku: jedno szerzej z zachowaniem proporcji, kilka w siatce po dwa; wygasłe jako napis. */
-function MessageImages({
-  images,
-  theme: t,
-  onOpen,
-}: {
-  images: ChatAttachment[]
-  theme: Theme
-  onOpen: (attachment: ChatAttachment) => void
-}) {
-  const { width: screen } = useWindowDimensions()
-  // Chwila wyświetlenia dymka: zdjęcie, które wygaśnie w trakcie oglądania, pokaże się jak dotąd.
-  const [now] = useState(() => Date.now())
-  const maxWidth = Math.min(screen * 0.68, 300)
-  const single = images.length === 1
-  const tile = single ? maxWidth : (maxWidth - 4) / 2
-  return (
-    <View style={[styles.imageList, { maxWidth }]}>
-      {images.map((image) => {
-        const expired = image.expiresAt != null && new Date(image.expiresAt).getTime() < now
-        const size = imageSize(tile, single, image.width, image.height)
-        // Właśnie wysłane zdjęcie z pliku w telefonie: bez ponownego wczytania z serwera.
-        const local = sentImageUri(image.id)
-        if (expired) {
-          return (
-            <View
-              key={image.id}
-              style={[styles.imageBox, { width: tile, height: single ? 90 : tile, backgroundColor: t.card }]}
-            >
-              <Text style={{ color: t.mutedText, fontSize: 13 }}>Zdjęcie wygasło</Text>
-            </View>
-          )
-        }
-        return (
-          <Pressable
-            key={image.id}
-            onPress={() => onOpen(image)}
-            accessibilityRole="imagebutton"
-            accessibilityLabel="Zdjęcie, otwórz na cały ekran"
-            style={({ pressed }) => [styles.imageBox, { ...size, backgroundColor: t.card, opacity: pressed ? 0.8 : 1 }]}
-          >
-            <Image
-              source={local ? { uri: local } : imageSource(chatImagePath(image.id))}
-              contentFit="cover"
-              cachePolicy="memory-disk"
-              transition={local ? 0 : 150}
-              style={size}
-            />
-          </Pressable>
-        )
-      })}
-    </View>
-  )
-}
-
-function Composer({
-  conversationId,
-  theme: t,
-  bottom,
-  options,
-  reply,
-  onReplyChange,
-}: {
-  conversationId: string
-  theme: Theme
-  bottom: number
-  options: MentionOption[]
-  reply: ChatReply | null
-  onReplyChange: (reply: ChatReply | null) => void
-}) {
-  const mention = useMentions(options)
-  const [images, setImages] = useState<PickedImage[]>([])
-  const [picking, setPicking] = useState(false)
-  const [gifOpen, setGifOpen] = useState(false)
-  const [selection, setSelection] = useState<{ start: number; end: number } | undefined>(undefined)
-  const lastTyping = useRef(0)
-  const { me } = useAuth()
-  const [uploading, setUploading] = useState(false)
-  const text = mention.text
-  const canSend = (!!text.trim() || images.length > 0) && !uploading && !picking
-
-  const submit = () => {
-    const body = text.trim()
-    if (!canSend || !me) return
-    const input = {
-      conversationId,
-      body,
-      mentions: mention.tokens(body),
-      images,
-      replyTo: reply,
-      author: { id: me.id, name: me.displayName, avatarUrl: me.avatar?.url ?? null },
-    }
-    // Pole czyści się od razu, a wiadomość trafia do kolejki: stoi w rozmowie i wyjdzie, gdy będzie sieć.
-    mention.reset()
-    setImages([])
-    onReplyChange(null)
-    setSelection(undefined)
-    lastTyping.current = 0
-    // Kopiowanie zdjęć do kolejki trwa chwilę; w tym czasie przycisk czeka.
-    setUploading(input.images.length > 0)
-    enqueueMessage(input)
-      .catch(() => {
-        mention.change(body)
-        setImages(input.images)
-        onReplyChange(input.replyTo)
-        Alert.alert('Nie udało się dodać wiadomości do wysłania')
-      })
-      .finally(() => setUploading(false))
-  }
-
-  const attach = (source: 'library' | 'camera') => {
-    const free = MAX_IMAGES - images.length
-    if (free <= 0) {
-      Alert.alert(`Do jednej wiadomości dołączysz najwyżej ${MAX_IMAGES} zdjęć`)
-      return
-    }
-    setPicking(true)
-    pickImages(source, free)
-      .then((picked) => {
-        if (picked === null) {
-          Alert.alert(
-            'Brak zgody',
-            source === 'camera'
-              ? 'Zezwól aplikacji na aparat w ustawieniach telefonu.'
-              : 'Zezwól aplikacji na zdjęcia w ustawieniach telefonu.',
-          )
-          return
-        }
-        setImages((current) => [...current, ...picked].slice(0, MAX_IMAGES))
-      })
-      .catch(() => Alert.alert('Nie udało się dołączyć zdjęcia'))
-      .finally(() => setPicking(false))
-  }
-
-  const openGifs = () => setGifOpen(true)
-  const closeGifs = useCallback(() => setGifOpen(false), [])
-  // GIF idzie od razu jako osobna wiadomość (jak w WhatsAppie); wpisany tekst i zdjęcia zostają w polu.
-  const sendGif = useCallback(
-    (gif: PickedImage) => {
-      if (!me) return
-      enqueueMessage({
-        conversationId,
-        body: '',
-        mentions: [],
-        images: [gif],
-        replyTo: reply,
-        author: { id: me.id, name: me.displayName, avatarUrl: me.avatar?.url ?? null },
-      }).catch(() => Alert.alert('Nie udało się dodać GIF-a do wysłania'))
-      onReplyChange(null)
-    },
-    [conversationId, me, reply, onReplyChange],
-  )
-
-  const chooseSource = () =>
-    Alert.alert('Dołącz', undefined, [
-      { text: 'Zdjęcie z galerii', onPress: () => attach('library') },
-      { text: 'Zrób zdjęcie', onPress: () => attach('camera') },
-      { text: 'Kontakt', onPress: () => router.push({ pathname: '/chat/contact', params: { id: conversationId } }) },
-      { text: 'Anuluj', style: 'cancel' },
-    ])
-
-  return (
-    <View>
-      <MentionList
-        options={mention.found}
-        theme={t}
-        onChoose={(option) => {
-          const position = mention.choose(option)
-          setSelection({ start: position, end: position })
-        }}
-      />
-      <View style={{ borderTopWidth: StyleSheet.hairlineWidth, borderColor: t.border, backgroundColor: t.background }}>
-        {reply ? <ReplyBar reply={reply} theme={t} onCancel={() => onReplyChange(null)} /> : null}
-        {images.length > 0 ? (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            keyboardShouldPersistTaps="always"
-            contentContainerStyle={{ gap: 10, paddingHorizontal: 12, paddingTop: 10 }}
-          >
-            {images.map((image) => (
-              <View key={image.uri}>
-                <Image
-                  source={{ uri: image.uri }}
-                  contentFit="cover"
-                  style={[styles.pending, { backgroundColor: t.muted }]}
-                />
-                <Pressable
-                  onPress={() => setImages((current) => current.filter((item) => item.uri !== image.uri))}
-                  accessibilityRole="button"
-                  accessibilityLabel="Usuń zdjęcie z wiadomości"
-                  hitSlop={8}
-                  style={[styles.pendingRemove, { backgroundColor: t.text }]}
-                >
-                  <Text style={{ color: t.background, fontWeight: '700', fontSize: 14, lineHeight: 16 }}>×</Text>
-                </Pressable>
-              </View>
-            ))}
-          </ScrollView>
-        ) : null}
-        <View style={[styles.composer, { paddingBottom: Math.max(bottom, 8) }]}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Dołącz zdjęcie"
-            onPress={chooseSource}
-            disabled={picking || uploading}
-            hitSlop={6}
-            style={({ pressed }) => [styles.round, { backgroundColor: t.muted, opacity: pressed ? 0.7 : 1 }]}
-          >
-            {picking ? (
-              <ActivityIndicator color={t.text} />
-            ) : (
-              <Text style={{ color: t.text, fontSize: 26, lineHeight: 28 }}>+</Text>
-            )}
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Dołącz GIF"
-            onPress={openGifs}
-            disabled={picking || uploading}
-            hitSlop={6}
-            style={({ pressed }) => [styles.round, { backgroundColor: t.muted, opacity: pressed ? 0.7 : 1 }]}
-          >
-            <Text style={{ color: t.text, fontSize: 12, fontWeight: '800', letterSpacing: 0.5 }}>GIF</Text>
-          </Pressable>
-          <TextInput
-            value={text}
-            selection={selection}
-            onSelectionChange={(event) => {
-              setSelection(undefined)
-              mention.setCaret(event.nativeEvent.selection.end)
-            }}
-            onChangeText={(value) => {
-              mention.change(value)
-              const now = Date.now()
-              if (value.trim() && now - lastTyping.current > TYPING_EVERY_MS) {
-                lastTyping.current = now
-                sendTyping(conversationId)
-              }
-            }}
-            placeholder={images.length > 0 ? 'Dodaj podpis' : 'Napisz wiadomość'}
-            placeholderTextColor={t.mutedText}
-            multiline
-            maxLength={4000}
-            style={[styles.input, { backgroundColor: t.card, borderColor: t.border, color: t.text }]}
-          />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Wyślij"
-            onPress={submit}
-            disabled={!canSend}
-            style={({ pressed }) => [
-              styles.round,
-              { backgroundColor: t.primary, opacity: !canSend && !uploading ? 0.4 : pressed ? 0.8 : 1 },
-              pressed ? { transform: [{ scale: 0.95 }] } : null,
-            ]}
-          >
-            {uploading ? <ActivityIndicator color={t.primaryText} /> : <SendIcon color={t.primaryText} size={20} />}
-          </Pressable>
-        </View>
-      </View>
-      <GifPicker visible={gifOpen} onClose={closeGifs} onPick={sendGif} />
-    </View>
-  )
-}
-
 const styles = StyleSheet.create({
-  headerButton: { flexDirection: 'row', alignItems: 'center', gap: 10, maxWidth: 260 },
-  headerTitle: { fontSize: 16, fontWeight: '600' },
+  headerButton: { flexDirection: 'row', alignItems: 'center', gap: 10, maxWidth: 250 },
+  headerTitle: { fontSize: 16, fontWeight: '600', flexShrink: 1 },
   headerSub: { fontSize: 12 },
-  seen: { fontSize: 11, marginTop: 2, marginRight: 4 },
-  typingBubble: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    alignSelf: 'flex-start',
-    marginLeft: 40,
-    marginTop: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 11,
-    borderRadius: 18,
-    borderTopLeftRadius: 6,
-  },
-  typingDot: { width: 7, height: 7, borderRadius: 4 },
+  headerMenu: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   floatingWrap: { position: 'absolute', top: 8, left: 0, right: 0, alignItems: 'center' },
   floating: {
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '600',
     paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: 999,
-    overflow: 'hidden',
-    elevation: 2,
-  },
-  emptyWrap: { flex: 1, justifyContent: 'flex-end', paddingBottom: 40 },
-  empty: { textAlign: 'center', fontSize: 14 },
-  dayWrap: { alignItems: 'center', marginVertical: 12 },
-  day: {
-    fontSize: 12,
-    fontWeight: '600',
-    paddingHorizontal: 12,
-    paddingVertical: 3,
-    borderRadius: 999,
+    paddingVertical: 5,
+    borderRadius: 8,
     overflow: 'hidden',
   },
-  line: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, marginTop: 2 },
-  lineMine: { flexDirection: 'row-reverse' },
-  column: { maxWidth: '78%', flexShrink: 1 },
-  author: { fontSize: 12, marginBottom: 2, marginHorizontal: 4, marginTop: 2 },
-  bubble: { borderRadius: 18, paddingHorizontal: 12, paddingVertical: 7 },
-  body: { fontSize: 15, lineHeight: 20 },
-  file: {
+  emptyWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32 },
+  empty: {
+    textAlign: 'center',
+    fontSize: 14,
+    lineHeight: 20,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 10,
+    overflow: 'hidden',
+  },
+  unread: {
+    position: 'absolute',
+    top: 8,
+    right: 10,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    borderRadius: 10,
-    paddingHorizontal: 8,
-    paddingVertical: 6,
-    marginTop: 4,
+    gap: 5,
+    height: 34,
+    paddingHorizontal: 12,
+    borderRadius: 17,
+    boxShadow: '0 1px 5px rgba(0, 0, 0, 0.2)',
   },
-  fileName: { flexShrink: 1, fontSize: 14 },
-  metaRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 3, marginTop: 2 },
-  meta: { fontSize: 11, fontVariant: ['tabular-nums'] },
-  imageBox: { borderRadius: 14, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
-  imageList: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: 4 },
-  composer: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: 8,
-    paddingHorizontal: 10,
-    paddingTop: 8,
-  },
-  input: {
-    flex: 1,
-    minHeight: 40,
-    maxHeight: 140,
-    borderRadius: 20,
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingTop: 10,
-    paddingBottom: 10,
-    fontSize: 15,
-  },
-  round: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
-  pending: { width: 68, height: 68, borderRadius: 12 },
-  pendingRemove: {
+  down: {
     position: 'absolute',
-    top: -6,
-    right: -6,
-    width: 22,
-    height: 22,
-    borderRadius: 11,
+    right: 10,
+    bottom: 10,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     alignItems: 'center',
     justifyContent: 'center',
+    boxShadow: '0 1px 5px rgba(0, 0, 0, 0.2)',
   },
+  downCount: {
+    position: 'absolute',
+    top: -8,
+    minWidth: 20,
+    textAlign: 'center',
+    fontSize: 12,
+    lineHeight: 20,
+    fontWeight: '700',
+    paddingHorizontal: 5,
+    borderRadius: 10,
+    overflow: 'hidden',
+    fontVariant: ['tabular-nums'],
+  },
+  readOnly: { textAlign: 'center', fontSize: 14, lineHeight: 20, paddingHorizontal: 20, paddingTop: 14 },
 })

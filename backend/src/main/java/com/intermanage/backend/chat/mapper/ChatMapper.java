@@ -1,5 +1,6 @@
 package com.intermanage.backend.chat.mapper;
 
+import java.time.Instant;
 import java.util.List;
 
 import org.mapstruct.Mapper;
@@ -25,9 +26,11 @@ public interface ChatMapper {
     @Mapping(target = "storeName", source = "conversation.store.name")
     @Mapping(target = "name", source = "conversation.name")
     @Mapping(target = "lastMessageAt", source = "conversation.lastMessageAt")
+    @Mapping(target = "adminsOnly", source = "conversation.adminsOnlyPost")
+    @Mapping(target = "self", source = "conversation.self")
     ChatDtos.Conversation toConversation(ChatConversation conversation, ChatDtos.Person peer, int memberCount,
             ChatDtos.LastMessage lastMessage, long unread, long unreadMentions, boolean local, boolean canManage,
-            boolean canEdit, String logoUrl);
+            boolean canEdit, String logoUrl, boolean pinned, boolean archived, boolean markedUnread, boolean canPost);
 
     @Mapping(target = "id", source = "message.id")
     @Mapping(target = "authorId", source = "message.author.id")
@@ -41,10 +44,14 @@ public interface ChatMapper {
     @Mapping(target = "retracted", source = "retracted")
     @Mapping(target = "clientId", source = "message.clientId")
     @Mapping(target = "contact", source = "contact")
+    @Mapping(target = "editedAt", source = "message.editedAt")
+    @Mapping(target = "forwarded", source = "message.forwarded")
+    @Mapping(target = "system", source = "message.system")
+    @Mapping(target = "poll", source = "poll")
     ChatDtos.Message toMessage(ChatMessage message, String body, String authorAvatarUrl, boolean retracted,
             List<ChatDtos.Attachment> attachments, List<ChatDtos.Mention> mentions, boolean mentionsMe,
             boolean canRetract, boolean canRestore, ChatDtos.Reply replyTo, List<ChatDtos.Reaction> reactions,
-            ChatDtos.Person contact);
+            ChatDtos.Person contact, boolean starred, ChatDtos.Poll poll, Instant editableUntil);
 
     ChatDtos.Attachment toAttachment(ChatAttachmentRepository.Summary summary);
 }

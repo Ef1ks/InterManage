@@ -2,15 +2,9 @@ import { router } from 'expo-router'
 import { Pressable, Text, View } from 'react-native'
 
 import { CheckIcon, ChevronRightIcon } from '@/components/icons'
+import { plural } from '@/lib/format'
 import { useTaskCounts } from '@/lib/tasks'
 import { useTheme } from '@/lib/theme'
-
-function tasksWord(count: number) {
-  const ones = count % 10
-  const tens = count % 100
-  if (count === 1) return 'zadanie'
-  return ones >= 2 && ones <= 4 && (tens < 12 || tens > 14) ? 'zadania' : 'zadań'
-}
 
 /**
  * Na ekranie głównym, gdy coś czeka: moje zadania do zrobienia, a u zlecającego wykonane czekające na przyjęcie.
@@ -23,7 +17,8 @@ export function TasksCard({ storeId }: { storeId: string }) {
   const waiting = data?.waiting ?? 0
   if (open === 0 && waiting === 0) return null
 
-  const title = open > 0 ? `${open} ${tasksWord(open)} do zrobienia` : `${waiting} do przyjęcia`
+  const title =
+    open > 0 ? `${open} ${plural(open, 'zadanie', 'zadania', 'zadań')} do zrobienia` : `${waiting} do przyjęcia`
   const detail =
     open > 0 && waiting > 0
       ? `I ${waiting} wykonanych czeka na Twoje przyjęcie.`

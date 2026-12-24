@@ -65,6 +65,13 @@
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-info: var(--info);
+  --color-chat-out: var(--chat-out);
+  --color-chat-in: var(--chat-in);
+  --color-chat-meta: var(--chat-meta);
+  --color-chat-tick: var(--chat-tick);
+  --color-chat-accent: var(--chat-accent);
+  --color-chat-accent-hover: var(--chat-accent-hover);
+  --color-chat-accent-foreground: var(--chat-accent-foreground);
   /* Mocny ease-out dla interakcji (wejścia, pływające etykiety, nacisk przycisku). */
   --ease-snappy: cubic-bezier(0.23, 1, 0.32, 1);
 }
@@ -114,6 +121,16 @@
   --brand: #c71e2e;
   --brand-hover: #a81826;
   --brand-foreground: #ffffff;
+  /* Czat jak w WhatsAppie: moje dymki zielone, cudze białe, tapeta beżowa, wyświetlone ptaszki niebieskie. */
+  --chat-out: #d9fdd3;
+  --chat-in: #ffffff;
+  --chat-meta: #54656f;
+  --chat-tick: #0277b5;
+  --chat-accent: #00805f;
+  --chat-accent-hover: #006e52;
+  --chat-accent-foreground: #ffffff;
+  --chat-wallpaper: #efeae2;
+  --chat-doodle: rgb(92 72 40 / 0.1);
 }
 
 /*
@@ -163,6 +180,15 @@
   --brand: #d62839;
   --brand-hover: #e03a4a;
   --brand-foreground: #ffffff;
+  --chat-out: #144d37;
+  --chat-in: #23272b;
+  --chat-meta: #a9b8b1;
+  --chat-tick: #53bdeb;
+  --chat-accent: #21c063;
+  --chat-accent-hover: #35d077;
+  --chat-accent-foreground: #0b0c0e;
+  --chat-wallpaper: #0f1214;
+  --chat-doodle: rgb(255 255 255 / 0.05);
 }
 
 /* Zmiana motywu przenika (useThemeChoice w lib/theme.ts) zamiast skakać jasnością całego ekranu. */
@@ -828,6 +854,51 @@ input::-ms-clear {
   animation: chat-typing 1s ease-in-out infinite;
 }
 
+/* Tapeta rozmowy: kolor motywu, a na nim rysunki ze sklepu (maska, więc kolor kreski idzie za motywem aplikacji). */
+.chat-wallpaper {
+  background-color: var(--chat-wallpaper);
+}
+.chat-wallpaper::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-color: var(--chat-doodle);
+  mask-image: url('/chat-doodle.svg');
+  mask-size: 22rem;
+}
+
+/* Ogonek pierwszego dymku osoby: mały trójkąt przy górnym rogu, w kolorze dymka. */
+.chat-tail-in,
+.chat-tail-out {
+  position: relative;
+}
+.chat-tail-in::before,
+.chat-tail-out::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  width: 0.5rem;
+  height: 0.75rem;
+  background-color: inherit;
+}
+.chat-tail-in::before {
+  right: calc(100% - 1px);
+  clip-path: polygon(0 0, 100% 0, 100% 100%);
+}
+.chat-tail-out::before {
+  left: calc(100% - 1px);
+  clip-path: polygon(0 0, 100% 0, 0 100%);
+}
+
+.chat-recording-dot {
+  animation: chat-recording 1.2s ease-in-out infinite;
+}
+@keyframes chat-recording {
+  50% {
+    opacity: 0.25;
+  }
+}
+
 /*
  * Zwinięte okienko czatu po nowej wiadomości: tło paska miga niebieskim, aż ktoś je rozwinie. Przy ograniczonym ruchu
  * zostaje stały kolor.
@@ -858,7 +929,7 @@ input::-ms-clear {
 @keyframes chat-message-flash {
   0%,
   30% {
-    background-color: color-mix(in oklab, var(--primary) 18%, transparent);
+    background-color: color-mix(in oklab, var(--chat-accent) 32%, transparent);
   }
   100% {
     background-color: transparent;
@@ -885,5 +956,8 @@ input::-ms-clear {
   .chat-typing-dot {
     animation: none;
     opacity: 0.6;
+  }
+  .chat-recording-dot {
+    animation: none;
   }
 }

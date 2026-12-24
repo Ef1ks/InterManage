@@ -52,6 +52,10 @@ public class ChatConversation {
     @Column(name = "last_message_at")
     private Instant lastMessageAt;
 
+    /** Piszą tylko zarządzający czatem; pozostali czytają i reagują. */
+    @Column(name = "admins_only_post", nullable = false)
+    private boolean adminsOnlyPost;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "deleted_by")
     private AppUser deletedBy;
@@ -96,6 +100,14 @@ public class ChatConversation {
         return description;
     }
 
+    public void restrictPosting(boolean adminsOnly) {
+        this.adminsOnlyPost = adminsOnly;
+    }
+
+    public boolean isAdminsOnlyPost() {
+        return adminsOnlyPost;
+    }
+
     public void touch(Instant at) {
         this.lastMessageAt = at;
     }
@@ -132,6 +144,12 @@ public class ChatConversation {
 
     public AppUser getCreatedBy() {
         return createdBy;
+    }
+
+    /** Rozmowa z samym sobą (notatki, „Ty”): para z tym samym kontem po obu stronach. */
+    public boolean isSelf() {
+        return directKey != null && directKey.substring(0, directKey.indexOf(':'))
+                .equals(directKey.substring(directKey.indexOf(':') + 1));
     }
 
     public Instant getCreatedAt() {

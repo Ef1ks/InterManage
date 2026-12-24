@@ -1,11 +1,8 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { MessagesSquareIcon, PlusIcon, SettingsIcon, UsersRoundIcon } from 'lucide-react'
+import { MessagesSquareIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
-import { LoadingPanel } from '@/components/LoadingPanel'
-import { SearchInput } from '@/components/SearchInput'
-import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { hasPermission, useCurrentUser } from '@/features/auth/api'
 import { useCurrentStore } from '@/features/stores/current-store'
@@ -16,19 +13,19 @@ import { cn } from '@/lib/utils'
 
 import { useChatActions, useChatUnread, useConversations, useThread } from './api'
 import { ChatNotificationsPrompt, ChatPreferencesDialog } from './ChatPreferencesDialog'
+import { ChatSidebar } from './ChatSidebar'
 import { ChatTasksBar } from './ChatTasksBar'
-import { ChatThread } from './ChatThread'
+import { ChatThread, type InfoView } from './ChatThread'
 import { ConversationInfo } from './ConversationInfo'
-import { conversationTitle } from './format'
-import { ConversationSections, useLiveTyping, useMutedChats } from './conversation-list'
+import { useLiveTyping } from './conversation-list'
 import { GroupDialog } from './GroupDialog'
 import { CONVERSATION_PARAM } from './notifications'
 import { PeoplePanel } from './PeoplePanel'
 import { ProfileDialogHost } from './profile'
 
 /**
- * Czat firmowy: po lewej rozmowy (najpierw bieżącego sklepu, niżej niezależne od sklepu i z innych sklepów, w każdej
- * części grupy przed rozmowami z osobami), w środku rozmowa, po prawej osoby sklepu (w pracy i pozostali).
+ * Czat firmowy: po lewej rozmowy (przypięte na górze, dalej od najświeższej), w środku rozmowa, po prawej osoby sklepu
+ * (w pracy i pozostali) albo informacje o rozmowie.
  */
 export function ChatPage() {
   const me = useCurrentUser()
@@ -36,17 +33,15 @@ export function ChatPage() {
   const storeId = store?.id
   const [params, setParams] = useSearchParams()
   const selected = params.get(CONVERSATION_PARAM)
-  const { data: conversations, isPending } = useConversations(storeId)
-  const [query, setQuery] = useState('')
+  const { data: conversations } = useConversations(storeId)
   const [groupDialog, setGroupDialog] = useState<{ group?: ChatConversation; members?: ChatPerson[] } | null>(null)
   const [peopleOpen, setPeopleOpen] = useState(false)
   const [preferencesOpen, setPreferencesOpen] = useState(false)
   // Panel informacji należy do rozmowy: po przejściu do innej się zamyka.
-  const [infoFor, setInfoFor] = useState<string | null>(null)
-  const infoOpen = infoFor !== null && infoFor === selected
+  const [info, setInfo] = useState<{ conversationId: string; view: InfoView } | null>(null)
+  const infoOpen = info !== null && info.conversationId === selected
   // Od xl panel stoi w prawej kolumnie (jak w xl-grid-cols), niżej jako okno.
   const wide = useMediaQuery('(min-width: 80rem)')
-  const muted = useMutedChats()
   const typing = useLiveTyping()
   const { direct } = useChatActions()
   // Panel osób idzie za otwartą rozmową: jej sklep i (poza czatem całego sklepu) tylko jej członkowie.
@@ -82,61 +77,26 @@ export function ChatPage() {
   const canCompanyGroup =
     me.owner || Object.values(me.storePermissions).some((permissions) => permissions.CHAT === 'EDIT')
 
-  const filtered = useMemo(() => {
-    const text = query.trim().toLowerCase()
-    return (conversations ?? []).filter((conversation) => conversationTitle(conversation).toLowerCase().includes(text))
-  }, [conversations, query])
-
   if (!storeId) return null
 
   return (
     <div data-wide-page data-fit-page className="flex min-h-0 flex-1 flex-col">
-      <ChatTasksBar storeId={storeId} />
-      <ChatNotificationsPrompt />
-      <div className="grid h-[calc(100svh-5.5rem)] min-h-0 flex-1 overflow-hidden rounded-xl border bg-card lg:h-auto lg:grid-cols-[19rem_minmax(0,1fr)] xl:grid-cols-[19rem_minmax(0,1fr)_17rem]">
+      {/* Na wąskim ekranie otwarta rozmowa zajmuje cały ekran, a zadania są przy liście rozmów. */}
+      <div className={cn(selected && 'max-lg:hidden')}>
+        <ChatTasksBar storeId={storeId} />
+        <ChatNotificationsPrompt />
+      </div>
+      <div className="grid h-[calc(100svh-5.5rem)] min-h-0 flex-none grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-hidden rounded-xl border bg-card lg:h-auto lg:flex-1 lg:grid-cols-[21rem_minmax(0,1fr)] xl:grid-cols-[22rem_minmax(0,1fr)_18rem]">
         <aside className={cn('flex min-h-0 flex-col border-r', selected && 'hidden lg:flex')}>
-          <div className="flex items-center gap-2 px-3 pt-3 pb-2">
-            <h1 className="flex-1 text-lg font-semibold">Czat</h1>
-            {(canStoreGroup || canCompanyGroup) && (
-              <Button variant="outline" size="sm" onClick={() => setGroupDialog({})}>
-                <PlusIcon data-icon="inline-start" />
-                Grupa
-              </Button>
-            )}
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Ustawienia czatu"
-              title="Ustawienia czatu: dźwięk, powiadomienia, odczyty, wyciszone"
-              onClick={() => setPreferencesOpen(true)}
-            >
-              <SettingsIcon />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className="xl:hidden"
-              aria-label="Osoby w sklepie"
-              onClick={() => setPeopleOpen(true)}
-            >
-              <UsersRoundIcon />
-            </Button>
-          </div>
-          <SearchInput value={query} onChange={setQuery} placeholder="Szukaj rozmowy" className="mx-3 mb-2" />
-          <div className="min-h-0 flex-1 overflow-y-auto pb-3">
-            {isPending ? (
-              <LoadingPanel className="mx-3 h-64 rounded-xl" />
-            ) : (
-              <ConversationSections
-                conversations={filtered}
-                meId={me.id}
-                selected={selected}
-                typing={typing}
-                muted={muted}
-                onSelect={select}
-              />
-            )}
-          </div>
+          <ChatSidebar
+            storeId={storeId}
+            selected={selected}
+            typing={typing}
+            onSelect={select}
+            onNewGroup={canStoreGroup || canCompanyGroup ? () => setGroupDialog({}) : undefined}
+            onPreferences={() => setPreferencesOpen(true)}
+            onPeople={() => setPeopleOpen(true)}
+          />
         </aside>
         <section className={cn('min-h-0', !selected && 'hidden lg:block')}>
           {selected ? (
@@ -146,24 +106,26 @@ export function ChatPage() {
               typingNow={typing.get(selected) ?? []}
               onBack={() => select(null)}
               onTogglePeople={() => setPeopleOpen(true)}
-              onOpenInfo={() => setInfoFor(selected)}
+              onOpenInfo={(view) => setInfo({ conversationId: selected, view })}
+              onOpenConversation={select}
             />
           ) : (
-            <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-muted-foreground">
-              <MessagesSquareIcon className="size-10 opacity-40" />
-              <p className="text-sm">Wybierz rozmowę albo kliknij osobę po prawej, żeby do niej napisać.</p>
+            <div className="flex h-full flex-col items-center justify-center gap-2 bg-muted/50 p-6 text-center text-muted-foreground">
+              <MessagesSquareIcon className="size-12 opacity-40" strokeWidth={1.5} />
+              <p className="text-sm">Wybierz rozmowę z listy albo zacznij nową.</p>
             </div>
           )}
         </section>
         <aside className="hidden min-h-0 border-l xl:block">
           {infoOpen && selected ? (
             <ConversationInfo
-              key={selected}
+              key={`${selected}:${info?.view}`}
               conversationId={selected}
-              onClose={() => setInfoFor(null)}
+              initialView={info?.view}
+              onClose={() => setInfo(null)}
               onManage={(group, members) => setGroupDialog({ group, members })}
               onOpenConversation={(id) => {
-                setInfoFor(null)
+                setInfo(null)
                 select(id)
               }}
             />
@@ -197,20 +159,21 @@ export function ChatPage() {
       </Dialog>
 
       {/* Poniżej szerokiego ekranu panel informacji jako okno (szeroki ma go w prawej kolumnie). */}
-      <Dialog open={infoOpen && !wide} onOpenChange={(next) => !next && setInfoFor(null)}>
+      <Dialog open={infoOpen && !wide} onOpenChange={(next) => !next && setInfo(null)}>
         <DialogContent className="h-[85svh] p-0 sm:max-w-md" showCloseButton={false}>
           <DialogTitle className="sr-only">Informacje o rozmowie</DialogTitle>
           {selected && (
             <ConversationInfo
-              key={selected}
+              key={`${selected}:${info?.view}`}
               conversationId={selected}
-              onClose={() => setInfoFor(null)}
+              initialView={info?.view}
+              onClose={() => setInfo(null)}
               onManage={(group, members) => setGroupDialog({ group, members })}
               onOpenConversation={(id) => {
-                setInfoFor(null)
+                setInfo(null)
                 select(id)
               }}
-              onJumped={() => setInfoFor(null)}
+              onJumped={() => setInfo(null)}
             />
           )}
         </DialogContent>

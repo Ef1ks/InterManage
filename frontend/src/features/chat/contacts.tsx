@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { ContactRoundIcon, MessageCircleIcon } from 'lucide-react'
+import { MessageCircleIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { LoadingPanel } from '@/components/LoadingPanel'
 import { SearchInput } from '@/components/SearchInput'
@@ -10,34 +10,29 @@ import { UserAvatar } from '@/components/UserAvatar'
 import { useCurrentStore } from '@/features/stores/current-store'
 import { ApiError } from '@/lib/api'
 import type { ChatPerson } from '@/lib/types'
-import { cn } from '@/lib/utils'
 import { useCandidates, useChatActions } from './api'
 import { CHAT_PATH, CONVERSATION_PARAM } from './notifications'
 import { openProfile } from './profile'
 
 /**
- * Przycisk „Wyślij kontakt” przy polu wiadomości: okno z osobami ze wszystkich moich sklepów, klik wysyła kartę osoby.
- * Odbiorca może z karty napisać do tej osoby, także gdy nie ma z nią wspólnego sklepu.
+ * Okno „Wyślij kontakt”: osoby ze wszystkich moich sklepów, klik wysyła kartę osoby. Odbiorca może z karty napisać do
+ * tej osoby, także gdy nie ma z nią wspólnego sklepu.
  */
-export function ContactPickerButton({ conversationId }: { conversationId: string }) {
-  const [open, setOpen] = useState(false)
+export function ContactPickerDialog({
+  conversationId,
+  open,
+  onOpenChange,
+}: {
+  conversationId: string
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
   return (
-    <>
-      <Button
-        variant="ghost"
-        size="icon-lg"
-        aria-label="Wyślij kontakt"
-        title="Wyślij kontakt do osoby, żeby inni mogli do niej napisać"
-        onClick={() => setOpen(true)}
-      >
-        <ContactRoundIcon />
-      </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-md">
-          {open && <ContactPicker conversationId={conversationId} onDone={() => setOpen(false)} />}
-        </DialogContent>
-      </Dialog>
-    </>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        {open && <ContactPicker conversationId={conversationId} onDone={() => onOpenChange(false)} />}
+      </DialogContent>
+    </Dialog>
   )
 }
 
@@ -99,7 +94,7 @@ function ContactPicker({ conversationId, onDone }: { conversationId: string; onD
 }
 
 /** Karta wysłanego kontaktu w dymku: zdjęcie i imię (klik = profil z telefonem) oraz „Napisz”. */
-export function ContactCard({ person, mine, meId }: { person: ChatPerson; mine: boolean; meId: string }) {
+export function ContactCard({ person, meId }: { person: ChatPerson; meId: string }) {
   const storeId = useCurrentStore()?.id
   const { direct } = useChatActions()
   const navigate = useNavigate()
@@ -113,12 +108,7 @@ export function ContactCard({ person, mine, meId }: { person: ChatPerson; mine: 
       },
     )
   return (
-    <span
-      className={cn(
-        '-mx-1.5 mt-0.5 flex w-64 max-w-full flex-col gap-2 rounded-xl p-2 not-italic no-underline',
-        mine ? 'bg-primary-foreground/15' : 'bg-background/70',
-      )}
-    >
+    <span className="-mx-0.5 mt-0.5 flex w-64 max-w-full flex-col gap-2 rounded-md bg-black/5 p-2 no-underline not-italic dark:bg-white/7">
       <button
         type="button"
         onClick={() => openProfile(person.id)}
@@ -127,19 +117,11 @@ export function ContactCard({ person, mine, meId }: { person: ChatPerson; mine: 
         <UserAvatar name={person.name} url={person.avatarUrl} className="size-10 text-sm" />
         <span className="flex min-w-0 flex-col">
           <span className="truncate font-semibold">{person.name}</span>
-          <span className={cn('text-xs', mine ? 'text-primary-foreground/75' : 'text-muted-foreground')}>
-            Kontakt · pokaż profil
-          </span>
+          <span className="text-xs text-chat-meta">Kontakt · pokaż profil</span>
         </span>
       </button>
       {person.id !== meId && (
-        <Button
-          size="sm"
-          variant={mine ? 'secondary' : 'outline'}
-          loading={direct.isPending}
-          onClick={write}
-          className="w-full"
-        >
+        <Button size="sm" variant="outline" loading={direct.isPending} onClick={write} className="w-full">
           <MessageCircleIcon />
           Napisz
         </Button>

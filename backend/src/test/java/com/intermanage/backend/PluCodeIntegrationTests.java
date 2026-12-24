@@ -292,6 +292,14 @@ class PluCodeIntegrationTests {
                 select count(*) = 1 from agent_macro_jobs where store_id = ?::uuid and kind = 'PENDING_LABELS'""",
                 Boolean.class, storeId));
 
+        // Cenówki z telefonu: tylko gotowych kodów, w jednym pliku dla komputera sklepu.
+        batch("/labels", "{\"ids\":[\"" + ids.get(0) + "\",\"" + ids.get(2) + "\"]}").andExpect(status().isConflict());
+        batch("/labels", "{\"ids\":[\"" + ids.get(0) + "\",\"" + ids.get(1) + "\"]}").andExpect(status().isNoContent());
+        assertThat(jdbc.queryForList("""
+                select convert_from(content, 'UTF8') from store_file_queue
+                where store_id = ?::uuid and file_name like 'ETIQUETTE%'""", String.class, storeId))
+                .containsExactly(codes.get(0) + "0001\r\n" + codes.get(1) + "0001\r\n");
+
         batch("/retry", "{\"ids\":[\"" + ids.get(0) + "\"]}").andExpect(status().isConflict());
         batch("/retry", "{\"ids\":[\"" + ids.get(2) + "\",\"" + ids.get(4) + "\"]}").andExpect(status().isOk());
         String again = macroJob(ids.get(2));

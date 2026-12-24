@@ -322,6 +322,12 @@ PUT /conversations/{id}/description | Zmiana opisu rozmowy
 PUT /conversations/{id}/theme | Zmiana motywu rozmowy
 GET /conversations/{id}/media | Zdjęcia i pliki rozmowy
 GET /conversations/{id}/search | Wyszukiwanie w rozmowie
+GET /search | Wyszukiwanie we wszystkich rozmowach
+PUT /conversations/{id}/state | Przypięcie, archiwum albo oznaczenie rozmowy
+PUT /conversations/{id}/posting | Zmiana, kto pisze w grupie
+POST /conversations/{id}/leave | Opuszczenie grupy
+POST /conversations/{id}/rejoin | Powrót do opuszczonej grupy
+POST /conversations/{id}/polls | Nowa ankieta w rozmowie
 PUT /conversations/{id}/logo | Zmiana logo rozmowy
 DELETE /conversations/{id}/logo | Usunięcie logo rozmowy
 POST /conversations/{id}/logo/{logoId}/restore | Przywrócenie logo rozmowy
@@ -345,8 +351,17 @@ POST /conversations/{id}/typing | Pisze…
 POST /messages/{id}/retract | Cofnięcie wiadomości
 POST /messages/{id}/reactions | Reakcja na wiadomość
 POST /messages/{id}/restore | Przywrócenie wiadomości
+POST /messages/{id}/votes | Głos w ankiecie
+PUT /messages/{id} | Zmiana treści wiadomości
+PUT /messages/{id}/pin | Przypięcie wiadomości
+DELETE /messages/{id}/pin | Odpięcie wiadomości
+POST /forward | Przekazanie wiadomości dalej
+GET /starred | Wiadomości z gwiazdką
+PUT /starred | Gwiazdka przy wiadomości
+POST /hidden | Usunięcie wiadomości u siebie
+POST /hidden/restore | Przywrócenie wiadomości usuniętej u siebie
 GET /attachments/{id} | Pobranie załącznika
-GET /attachments/{id}/view | Zdjęcie z rozmowy
+GET /attachments/{id}/view | Zdjęcie, film albo głosówka z rozmowy
 POST /presence | Obecność (co minutę) @auto
 GET ~/chat/people | Osoby sklepu
 GET ~/chat/candidates | Osoby do nowej rozmowy
@@ -900,6 +915,7 @@ GET /{id} | Zlecenie kodu PLU
 POST | Założenie kodu PLU
 POST /batch | Założenie kilku kodów PLU
 POST /retry | Ponowienie kilku kodów PLU
+POST /labels | Cenówki kodów PLU na komputer sklepu
 POST /{id}/retry | Ponowienie kodu PLU
 POST /{id}/cancel | Anulowanie kodu PLU
 POST /{id}/restore | Przywrócenie kodu PLU
@@ -1394,8 +1410,10 @@ POST /senders/{senderId}/restore | Przywrócenie hurtowni do ofert
 GET | Asystent AI: rozmowy
 GET /conversations/{conversationId} | Rozmowa z asystentem AI
 POST /ask | Pytanie do asystenta AI
+POST /quick | Szybkie polecenie asystenta z kodem artykułu (bez modelu AI)
 GET /photos/{photoId} | Zdjęcie z rozmowy z asystentem AI
 PUT /conversations/{conversationId}/messages/{messageId}/answered | Odpowiedź „Nie” na pytanie asystenta AI
+GET /conversations/{conversationId}/messages/{messageId}/reports/{index} | Raport z odpowiedzi asystenta AI w telefonie
 DELETE /conversations/{conversationId} | Usunięcie rozmowy z asystentem AI
 POST /conversations/{conversationId}/restore | Przywrócenie rozmowy z asystentem AI
 
@@ -1423,6 +1441,12 @@ POST | Usunięcie artykułu z asystenta AI, też z dopięciem jego kodów do inn
 POST /{id}/retry | Ponowienie usunięcia artykułu z asystenta
 POST /{id}/cancel | Anulowanie usunięcia artykułu z asystenta
 POST /{id}/restore | Przywrócenie usunięcia artykułu z asystenta
+
+== Protokoły z asystenta | ~/store-protocols
+POST | Protokół z asystenta AI: straty, reprezentacja, potrzeby sklepu, reklama, darowizna (makro na komputerze sklepu)
+POST /{id}/retry | Ponowienie protokołu z asystenta
+POST /{id}/cancel | Anulowanie protokołu z asystenta
+POST /{id}/restore | Przywrócenie protokołu z asystenta
 
 == MM z asystenta | ~/transfer-notes
 GET /sources | Lista MM do wycofania albo poprawy

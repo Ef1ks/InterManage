@@ -1,9 +1,22 @@
-import { createContext, use, useState, type ReactNode } from 'react'
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'
+import { useState } from 'react'
+import { Pressable, StyleSheet, Text, View } from 'react-native'
 
+import {
+  Action,
+  Actions,
+  ArticleName,
+  Failure,
+  NO_EDIT,
+  QuestionCard,
+  Rows,
+  Status,
+  Title,
+  useProposals,
+  waitingLabel,
+} from '@/components/assistant-parts'
+import { CheckIcon } from '@/components/icons'
 import { LinkArticleSheet } from '@/components/LinkArticleSheet'
 import { NewArticleSheet } from '@/components/NewArticleSheet'
-import { CheckIcon } from '@/components/icons'
 import { Badge, Button, Card, Muted, type BadgeTone } from '@/components/ui'
 import {
   codeLinkWorking,
@@ -17,110 +30,29 @@ import {
   type PluCode,
   type PluProposal,
 } from '@/lib/assistant'
+import { taskApi } from '@/lib/assistant-tasks'
 import { quantity } from '@/lib/format'
 import { useTheme } from '@/lib/theme'
-
-/**
- * Co propozycje biorą z ekranu rozmowy: sklep, prawo zatwierdzania (edycja Wprowadzania danych), trwające żądanie
- * i jego uruchomienie. `run` pokazuje błąd i odświeża rozmowę, a `undo` daje pasek „Przywróć”.
- */
-export type ProposalContext = {
-  storeId: string
-  canEdit: boolean
-  /** Klucz trwającego żądania; w tym czasie pozostałe przyciski czekają. */
-  busy: string | null
-  run: (key: string, action: () => Promise<unknown>, undo?: { label: string; action: () => Promise<unknown> }) => void
-  refresh: () => void
-}
-
-const Context = createContext<ProposalContext | null>(null)
-export const ProposalProvider = Context.Provider
-
-function useProposals() {
-  const context = use(Context)
-  if (!context) throw new Error('useProposals poza ProposalProvider')
-  return context
-}
-
-const NO_EDIT = 'Zatwierdza osoba z edycją Wprowadzania danych.'
-
-function Title({ children }: { children: ReactNode }) {
-  const t = useTheme()
-  return <Text style={{ color: t.text, fontSize: 16, fontWeight: '700' }}>{children}</Text>
-}
-
-function ArticleName({
-  article,
-}: {
-  article: { itm8: string; name: string | null; brand?: string | null; newArticle?: boolean | null }
-}) {
-  const t = useTheme()
-  return (
-    <View style={{ flexShrink: 1, gap: 1 }}>
-      <Text style={{ color: t.text, fontSize: 15, fontWeight: '600' }}>
-        {[article.name ?? article.itm8, article.brand].filter(Boolean).join(' - ')}
-      </Text>
-      <Muted>{article.newArticle ? `Nowy artykuł, EAN ${article.itm8}` : `ITM8 ${article.itm8}`}</Muted>
-    </View>
-  )
-}
-
-function Status({ tone, working, children }: { tone: BadgeTone; working?: boolean; children: string }) {
-  const t = useTheme()
-  return (
-    <View style={styles.status} accessibilityLiveRegion="polite">
-      <Badge tone={tone}>{children}</Badge>
-      {working ? <ActivityIndicator size="small" color={t.mutedText} /> : null}
-    </View>
-  )
-}
-
-/** Mały przycisk pod stanem zlecenia (Ponów, Anuluj…). */
-function Action({ id, title, strong, onPress }: { id: string; title: string; strong?: boolean; onPress: () => void }) {
-  const t = useTheme()
-  const { busy } = useProposals()
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={busy !== null}
-      accessibilityRole="button"
-      style={({ pressed }) => [
-        styles.action,
-        {
-          backgroundColor: strong ? t.primary : t.muted,
-          opacity: busy !== null && busy !== id ? 0.5 : pressed ? 0.8 : 1,
-        },
-      ]}
-    >
-      {busy === id ? (
-        <ActivityIndicator size="small" color={strong ? t.primaryText : t.text} />
-      ) : (
-        <Text style={{ color: strong ? t.primaryText : t.text, fontSize: 14, fontWeight: '600' }}>{title}</Text>
-      )}
-    </Pressable>
-  )
-}
-
-const Failure = ({ children }: { children: string }) => {
-  const t = useTheme()
-  return <Text style={{ color: t.danger, fontSize: 14, lineHeight: 19 }}>{children}</Text>
-}
 
 // ---------------------------------------------------------------- Kody do dopięcia
 
 type CodeGroup = { ean: string; proposals: CodeProposal[]; link: CodeLink | null }
 
-/** Kody z odpowiedzi: zatwierdzone ze stanem makra, pozostałe w jednym pytaniu z jednym „Tak”. */
-export function CodeProposals({ proposals }: { proposals: CodeProposal[] }) {
-  const { storeId, canEdit, busy, run } = useProposals()
+/** Propozycje tego samego kodu razem: osoba wybiera z nich jeden artykuł. */
+function byCode(proposals: CodeProposal[]): CodeGroup[] {
   const byEan = new Map<string, CodeProposal[]>()
   for (const proposal of proposals) byEan.set(proposal.ean, [...(byEan.get(proposal.ean) ?? []), proposal])
-  const groups: CodeGroup[] = [...byEan].map(([ean, group]) => ({
+  return [...byEan].map(([ean, group]) => ({
     ean,
     proposals: group,
     link: group.find((proposal) => proposal.link)?.link ?? null,
   }))
-  const pending = groups.filter((group) => !group.link)
+}
+
+/** Zatwierdzone kody ze stanem makra; kilka nieudanych da się ponowić naraz. */
+export function CodeTiles({ proposals }: { proposals: CodeProposal[] }) {
+  const { storeId, canEdit, busy, run } = useProposals()
+  const groups = byCode(proposals)
   const failed = groups.flatMap(({ link }) => (link?.status === 'FAILED' ? [link.id] : []))
   const retryKey = `kody-ponow:${failed[0] ?? ''}`
   return (
@@ -134,10 +66,12 @@ export function CodeProposals({ proposals }: { proposals: CodeProposal[] }) {
           onPress={() => run(retryKey, () => proposalApi.retryLinks(storeId, failed))}
         />
       ) : null}
-      {pending.length > 0 ? <CodeQuestion groups={pending} /> : null}
     </>
   )
 }
+
+/** Wzór kodu wagi producenta (zera w miejscu wagi): kasa czyta po nim każdą paczkę. Kody 20 i 24 nadaje sklep. */
+const producerWeightCode = (ean: string) => /^2[1-35-9]\d{5}0{6}$/.test(ean)
 
 function CodeLine({
   ean,
@@ -152,6 +86,7 @@ function CodeLine({
       <Text selectable style={{ color: t.text, fontSize: 15, fontVariant: ['tabular-nums'] }}>
         {ean}
       </Text>
+      {producerWeightCode(ean) ? <Badge tone="info">kod wagi producenta</Badge> : null}
       {traits.priceFactor != null ? (
         <Badge tone="promo">
           −{Math.round((1 - traits.priceFactor) * 100)}% (cena × {quantity(traits.priceFactor)})
@@ -164,9 +99,11 @@ function CodeLine({
   )
 }
 
-function CodeQuestion({ groups }: { groups: CodeGroup[] }) {
+/** „Dopiąć kod?”: wszystkie kody odpowiedzi razem, przy kilku propozycjach kodu wybór artykułu. */
+export function CodeQuestion({ messageId, proposals }: { messageId: string; proposals: CodeProposal[] }) {
   const t = useTheme()
-  const { storeId, canEdit, busy, run } = useProposals()
+  const { storeId, canEdit, run } = useProposals()
+  const groups = byCode(proposals)
   const [chosen, setChosen] = useState<Record<string, string>>({})
   const pick = (group: CodeGroup) =>
     group.proposals.find((proposal) => proposal.itm8 === chosen[group.ean]) ?? group.proposals[0]
@@ -177,80 +114,94 @@ function CodeQuestion({ groups }: { groups: CodeGroup[] }) {
   const key = `kody:${groups[0].ean}`
 
   return (
-    <Card>
-      <Title>
-        {promo
+    <QuestionCard
+      messageId={messageId}
+      kind="CODES"
+      title={
+        promo
           ? many
             ? `Dodać kody promocyjne (${groups.length})?`
             : 'Dodać kod promocyjny?'
           : choice
-            ? 'Do którego artykułu dopiąć?'
+            ? many
+              ? 'Do których artykułów dopiąć kody?'
+              : 'Do którego artykułu dopiąć kod?'
             : many
               ? `Dopiąć kody (${groups.length})?`
-              : 'Dopiąć kod?'}
-      </Title>
-      {groups.map((group, index) => (
-        <View key={group.ean} style={[{ gap: 8 }, index > 0 && [styles.separated, { borderColor: t.border }]]}>
-          <CodeLine ean={group.ean} traits={{ ...pick(group), noDeposit: noDeposit(group) }} />
-          {group.proposals.length > 1 ? (
-            group.proposals.map((proposal) => {
-              const selected = pick(group).itm8 === proposal.itm8
-              return (
-                <Pressable
-                  key={proposal.itm8}
-                  onPress={() => setChosen((current) => ({ ...current, [group.ean]: proposal.itm8 }))}
-                  disabled={!canEdit}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected }}
-                  style={[styles.choice, { borderColor: selected ? t.text : t.border, borderWidth: selected ? 2 : 1 }]}
-                >
-                  <View style={{ flex: 1 }}>
-                    <ArticleName article={proposal} />
-                  </View>
-                  {selected ? <CheckIcon color={t.text} size={18} /> : null}
-                </Pressable>
-              )
-            })
-          ) : (
-            <ArticleName article={group.proposals[0]} />
-          )}
-          {pick(group).movedFrom ? (
-            <Text style={{ color: t.text, fontSize: 14, lineHeight: 19 }}>
-              Komputer sklepu usunie ten kod z artykułu {pick(group).movedFrom} i dopnie go tutaj.
-            </Text>
-          ) : null}
-        </View>
-      ))}
-      {canEdit ? (
-        <Button
-          title={
-            promo ? (many ? 'Tak, dodaj wszystkie' : 'Tak, dodaj') : many ? 'Tak, dopnij wszystkie' : 'Tak, dopnij'
-          }
-          loading={busy === key}
-          disabled={busy !== null && busy !== key}
-          onPress={() =>
-            run(key, () =>
-              proposalApi.linkCodes(
-                storeId,
-                groups.map((group) => ({
-                  itm8: pick(group).itm8,
-                  ean: group.ean,
-                  noDeposit: noDeposit(group),
-                  salePack: pick(group).salePack,
-                  priceFactor: pick(group).priceFactor,
-                  moved: !!pick(group).movedFrom,
-                })),
-              ),
-            )
-          }
-        />
-      ) : (
-        <Muted>{NO_EDIT}</Muted>
-      )}
-      <Muted style={{ lineHeight: 18 }}>
-        Komputer sklepu dopisze {many ? 'kody' : 'kod'} w Mercalys, wydrukuje oczekujące etykiety i wyśle ceny na kasy.
-      </Muted>
-    </Card>
+              : 'Dopiąć kod?'
+      }
+      confirm={
+        canEdit
+          ? {
+              id: key,
+              title: promo
+                ? many
+                  ? 'Tak, dodaj wszystkie'
+                  : 'Tak, dodaj'
+                : many
+                  ? 'Tak, dopnij wszystkie'
+                  : 'Tak, dopnij',
+              onPress: () =>
+                run(key, () =>
+                  proposalApi.linkCodes(
+                    storeId,
+                    groups.map((group) => ({
+                      itm8: pick(group).itm8,
+                      ean: group.ean,
+                      noDeposit: noDeposit(group),
+                      salePack: pick(group).salePack,
+                      priceFactor: pick(group).priceFactor,
+                      moved: !!pick(group).movedFrom,
+                    })),
+                  ),
+                ),
+            }
+          : null
+      }
+      note={
+        canEdit
+          ? `Komputer sklepu dopisze ${many ? 'kody' : 'kod'} w Mercalys, wydrukuje oczekujące etykiety i wyśle ceny na kasy.`
+          : NO_EDIT
+      }
+    >
+      <Rows>
+        {groups.map((group) => (
+          <View key={group.ean} style={styles.group}>
+            <CodeLine ean={group.ean} traits={{ ...pick(group), noDeposit: noDeposit(group) }} />
+            {group.proposals.length > 1 ? (
+              group.proposals.map((proposal) => {
+                const selected = pick(group).itm8 === proposal.itm8
+                return (
+                  <Pressable
+                    key={proposal.itm8}
+                    onPress={() => setChosen((current) => ({ ...current, [group.ean]: proposal.itm8 }))}
+                    disabled={!canEdit}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected }}
+                    style={[
+                      styles.choice,
+                      { borderColor: selected ? t.text : t.border, borderWidth: selected ? 2 : 1 },
+                    ]}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <ArticleName article={proposal} plain />
+                    </View>
+                    {selected ? <CheckIcon color={t.text} size={18} /> : null}
+                  </Pressable>
+                )
+              })
+            ) : (
+              <ArticleName article={group.proposals[0]} />
+            )}
+            {pick(group).movedFrom ? (
+              <Text style={[styles.line, { color: t.text }]}>
+                Komputer sklepu usunie ten kod z artykułu {pick(group).movedFrom} i dopnie go tutaj.
+              </Text>
+            ) : null}
+          </View>
+        ))}
+      </Rows>
+    </QuestionCard>
   )
 }
 
@@ -272,16 +223,45 @@ function linkStatus(link: CodeLink): { tone: BadgeTone; label: string } {
 }
 
 function LinkedCode({ group, link }: { group: CodeGroup; link: CodeLink }) {
-  const { storeId, canEdit, run, refresh } = useProposals()
-  const [articleOpen, setArticleOpen] = useState(false)
   const own = group.proposals.find((proposal) => proposal.itm8 === link.itm8)
-  const { tone, label } = linkStatus(link)
-  const needsArticle = link.status === 'NO_ARTICLE' && (!link.articleQueued || link.failure !== null)
-  const id = (name: string) => `${name}:${link.id}`
   return (
     <Card>
       <CodeLine ean={group.ean} traits={{ ...link, manual: own?.manual ?? null }} />
       {own ? <ArticleName article={own} /> : <Muted>Kod zlecony do innego artykułu: {link.name ?? link.itm8}</Muted>}
+      <LinkState link={link} />
+    </Card>
+  )
+}
+
+/** Kod z listy „Kody do dopięcia”: artykuł, stan i kto go zlecił. */
+export function CodeLinkCard({ link }: { link: CodeLink }) {
+  return (
+    <Card>
+      <CodeLine ean={link.ean} traits={{ ...link, manual: null }} />
+      <ArticleName article={link} />
+      <OrderedBy by={link.createdBy} at={link.createdAt} />
+      <LinkState link={link} />
+    </Card>
+  )
+}
+
+function OrderedBy({ by, at, supplier }: { by?: string | null; at?: string; supplier?: string | null }) {
+  const day = at ? new Date(at) : null
+  const text = [supplier, by, day ? `${day.getDate()}.${day.getMonth() + 1}.${day.getFullYear()}` : null]
+    .filter(Boolean)
+    .join(', ')
+  return text ? <Muted>{text}</Muted> : null
+}
+
+/** Stan zlecenia z powodem porażki i tym, co można z nim zrobić. */
+function LinkState({ link }: { link: CodeLink }) {
+  const { storeId, canEdit, run, refresh } = useProposals()
+  const [articleOpen, setArticleOpen] = useState(false)
+  const { tone, label } = linkStatus(link)
+  const needsArticle = link.status === 'NO_ARTICLE' && (!link.articleQueued || link.failure !== null)
+  const id = (name: string) => `${name}:${link.id}`
+  return (
+    <>
       <Status tone={tone} working={codeLinkWorking(link) && link.status !== 'WAITING' ? true : link.inMacro}>
         {label}
       </Status>
@@ -292,7 +272,7 @@ function LinkedCode({ group, link }: { group: CodeGroup; link: CodeLink }) {
         </Muted>
       ) : null}
       {canEdit && !(link.status === 'DONE' && link.confirmed) ? (
-        <View style={styles.actions}>
+        <Actions>
           {needsArticle ? (
             <Action id={id('artykul')} title="Załóż artykuł" strong onPress={() => setArticleOpen(true)} />
           ) : null}
@@ -329,7 +309,7 @@ function LinkedCode({ group, link }: { group: CodeGroup; link: CodeLink }) {
               }
             />
           )}
-        </View>
+        </Actions>
       ) : null}
       {needsArticle ? (
         <LinkArticleSheet
@@ -340,22 +320,20 @@ function LinkedCode({ group, link }: { group: CodeGroup; link: CodeLink }) {
           onCreated={refresh}
         />
       ) : null}
-    </Card>
+    </>
   )
 }
 
 // ---------------------------------------------------------------- Kody PLU
 
-/** Kody PLU: zatwierdzone ze stanem i numerem, pozostałe w jednym pytaniu z jednym „Tak”. */
-export function PluProposals({ proposals }: { proposals: PluProposal[] }) {
-  const t = useTheme()
-  const { storeId, canEdit, busy, run } = useProposals()
-  const pending = proposals.filter((proposal) => !proposal.request)
-  const failed = proposals.flatMap(({ request }) => (request?.status === 'FAILED' ? [request.id] : []))
-  const many = pending.length > 1
-  const onlyEdited = pending.length > 0 && pending.every((proposal) => proposal.editedPlu)
-  const key = pending.length > 0 ? `plu:${pending[0].id}` : ''
+/** Zatwierdzone kody PLU ze stanem i numerem; przy kilku wspólne ponowienie i cenówki. */
+export function PluTiles({ proposals }: { proposals: PluProposal[] }) {
+  const { storeId, canEdit, canUse, busy, run } = useProposals()
+  const requests = proposals.flatMap(({ request }) => (request ? [request] : []))
+  const failed = requests.filter(({ status }) => status === 'FAILED').map(({ id }) => id)
+  const done = requests.filter(({ status, textsOnly }) => status === 'DONE' && !textsOnly)
   const retryKey = `plu-ponow:${failed[0] ?? ''}`
+  const labelsKey = `cenowki:${done[0]?.id ?? ''}:wszystkie`
   return (
     <>
       {proposals.map((proposal) =>
@@ -370,56 +348,137 @@ export function PluProposals({ proposals }: { proposals: PluProposal[] }) {
           onPress={() => run(retryKey, () => proposalApi.retryPlu(storeId, failed))}
         />
       ) : null}
-      {pending.length > 0 ? (
-        <Card>
-          <Title>
-            {onlyEdited
-              ? many
-                ? `Zmienić Karty PLU (${pending.length})?`
-                : `Zmienić Kartę PLU ${pending[0].editedPlu}?`
-              : many
-                ? `Założyć kody PLU (${pending.length})?`
-                : 'Założyć kod PLU?'}
-          </Title>
-          {pending.map((proposal, index) => (
-            <View key={proposal.id} style={[{ gap: 8 }, index > 0 && [styles.separated, { borderColor: t.border }]]}>
-              <ArticleName article={proposal} />
-              <Muted>
-                {proposal.editedPlu
-                  ? `Kod PLU ${proposal.editedPlu} zostaje, zmienią się tylko pola niżej`
-                  : proposal.scaleEan
-                    ? `Kod wagi ${proposal.scaleEan}`
-                    : 'Wolny kod 24 wybierze program'}
-              </Muted>
-              <LabelTexts proposal={proposal} />
-            </View>
-          ))}
-          {canEdit ? (
-            <Button
-              title={
-                onlyEdited
-                  ? many
-                    ? 'Tak, zmień wszystkie'
-                    : 'Tak, zmień'
-                  : many
-                    ? 'Tak, załóż wszystkie'
-                    : 'Tak, załóż'
-              }
-              loading={busy === key}
-              disabled={busy !== null && busy !== key}
-              onPress={() => run(key, () => proposalApi.createPlu(storeId, pending))}
-            />
-          ) : (
-            <Muted>{NO_EDIT}</Muted>
-          )}
-          <Muted style={{ lineHeight: 18 }}>
-            {onlyEdited
-              ? 'Komputer sklepu wpisze w Mercalys tylko pokazane pola Karty PLU, wydrukuje oczekujące etykiety i wyśle ceny na kasy.'
-              : `Komputer sklepu założy ${many ? 'kody' : 'kod'} PLU, ustawi sprzedaż na kilogramy, wydrukuje oczekujące etykiety i wyśle ceny na kasy.`}
-          </Muted>
-        </Card>
+      {canUse && done.length > 1 ? (
+        <Button
+          title={`Utwórz cenówki (${done.length})`}
+          variant="secondary"
+          loading={busy === labelsKey}
+          disabled={busy !== null && busy !== labelsKey}
+          onPress={() => run(labelsKey, () => createLabels(storeId, done), { label: labelsSent(done.length) })}
+        />
       ) : null}
     </>
+  )
+}
+
+const createLabels = (storeId: string, requests: PluCode[]) =>
+  taskApi.createPluLabels(
+    storeId,
+    requests.map(({ id }) => id),
+  )
+
+const labelsSent = (count: number) => `Komputer sklepu zapisuje ${count > 1 ? 'cenówki' : 'cenówkę'}`
+
+/** „Założyć kod PLU?”: wszystkie artykuły odpowiedzi jednym „Tak”, także zmiana Karty PLU i założenie od nowa. */
+export function PluQuestion({ messageId, proposals }: { messageId: string; proposals: PluProposal[] }) {
+  const t = useTheme()
+  const { storeId, canEdit, run } = useProposals()
+  const many = proposals.length > 1
+  const freeCode = proposals.some(({ scaleEan }) => !scaleEan)
+  const onlyEdited = proposals.every(({ editedPlu }) => editedPlu)
+  const onlyReplaced = proposals.every(({ replacedPlu }) => replacedPlu)
+  const key = `plu:${proposals[0].id}`
+  return (
+    <QuestionCard
+      messageId={messageId}
+      kind="PLU"
+      title={
+        onlyEdited
+          ? many
+            ? `Zmienić Karty PLU (${proposals.length})?`
+            : `Zmienić Kartę PLU ${proposals[0].editedPlu}?`
+          : onlyReplaced
+            ? `Usunąć ${many ? `kody PLU (${proposals.length})` : 'kod PLU'} i założyć od nowa?`
+            : many
+              ? `Założyć kody PLU (${proposals.length})?`
+              : 'Założyć kod PLU?'
+      }
+      confirm={
+        canEdit
+          ? {
+              id: key,
+              title: `Tak, ${onlyEdited ? 'zmień' : onlyReplaced ? 'usuń i załóż' : 'załóż'}${many && !onlyReplaced ? ' wszystkie' : ''}`,
+              onPress: () => run(key, () => proposalApi.createPlu(storeId, proposals)),
+            }
+          : null
+      }
+      note={
+        !canEdit
+          ? NO_EDIT
+          : onlyEdited
+            ? 'Komputer sklepu wpisze w Mercalys tylko pokazane pola Karty PLU, wydrukuje oczekujące etykiety i wyśle ceny na kasy.'
+            : onlyReplaced
+              ? 'Komputer sklepu odczyta skład, usunie stary kod PLU, założy nowy z tym samym składem, wydrukuje oczekujące etykiety i wyśle ceny na kasy. Numer może być inny, więc wymień cenówkę.'
+              : `Komputer sklepu ${freeCode ? `dopnie ${many ? 'wolne kody' : 'wolny kod'} 24, ` : ''}założy ${many ? 'kody' : 'kod'} PLU, ustawi sprzedaż na kilogramy, wydrukuje oczekujące etykiety i wyśle ceny na kasy.`
+      }
+    >
+      <Rows>
+        {proposals.map((proposal) => (
+          <View key={proposal.id} style={styles.group}>
+            <ArticleName article={proposal} />
+            <Muted>
+              {proposal.editedPlu
+                ? `Kod PLU ${proposal.editedPlu} zostaje, zmienią się tylko pola niżej`
+                : [
+                    proposal.scaleEan ? `Kod wagi ${proposal.scaleEan}` : 'Wolny kod 24 wybierze program',
+                    proposal.section ? `sekcja wagi ${proposal.section}` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(', ')}
+            </Muted>
+            {proposal.replacedPlu ? (
+              <Text style={[styles.line, { color: t.danger, fontWeight: '600' }]}>
+                PLU {proposal.replacedPlu} zostanie usunięte
+              </Text>
+            ) : null}
+            <LabelTexts proposal={proposal} />
+          </View>
+        ))}
+      </Rows>
+    </QuestionCard>
+  )
+}
+
+/** „Utworzyć cenówki?” po założeniu kodów PLU z jednej odpowiedzi; zapisuje je komputer sklepu. */
+export function LabelsQuestion({ messageId, requests }: { messageId: string; requests: PluCode[] }) {
+  const t = useTheme()
+  const { storeId, canUse, run, answer } = useProposals()
+  const many = requests.length > 1
+  const key = `cenowki:${messageId}`
+  return (
+    <QuestionCard
+      messageId={messageId}
+      kind="LABELS"
+      title={many ? `Kody PLU założone. Utworzyć cenówki (${requests.length})?` : 'Kod PLU założony. Utworzyć cenówkę?'}
+      confirm={
+        canUse
+          ? {
+              id: key,
+              title: 'Tak, utwórz',
+              onPress: () =>
+                run(
+                  key,
+                  async () => {
+                    await createLabels(storeId, requests)
+                    // Cenówki już idą: nieudany zapis odpowiedzi nie może wyglądać jak ich błąd.
+                    await answer(messageId, 'LABELS', true).catch(() => undefined)
+                  },
+                  { label: labelsSent(requests.length) },
+                ),
+            }
+          : null
+      }
+      note={canUse ? null : 'Cenówki tworzy osoba z dostępem do Wprowadzania danych.'}
+    >
+      {requests.map((request) => (
+        <View key={request.id} style={styles.label}>
+          <Text style={[styles.line, { color: t.text, flex: 1 }]}>{request.name ?? request.itm8}</Text>
+          <Text style={[styles.line, styles.numbers, { color: t.text, fontWeight: '600' }]}>
+            {request.pluCode ? `PLU ${request.pluCode}` : request.scaleEan}
+          </Text>
+        </View>
+      ))}
+    </QuestionCard>
   )
 }
 
@@ -473,24 +532,24 @@ function pluStatus(request: PluCode): { tone: BadgeTone; label: string } {
     default:
       return {
         tone: 'warn',
-        label:
-          request.queuePosition && request.queuePosition > 1
-            ? `Czeka na komputer (${request.queuePosition}. w kolejce)`
-            : 'Czeka na komputer',
+        label: waitingLabel(request.queuePosition),
       }
   }
 }
 
 function PluTile({ proposal, request }: { proposal: PluProposal; request: PluCode }) {
   const t = useTheme()
-  const { storeId, canEdit, run } = useProposals()
+  const { storeId, canEdit, canUse, run } = useProposals()
   const { tone, label } = pluStatus(request)
   const { status } = request
   const id = (name: string) => `${name}:${request.id}`
   return (
     <Card>
       <ArticleName article={proposal} />
-      <Muted>Kod wagi {request.scaleEan}</Muted>
+      <Muted>
+        Kod wagi {request.scaleEan}
+        {request.newScaleCode ? ' (nowy)' : ''}
+      </Muted>
       <Status tone={tone} working={pluWorking(request)}>
         {label}
       </Status>
@@ -507,11 +566,17 @@ function PluTile({ proposal, request }: { proposal: PluProposal; request: PluCod
           <Muted>Numeru PLU nie udało się odczytać, sprawdź go na karcie artykułu w Mercalys.</Muted>
         )
       ) : null}
-      {status === 'DONE' && !request.textsOnly ? (
-        <Muted>Cenówkę z tym kodem utworzysz w aplikacji w przeglądarce.</Muted>
+      {canUse && status === 'DONE' && !request.textsOnly ? (
+        <Actions>
+          <Action
+            id={id('cenowki')}
+            title="Utwórz cenówkę"
+            onPress={() => run(id('cenowki'), () => createLabels(storeId, [request]), { label: labelsSent(1) })}
+          />
+        </Actions>
       ) : null}
       {canEdit && status !== 'DONE' && status !== 'RUNNING' ? (
-        <View style={styles.actions}>
+        <Actions>
           {status === 'FAILED' ? (
             <Action
               id={id('ponow')}
@@ -538,7 +603,7 @@ function PluTile({ proposal, request }: { proposal: PluProposal; request: PluCod
               }
             />
           )}
-        </View>
+        </Actions>
       ) : null}
     </Card>
   )
@@ -546,10 +611,37 @@ function PluTile({ proposal, request }: { proposal: PluProposal; request: PluCod
 
 // ---------------------------------------------------------------- Nowe kartoteki
 
-/** Towar, którego sklep nie ma: formularz kartoteki albo stan jej zakładania. */
-export function NewArticleProposals({ proposals }: { proposals: ArticleProposal[] }) {
-  return proposals.map((proposal) => <NewArticleTile key={proposal.id} proposal={proposal} />)
+/** Zlecone kartoteki ze stanem. */
+export function NewArticleTiles({ proposals }: { proposals: ArticleProposal[] }) {
+  return proposals.map(({ id, order }) => (order ? <NewArticleCard key={id} article={order} /> : null))
 }
+
+/** Towar, którego sklep nie ma: formularz kartoteki przy każdym artykule. */
+export function NewArticleQuestion({ messageId, proposals }: { messageId: string; proposals: ArticleProposal[] }) {
+  const { canEdit } = useProposals()
+  return (
+    <QuestionCard
+      messageId={messageId}
+      kind="ARTICLES"
+      title={proposals.length > 1 ? 'Założyć nowe kartoteki?' : 'Założyć nową kartotekę?'}
+      note={canEdit ? null : NO_EDIT}
+    >
+      <Rows>
+        {proposals.map((proposal) => (
+          <NewArticleDraftRow key={proposal.id} proposal={proposal} />
+        ))}
+      </Rows>
+    </QuestionCard>
+  )
+}
+
+const cardText = (article: NewArticle) =>
+  [
+    article.weighed ? (article.byPiece ? 'z kodem PLU na sztuki' : 'z kodem PLU') : null,
+    article.depositCode != null ? `z kaucją ${article.depositCode}` : null,
+  ]
+    .filter(Boolean)
+    .join(', ') || 'bez kaucji'
 
 function newArticleStatus(article: NewArticle): { tone: BadgeTone; label: string } {
   switch (article.status) {
@@ -577,25 +669,19 @@ function newArticleStatus(article: NewArticle): { tone: BadgeTone; label: string
   }
 }
 
-function NewArticleTile({ proposal }: { proposal: ArticleProposal }) {
+function NewArticleDraftRow({ proposal }: { proposal: ArticleProposal }) {
   const t = useTheme()
   const { storeId, canEdit, refresh } = useProposals()
   const [open, setOpen] = useState(false)
-  const { order } = proposal
-  const ean = order?.ean ?? proposal.ean
   return (
-    <Card>
+    <View style={styles.group}>
       <View style={{ gap: 2 }}>
-        <Text style={{ color: t.text, fontSize: 16, fontWeight: '700' }}>
-          {[order?.name ?? [proposal.name, proposal.size].filter(Boolean).join(' '), order?.brand ?? proposal.brand]
-            .filter(Boolean)
-            .join(' - ')}
+        <Text style={[styles.name, { color: t.text }]}>
+          {[[proposal.name, proposal.size].filter(Boolean).join(' '), proposal.brand].filter(Boolean).join(' - ')}
         </Text>
-        <Muted>{ean ?? 'Na wagę, kod nada program'}</Muted>
+        <Muted style={styles.numbers}>{proposal.ean ?? 'Na wagę, kod nada program'}</Muted>
       </View>
-      {order ? (
-        <NewArticleState article={order} />
-      ) : canEdit ? (
+      {canEdit ? (
         <>
           <Button title="Załóż kartotekę" onPress={() => setOpen(true)} />
           <NewArticleSheet
@@ -606,9 +692,23 @@ function NewArticleTile({ proposal }: { proposal: ArticleProposal }) {
             onCreated={refresh}
           />
         </>
-      ) : (
-        <Muted>{NO_EDIT}</Muted>
-      )}
+      ) : null}
+    </View>
+  )
+}
+
+/** Zakładana kartoteka: przy odpowiedzi i na liście „Nowe kartoteki”. */
+export function NewArticleCard({ article, listed }: { article: NewArticle; listed?: boolean }) {
+  return (
+    <Card>
+      <View style={{ gap: 2 }}>
+        <Title>{[article.name, article.brand].filter(Boolean).join(' - ')}</Title>
+        <Muted style={styles.numbers}>
+          {article.ean}, {cardText(article)}
+        </Muted>
+        {listed ? <OrderedBy by={article.createdBy} at={article.createdAt} supplier={article.supplier} /> : null}
+      </View>
+      <NewArticleState article={article} />
     </Card>
   )
 }
@@ -631,7 +731,7 @@ function NewArticleState({ article }: { article: NewArticle }) {
         </Muted>
       ) : null}
       {canEdit && (stopped || status === 'LOADING') ? (
-        <View style={styles.actions}>
+        <Actions>
           {status === 'FAILED' ? (
             <Action
               id={id('ponow')}
@@ -657,25 +757,19 @@ function NewArticleState({ article }: { article: NewArticle }) {
               })
             }
           />
-        </View>
+        </Actions>
       ) : null}
     </>
   )
 }
 
 const styles = StyleSheet.create({
-  status: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  action: {
-    minHeight: 44,
-    minWidth: 76,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  numbers: { fontVariant: ['tabular-nums'] },
+  group: { gap: 8 },
+  line: { fontSize: 14, lineHeight: 19 },
+  name: { fontSize: 15, fontWeight: '600', lineHeight: 20 },
+  label: { flexDirection: 'row', alignItems: 'baseline', gap: 12 },
   codeLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
-  separated: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 12 },
   choice: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 12, padding: 12 },
   plu: {
     flexDirection: 'row',

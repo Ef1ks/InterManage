@@ -31,6 +31,7 @@ import org.springframework.stereotype.Component;
 
 import com.intermanage.backend.articledelete.dto.ArticleDeletionDraft;
 import com.intermanage.backend.articledelete.service.ArticleDeletionService;
+import com.intermanage.backend.agent.component.ProtocolMacro;
 import com.intermanage.backend.assistant.dto.AssistantArticle;
 import com.intermanage.backend.assistant.dto.AssistantArticleProposal;
 import com.intermanage.backend.ai.component.GeminiJsonClient;
@@ -39,7 +40,10 @@ import com.intermanage.backend.assistant.dto.AssistantCodeProposal;
 import com.intermanage.backend.assistant.dto.AssistantDeleteProposal;
 import com.intermanage.backend.assistant.dto.AssistantPluProposal;
 import com.intermanage.backend.assistant.dto.AssistantPromoProposal;
+import com.intermanage.backend.assistant.dto.AssistantProtocolProposal;
 import com.intermanage.backend.assistant.dto.AssistantReport;
+import com.intermanage.backend.assistant.dto.AssistantReportKind;
+import com.intermanage.backend.assistant.dto.AssistantReportRequest;
 import com.intermanage.backend.assistant.dto.AssistantSaleFixProposal;
 import com.intermanage.backend.assistant.dto.AssistantTable;
 import com.intermanage.backend.assistant.dto.AssistantToolCall;
@@ -81,6 +85,9 @@ import com.intermanage.backend.store.dto.StoreSummary;
 import com.intermanage.backend.store.entity.Store;
 import com.intermanage.backend.stocktransfer.dto.StockTransferDraft;
 import com.intermanage.backend.stocktransfer.service.StockTransferService;
+import com.intermanage.backend.store.entity.ProtocolKind;
+import com.intermanage.backend.storeprotocol.dto.ProtocolDraft;
+import com.intermanage.backend.storeprotocol.service.StoreProtocolService;
 import com.intermanage.backend.transfernote.component.OrderFormReader;
 import com.intermanage.backend.transfernote.component.TransferArticles;
 import com.intermanage.backend.transfernote.component.TransferStores;
@@ -139,8 +146,10 @@ public class AssistantTools {
     private static final int MIN_BRAND_WORD_LENGTH = 4;
     private static final int ITM8_LENGTH = 13;
     private static final DateTimeFormatter TABLE_DAY = DateTimeFormatter.ofPattern("d.MM.yyyy");
-    private static final String[] REPORT_KINDS = Arrays.stream(AssistantReports.Kind.values())
+    private static final String[] REPORT_KINDS = Arrays.stream(AssistantReportKind.values())
             .map(kind -> kind.name().toLowerCase(Locale.ROOT)).toArray(String[]::new);
+    /** Rodzaje protokołów dla modelu; MM ma własne narzędzia. */
+    private static final Map<String, ProtocolKind> PROTOCOL_KINDS = protocolKinds();
     private static final int DELIVERY_PAGE = 100;
     private static final int DELIVERY_PAGES = 20;
 
@@ -150,6 +159,8 @@ public class AssistantTools {
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private static final Predicate<AppUserPrincipal> ARTICLE_STATS = principal -> principal.isOwner()
             || principal.has("SALES:VIEW") || principal.has("INVENTORY:VIEW") || principal.has("DATA_ENTRY:VIEW");
+    private static final Predicate<AppUserPrincipal> DATA_ENTRY = principal -> principal.isOwner()
+            || principal.has("DATA_ENTRY:VIEW");
     private static final Predicate<AppUserPrincipal> SALES = principal -> principal.isOwner()
             || principal.has("SALES:VIEW");
     private static final Predicate<AppUserPrincipal> TRANSFER_NOTES = principal -> principal.isOwner()
@@ -173,6 +184,7 @@ public class AssistantTools {
         private final List<AssistantSaleFixProposal> saleFixes = new ArrayList<>();
         private final List<AssistantTransferProposal> transfers = new ArrayList<>();
         private final List<AssistantDeleteProposal> deletions = new ArrayList<>();
+        private final List<AssistantProtocolProposal> protocols = new ArrayList<>();
         private final Set<UUID> transferNotes = new LinkedHashSet<>();
         private boolean transferList;
         private List<AssistantPhotoReader.Photo> scans = List.of();
@@ -225,11 +237,17 @@ public class AssistantTools {
             return saleFixes;
         }
 
-        /** Propozycje przeniesienia stanu do zatwierdzenia przez osobę. */
+        /** Propozycje usunięcia artykułu do zatwierdzenia przez osobę. */
         public List<AssistantDeleteProposal> deletions() {
             return deletions;
         }
 
+        /** Propozycje protokołów do zatwierdzenia przez osobę. */
+        public List<AssistantProtocolProposal> protocols() {
+            return protocols;
+        }
+
+        /** Propozycje przeniesienia stanu do zatwierdzenia przez osobę. */
         public List<AssistantTransferProposal> transfers() {
             return transfers;
         }
@@ -302,6 +320,16 @@ public class AssistantTools {
         }
     }
 
+    private static Map<String, ProtocolKind> protocolKinds() {
+        Map<String, ProtocolKind> kinds = new LinkedHashMap<>();
+        for (ProtocolKind kind : ProtocolKind.values()) {
+            if (kind != ProtocolKind.TRANSFER) {
+                kinds.put(kind.name().toLowerCase(Locale.ROOT), kind);
+            }
+        }
+        return kinds;
+    }
+
     /** Narzędzia, które model potrafi wywoływać bez końca z coraz innymi słowami. */
     private static final Set<String> SEARCHES = Set.of("find_articles", "find_in_other_stores");
 
@@ -370,6 +398,7 @@ public class AssistantTools {
     private final AssistantReports reports;
     private final AssistantDocumentReader documentReader;
     private final TransferArticles matching;
+    private final StoreProtocolService protocols;
     private final List<Tool> tools;
 
     public AssistantTools(ProductCatalogService catalog, ProductRepository products, SalesReportService salesReports,
@@ -379,7 +408,9 @@ public class AssistantTools {
             SaleFixService saleFixes, StockTransferService stockTransfers,
             ArticleDeletionService articleDeletions, TransferNoteService transferNotes,
             TransferNoteScanService transferScans, TransferSourceService transferSources,
-            TransferStores transferStores, AssistantDocumentReader documentReader, TransferArticles matching) {
+            TransferStores transferStores, AssistantDocumentReader documentReader, TransferArticles matching,
+            StoreProtocolService protocols) {
+        this.protocols = protocols;
         this.documentReader = documentReader;
         this.matching = matching;
         this.transferStores = transferStores;
@@ -638,6 +669,22 @@ public class AssistantTools {
                                 "to", string("Ostatni dzień włącznie, RRRR-MM-DD"),
                                 "show_table", bool(SHOW_TABLE)), "itm8", "from", "to"),
                         ARTICLE_STATS, this::articlePurchases),
+                new Tool("propose_protocol",
+                        "Pokazuje osobie do zatwierdzenia protokół w Mercalys: straty (likwidacje), reprezentacja "
+                                + "(towar dla kuchni, garmażu, poczęstunek), potrzeby sklepu, reklama albo darowizna. "
+                                + "Po „Tak” komputer sklepu wprowadza protokół i drukuje go. Jeden protokół = jedno "
+                                + "wywołanie ze wszystkimi towarami; ten sam towar podany dwa razy sumuje się.",
+                        object(Map.of("kind", enumOf("Rodzaj protokołu", PROTOCOL_KINDS.keySet().toArray(String[]::new)),
+                                "items", Map.of("type", "array", "items", object(Map.of(
+                                        "code", string("EAN albo ITM8 artykułu"),
+                                        "product", string("Gdy kodu nie ma: nazwa towaru słowami osoby albo z kartki, z "
+                                                + "marką i gramaturą; program dopasuje artykuł albo da go wybrać osobie"),
+                                        "quantity", number("Ilość w sztukach albo kg; puste, gdy na kartce nieczytelna"),
+                                        "note", string("Skąd ilość, gdy ją przeliczono, np. „2 op. × 6 szt.”"))),
+                                        "description", "Towary na protokole"),
+                                "copies", Map.of("type", "integer", "description", "Ile kopii wydruku, 0 = bez wydruku; "
+                                        + "podaj tylko, gdy osoba o tym napisała")), "kind", "items"),
+                        DATA_ENTRY, this::proposeProtocol),
                 new Tool("read_document",
                         "Odczytuje dokument z plików tego pytania (PDF, zdjęcie): WZ, wydanie dostawcy, faktura, lista "
                                 + "gratisów, kartka z towarami. Zwraca pozycje i artykuły z kartoteki; niczego nie "
@@ -716,24 +763,60 @@ public class AssistantTools {
                                 + "cena odebrała klientów, do obniżki; okres sprzedaży 60, 90 albo 180 dni do "
                                 + "ostatniej sprzedaży, domyślnie 90); department_growth = działy na tle sklepu: "
                                 + "które działy rosną rok do roku wyraźnie szybciej albo wolniej niż cały sklep, "
-                                + "skąd różnica i jak jest w innych sklepach. from i to są wymagane w top_sales, "
-                                + "period_sales, protocols, supplier_turnover i department_growth.",
-                        object(Map.of("report", enumOf("Który raport", REPORT_KINDS),
+                                + "skąd różnica i jak jest w innych sklepach; period_summary = podsumowanie "
+                                + "sprzedaży, marży i strat po rejonach (marża po stratach, budżet); daily_sales = "
+                                + "sprzedaż dzień po dniu, najwyżej 62 dni (measure); sales_comparison = porównanie "
+                                + "dwóch okresów, spadki i wzrosty (compare, view), też obok innego sklepu (store); "
+                                + "deli_costs = koszty garmażu: sprzedaż garmażu po odliczeniu towaru zużytego w "
+                                + "kuchni (compare); counter = raport lady: mięso, garmaż i drób (działy 24, 36, 46), "
+                                + "też obok innego sklepu (store); gratis = przyjęte gratisy po miesiącach; loyalty = "
+                                + "wierność: udział zakupu z bazy i od dostawców DDD (bez okresu od początku roku); "
+                                + "stock_gaps = braki towaru: dobrze się sprzedawało, a brakuje, kończy się albo stan "
+                                + "się nie zgadza (view); missing_assortment = artykuły kupowane w ostatnich "
+                                + "miesiącach, których dziś nie ma na stanie (from = od kiedy liczyć zakupy); "
+                                + "article_list = lista artykułów z kartoteki (query, supplier, view); "
+                                + "current_promotions = promocje trwające dziś z marżą (view); promotion_results = "
+                                + "czy zakończone promocje się opłaciły, najwyżej 92 dni (view); article_margins = "
+                                + "artykuły, których dzisiejsza cena daje marżę niższą od wymaganej; shelf_prices = "
+                                + "ceny na półce niezgodne z gazetką, cadencier albo wymaganą marżą (view); "
+                                + "purchases_outside_base = artykuły z bazy kupione u innego dostawcy (okres liczony "
+                                + "do dziś, najwyżej 30 dni); overpayments = kupione drożej niż w poprzednich "
+                                + "dostawach; purchase_prices = ceny zakupu tego samego towaru w sklepach osoby "
+                                + "(query). from i to są wymagane w top_sales, period_sales, protocols, "
+                                + "supplier_turnover, department_growth, period_summary, daily_sales, "
+                                + "sales_comparison, deli_costs, counter i promotion_results.",
+                        object(fields("report", enumOf("Który raport", REPORT_KINDS),
                                 "from", string("Pierwszy dzień, RRRR-MM-DD"),
                                 "to", string("Ostatni dzień włącznie, RRRR-MM-DD"),
                                 "nomenclatures", Map.of("type", "array", "items", Map.of("type", "string"),
                                         "description", "Kody działów z find_nomenclature; puste = cały sklep"),
-                                "measure", enumOf("top_sales: miara (domyślnie quantity); price_opportunities: "
-                                        + "rodzaj okazji (domyślnie all)", "quantity", "margin", "margin_percent",
-                                        "all", "raise", "purchase", "lower"),
+                                "measure", enumOf("top_sales: miara (domyślnie quantity); daily_sales: miara "
+                                        + "(domyślnie sprzedaż brutto); price_opportunities: rodzaj okazji (domyślnie "
+                                        + "all)", "quantity", "margin", "margin_percent", "all", "raise", "purchase",
+                                        "lower"),
                                 "limit", Map.of("type", "integer", "description", "top_sales: ile artykułów"),
                                 "breakdown", enumOf("period_sales: podział okresu", "none", "day", "week", "month"),
                                 "protocol", enumOf("protocols: rodzaj (domyślnie losses = likwidacje, straty; "
                                         + "representation = reprezentacja, czyli to, co zabrała kuchnia)", "losses",
                                         "store_needs", "advertising", "donation", "representation", "transfer"),
-                                "supplier", string("supplier_turnover: nazwa albo kod dostawcy"),
+                                "supplier", string("supplier_turnover, article_list: nazwa albo kod dostawcy"),
                                 "anomaly", enumOf("delivery_check: rodzaj (domyślnie all)", "all", "low_margin",
-                                        "high_margin", "overpaid", "outside_base")),
+                                        "high_margin", "overpaid", "outside_base"),
+                                "view", enumOf("Która część raportu. sales_comparison: declines = tylko spadki, "
+                                        + "growths = tylko wzrosty; stock_gaps: missing = brakuje (domyślnie), "
+                                        + "running_out = kończy się, wrong_stock = sprzedaje się mimo stanu 0, one_off "
+                                        + "= towar jednorazowy; article_list: in_stock, zero, negative = stan; "
+                                        + "current_promotions: negative = marża na minusie; promotion_results: "
+                                        + "profitable, no_reaction, too_deep, below_cost; shelf_prices: leaflet, "
+                                        + "cadencier, margin", "declines", "growths", "missing", "running_out",
+                                        "wrong_stock", "one_off", "in_stock", "zero", "negative", "profitable",
+                                        "no_reaction", "too_deep", "below_cost", "leaflet", "cadencier", "margin"),
+                                "compare", enumOf("sales_comparison, deli_costs: z czym porównać (domyślnie year = rok "
+                                        + "temu te same dni tygodnia, week = tydzień wcześniej, previous = tyle samo "
+                                        + "dni tuż przed okresem)", "year", "week", "previous"),
+                                "store", string("sales_comparison, counter: numer drugiego sklepu, gdy osoba chce "
+                                        + "porównać sklepy"),
+                                "query", string("article_list, purchase_prices: słowa z nazwy, marki albo kod")),
                                 "report"),
                         SALES, this::openReport));
     }
@@ -1258,6 +1341,48 @@ public class AssistantTools {
         call.context.calls.add(new AssistantToolCall("propose_article_delete",
                 "Usunięcie artykułu: " + proposals.size()));
         return fields("items", results);
+    }
+
+    private Object proposeProtocol(Call call) {
+        ProtocolKind kind = PROTOCOL_KINDS.get(call.required("kind"));
+        if (kind == null) {
+            throw new ToolError("Rodzaj protokołu: " + String.join(", ", PROTOCOL_KINDS.keySet()));
+        }
+        JsonNode items = call.args.path("items");
+        if (!items.isArray() || items.isEmpty()) {
+            throw new ToolError("Brak towarów (items)");
+        }
+        List<StoreProtocolService.Wanted> wanted = new ArrayList<>();
+        for (JsonNode node : items) {
+            Call item = new Call(node, call.context);
+            String code = item.text("code");
+            String name = item.text("product");
+            if ((code == null || code.isEmpty()) && (name == null || name.isEmpty())) {
+                throw new ToolError("Każdy element items wymaga code albo product");
+            }
+            wanted.add(new StoreProtocolService.Wanted(code, name, quantity(node, "quantity"), item.text("note")));
+        }
+        JsonNode copies = call.args.path("copies");
+        ProtocolDraft draft = protocols.draft(call.storeId(), kind, wanted);
+        List<AssistantProtocolProposal> proposals = call.context.protocols;
+        // Drugie wywołanie tego samego rodzaju to poprawiona wersja, a nie drugi protokół.
+        proposals.removeIf(other -> other.protocol().kind() == kind);
+        proposals.add(new AssistantProtocolProposal(UUID.randomUUID(), draft, copies.isNumber()
+                ? Math.clamp(copies.asInt(), 0, ProtocolMacro.MAX_COPIES) : null, null));
+        call.context.calls.add(new AssistantToolCall("propose_protocol",
+                "Protokół " + draft.label() + ", pozycje: " + draft.items().size()));
+        return fields("shown", true, "kind", draft.label(), "items", draft.items().stream()
+                .map(AssistantTools::protocolItem).toList(), "valueNet", draft.value(), "warnings",
+                draft.warnings().isEmpty() ? null : draft.warnings());
+    }
+
+    private static Map<String, Object> protocolItem(ProtocolDraft.Item item) {
+        if (item.itm8() == null) {
+            return fields("product", item.readName(), "quantity", item.quantity(), "personChoosesArticle", true,
+                    "candidates", item.candidates().stream().map(ProtocolDraft.Candidate::name).toList());
+        }
+        return fields("itm8", item.itm8(), "name", item.name(), "unit", item.unit(), "stock", item.stock(),
+                "quantity", item.quantity(), "personTypesQuantity", item.quantity() == null ? true : null);
     }
 
     /** Para ({@code to}) albo gratisy ({@code targets}); oba naraz to błąd, żeby nic nie wypadło po cichu. */
@@ -2074,7 +2199,7 @@ public class AssistantTools {
     /** Raport aplikacji obok rozmowy; ten sam adres drugi raz niczego nie dodaje. */
     private Object openReport(Call call) {
         String wanted = call.required("report").toUpperCase(Locale.ROOT);
-        AssistantReports.Kind kind = Arrays.stream(AssistantReports.Kind.values())
+        AssistantReportKind kind = Arrays.stream(AssistantReportKind.values())
                 .filter(one -> one.name().equals(wanted)).findFirst()
                 .orElseThrow(() -> new ToolError("Nie ma raportu " + wanted.toLowerCase(Locale.ROOT)));
         List<String> codes = new ArrayList<>();
@@ -2083,10 +2208,11 @@ public class AssistantTools {
         }
         JsonNode limit = call.args.path("limit");
         AssistantReports.Opened opened = reports.open(call.storeId(), call.context.principal.getId(),
-                new AssistantReports.Request(kind, optionalDate(call, "from"), optionalDate(call, "to"),
+                new AssistantReportRequest(kind, optionalDate(call, "from"), optionalDate(call, "to"),
                         codes.stream().filter(code -> !code.isEmpty()).distinct().sorted().toList(),
                         call.text("measure"), limit.isNumber() ? limit.asInt() : null, call.text("breakdown"),
-                        call.text("protocol"), call.text("supplier"), call.text("anomaly")));
+                        call.text("protocol"), call.text("supplier"), call.text("anomaly"), call.text("view"),
+                        call.text("compare"), call.text("store"), call.text("query")));
         AssistantReport report = opened.report();
         List<AssistantReport> shown = call.context.reports;
         if (shown.stream().noneMatch(other -> other.path().equals(report.path()))) {
@@ -2160,7 +2286,7 @@ public class AssistantTools {
 
     private String nomenclatureName(Call call, String code) {
         return salesReports.nomenclatures(call.storeId()).stream().filter(option -> option.code().equals(code))
-                .map(option -> AssistantReports.cleanName(option.name())).findFirst().orElse(code);
+                .map(option -> ReportPage.cleanName(option.name())).findFirst().orElse(code);
     }
 
     private static String tablePeriod(LocalDate from, LocalDate to) {

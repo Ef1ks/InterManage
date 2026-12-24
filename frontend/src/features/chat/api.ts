@@ -1,4 +1,11 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type InfiniteData,
+  type QueryClient,
+} from '@tanstack/react-query'
 
 import { api, fetchNamedFile } from '@/lib/api'
 import { useLiveConnected } from '@/lib/live-events'
@@ -16,6 +23,7 @@ import type {
   ChatSettings,
   ChatSound,
   ChatSoundChange,
+  ChatStarred,
   ChatTone,
   ChatTheme,
   ChatThread,
@@ -41,10 +49,26 @@ export const MAX_CHAT_FILE_BYTES = 10 * 1024 * 1024
 /** Bez strumienia na żywo (łączy się po odświeżeniu, zerwany) czat odpytuje serwer co kilka sekund. */
 const POLL_WITHOUT_LIVE_MS = 3_000
 
+const conversationsKey = (storeId: string | undefined) => [...chatKey, 'conversations', storeId ?? null]
+
+/** Zmieniona wiadomość (treść, głos w ankiecie, reakcja) od razu w rozmowie, bez czekania na odświeżenie. */
+function replaceMessage(queryClient: QueryClient, message: ChatMessage) {
+  queryClient.setQueriesData<InfiniteData<ChatThread, string | null>>({ queryKey: [...chatKey, 'thread'] }, (data) => {
+    if (!data?.pages.some((page) => page.messages.some((item) => item.id === message.id))) return data
+    return {
+      ...data,
+      pages: data.pages.map((page) => ({
+        ...page,
+        messages: page.messages.map((item) => (item.id === message.id ? message : item)),
+      })),
+    }
+  })
+}
+
 export function useConversations(storeId: string | undefined) {
   const live = useLiveConnected()
   return useQuery({
-    queryKey: [...chatKey, 'conversations', storeId ?? null],
+    queryKey: conversationsKey(storeId),
     queryFn: () => api<ChatConversation[]>(`/chat/conversations${storeId ? `?storeId=${storeId}` : ''}`),
     // Zapas przy działającym strumieniu; bez niego często.
     refetchInterval: live ? 60_000 : POLL_WITHOUT_LIVE_MS,
@@ -151,7 +175,110 @@ export function useChatActions() {
     meta: NO_GLOBAL_INVALIDATION,
     mutationFn: ({ messageId, emoji }: { messageId: string; emoji: string }) =>
       api<ChatMessage>(`/chat/messages/${messageId}/reactions`, { method: 'POST', json: { emoji } }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: [...chatKey, 'thread'] }),
+    onSuccess: (message) => {
+      replaceMessage(queryClient, message)
+      void queryClient.invalidateQueries({ queryKey: [...chatKey, 'thread'] })
+    },
+  })
+  const edit = useMutation({
+    meta: NO_GLOBAL_INVALIDATION,
+    mutationFn: ({ messageId, body, mentions }: { messageId: string; body: string; mentions: string[] }) =>
+      api<ChatMessage>(`/chat/messages/${messageId}`, { method: 'PUT', json: { body, mentions } }),
+    onSuccess: (message) => {
+      replaceMessage(queryClient, message)
+      refresh()
+    },
+  })
+  const forward = useMutation({
+    ...options,
+    mutationFn: (input: { messageIds: string[]; conversationIds: string[] }) =>
+      api('/chat/forward', { method: 'POST', json: input }),
+  })
+  const star = useMutation({
+    meta: NO_GLOBAL_INVALIDATION,
+    mutationFn: (input: { messageIds: string[]; starred: boolean }) =>
+      api('/chat/starred', { method: 'PUT', json: input }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: [...chatKey, 'thread'] })
+      void queryClient.invalidateQueries({ queryKey: [...chatKey, 'starred'] })
+    },
+  })
+  const hide = useMutation({
+    ...options,
+    mutationFn: (messageIds: string[]) => api('/chat/hidden', { method: 'POST', json: { messageIds } }),
+  })
+  const unhide = useMutation({
+    ...options,
+    mutationFn: (messageIds: string[]) => api('/chat/hidden/restore', { method: 'POST', json: { messageIds } }),
+  })
+  const pin = useMutation({
+    ...options,
+    mutationFn: ({ messageId, hours }: { messageId: string; hours: number }) =>
+      api(`/chat/messages/${messageId}/pin`, { method: 'PUT', json: { hours } }),
+  })
+  const unpin = useMutation({
+    ...options,
+    mutationFn: (messageId: string) => api(`/chat/messages/${messageId}/pin`, { method: 'DELETE' }),
+  })
+  const createPoll = useMutation({
+    ...options,
+    mutationFn: ({
+      conversationId,
+      ...input
+    }: {
+      conversationId: string
+      question: string
+      options: string[]
+      multiple: boolean
+      clientId: string
+    }) => api<ChatMessage>(`/chat/conversations/${conversationId}/polls`, { method: 'POST', json: input }),
+  })
+  const vote = useMutation({
+    meta: NO_GLOBAL_INVALIDATION,
+    mutationFn: ({ messageId, optionIds }: { messageId: string; optionIds: string[] }) =>
+      api<ChatMessage>(`/chat/messages/${messageId}/votes`, { method: 'POST', json: { optionIds } }),
+    onSuccess: (message) => replaceMessage(queryClient, message),
+  })
+  // Układ listy (przypięta, archiwum, nieprzeczytana): odpowiedź to cała rozmowa, więc lista zmienia się od razu.
+  const setState = useMutation({
+    meta: NO_GLOBAL_INVALIDATION,
+    mutationFn: ({
+      conversationId,
+      storeId,
+      ...input
+    }: {
+      conversationId: string
+      storeId: string | undefined
+      pinned?: boolean
+      archived?: boolean
+      markedUnread?: boolean
+    }) =>
+      api<ChatConversation>(`/chat/conversations/${conversationId}/state${storeId ? `?storeId=${storeId}` : ''}`, {
+        method: 'PUT',
+        json: input,
+      }),
+    onSuccess: (conversation, { storeId }) => {
+      queryClient.setQueryData<ChatConversation[]>(conversationsKey(storeId), (list) =>
+        list?.map((item) => (item.id === conversation.id ? conversation : item)),
+      )
+      void queryClient.invalidateQueries({ queryKey: [...chatKey, 'conversations'] })
+      void queryClient.invalidateQueries({ queryKey: [...chatKey, 'unread'] })
+      void queryClient.invalidateQueries({ queryKey: settingsKey })
+    },
+  })
+  const setPosting = useMutation({
+    ...options,
+    mutationFn: ({ conversationId, adminsOnly }: { conversationId: string; adminsOnly: boolean }) =>
+      api<ChatConversation>(`/chat/conversations/${conversationId}/posting`, { method: 'PUT', json: { adminsOnly } }),
+  })
+  const leave = useMutation({
+    ...options,
+    mutationFn: (conversationId: string) => api(`/chat/conversations/${conversationId}/leave`, { method: 'POST' }),
+  })
+  const rejoin = useMutation({
+    ...options,
+    mutationFn: (conversationId: string) =>
+      api<ChatConversation>(`/chat/conversations/${conversationId}/rejoin`, { method: 'POST' }),
   })
   const createGroup = useMutation({
     ...options,
@@ -211,6 +338,19 @@ export function useChatActions() {
     retract,
     restore,
     react,
+    edit,
+    forward,
+    star,
+    hide,
+    unhide,
+    pin,
+    unpin,
+    createPoll,
+    vote,
+    setState,
+    setPosting,
+    leave,
+    rejoin,
     createGroup,
     rename,
     setLogo,
@@ -224,6 +364,8 @@ export function useChatActions() {
 }
 
 const settingsKey = [...chatKey, 'settings'] as const
+/** Dłuższego odliczania przeglądarka nie przyjmuje (32 bity milisekund). */
+const MAX_TIMER_MS = 2_000_000_000
 
 /** Ustawienia czatu konta: potwierdzenia odczytu, dźwięk, wyciszone osoby i rozmowy. */
 export function useChatSettings() {
@@ -231,6 +373,12 @@ export function useChatSettings() {
     queryKey: settingsKey,
     queryFn: () => api<ChatSettings>('/chat/settings'),
     staleTime: 5 * 60_000,
+    // Wyciszenie na czas kończy się samo: ustawienia odświeżają się w tej chwili, a bez takiego wcale.
+    refetchInterval: (query) => {
+      const at = query.state.data?.nextUnmuteAt
+      if (!at) return false
+      return Math.min(Math.max(new Date(at).getTime() - Date.now(), 0) + 1_000, MAX_TIMER_MS)
+    },
   })
 }
 
@@ -239,7 +387,12 @@ export function useChatSettingsActions() {
   const queryClient = useQueryClient()
   const options = {
     meta: NO_GLOBAL_INVALIDATION,
-    onSuccess: (settings: ChatSettings) => queryClient.setQueryData(settingsKey, settings),
+    onSuccess: (settings: ChatSettings) => {
+      queryClient.setQueryData(settingsKey, settings)
+      // Wyciszone nie liczą się do licznika, a panel rozmowy pokazuje, do kiedy trwa wyciszenie.
+      void queryClient.invalidateQueries({ queryKey: [...chatKey, 'unread'] })
+      void queryClient.invalidateQueries({ queryKey: [...chatKey, 'info'] })
+    },
   }
   const save = useMutation({
     ...options,
@@ -266,13 +419,16 @@ export function useChatSettingsActions() {
   })
   const muteUser = useMutation({
     ...options,
-    mutationFn: ({ userId, muted }: { userId: string; muted: boolean }) =>
-      api<ChatSettings>(`/chat/mutes/users/${userId}`, { method: 'PUT', json: { muted } }),
+    mutationFn: ({ userId, muted, hours }: { userId: string; muted: boolean; hours?: number | null }) =>
+      api<ChatSettings>(`/chat/mutes/users/${userId}`, { method: 'PUT', json: { muted, hours: hours ?? null } }),
   })
   const muteConversation = useMutation({
     ...options,
-    mutationFn: ({ conversationId, muted }: { conversationId: string; muted: boolean }) =>
-      api<ChatSettings>(`/chat/mutes/conversations/${conversationId}`, { method: 'PUT', json: { muted } }),
+    mutationFn: ({ conversationId, muted, hours }: { conversationId: string; muted: boolean; hours?: number | null }) =>
+      api<ChatSettings>(`/chat/mutes/conversations/${conversationId}`, {
+        method: 'PUT',
+        json: { muted, hours: hours ?? null },
+      }),
   })
   return { save, uploadSound, removeSound, restoreSound, muteUser, muteConversation }
 }
@@ -302,6 +458,25 @@ export function useChatSearch(conversationId: string, query: string) {
     queryFn: () =>
       api<ChatSearchHit[]>(`/chat/conversations/${conversationId}/search?query=${encodeURIComponent(text)}`),
     staleTime: 30_000,
+  })
+}
+
+/** Szukanie we wszystkich moich rozmowach (lista rozmów): od 2 znaków. */
+export function useChatSearchAll(query: string) {
+  const text = query.trim()
+  return useQuery({
+    queryKey: [...chatKey, 'search', 'all', text],
+    enabled: text.length >= 2,
+    queryFn: () => api<ChatSearchHit[]>(`/chat/search?query=${encodeURIComponent(text)}`),
+    staleTime: 30_000,
+  })
+}
+
+/** Moje wiadomości z gwiazdką, od najnowszej. */
+export function useStarredMessages() {
+  return useQuery({
+    queryKey: [...chatKey, 'starred'],
+    queryFn: () => api<ChatStarred[]>('/chat/starred'),
   })
 }
 

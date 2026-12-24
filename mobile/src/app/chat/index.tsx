@@ -1,188 +1,328 @@
-import { router } from 'expo-router'
-import { memo, useCallback, useMemo, useState } from 'react'
-import { ActivityIndicator, Alert, Pressable, RefreshControl, SectionList, StyleSheet, Text, View } from 'react-native'
+import { router, Stack } from 'expo-router'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  ActivityIndicator,
+  FlatList,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  SectionList,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native'
 
 import { Avatar } from '@/components/Avatar'
-import { ConversationIcon } from '@/components/ConversationIcon'
-import { PlusIcon } from '@/components/icons'
+import { EmptyNote, Highlighted, SearchField, sortConversations, useConversationRows } from '@/components/chat-list'
 import { useDockInset } from '@/components/FloatingDock'
+import { ArchiveIcon, MessagePlusIcon, MoreVerticalIcon, StarIcon, UsersIcon, UsersRoundIcon } from '@/components/icons'
+import { OptionSheet, type SheetOption } from '@/components/OptionSheet'
+import { showError, SnackHost } from '@/components/Snackbar'
 import { ErrorText, Loading } from '@/components/ui'
-import { ApiError } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
-import { useChatActions, useConversations, usePeople } from '@/lib/chat'
-import { conversationTitle, lastSeen, listTime, preview } from '@/lib/chat-format'
+import { useChatActions, useChatSearchAll, useConversations, usePeople } from '@/lib/chat'
+import { conversationTitle, lastSeen, listTime } from '@/lib/chat-format'
+import { plainText } from '@/lib/chat-markup'
+import { requestJump, useChatColors } from '@/lib/chat-themes'
 import { useTheme, type Theme } from '@/lib/theme'
-import type { ChatConversation, ChatPeople } from '@/lib/types'
+import type { ChatConversation, ChatPeople, ChatSearchHit } from '@/lib/types'
 
 type Tab = 'chats' | 'people'
+type Filter = 'all' | 'unread' | 'groups'
 
-/** Jedna lista od najświeższej wiadomości: sklepu, niezależne i innych sklepów razem (bez wiadomości na końcu). */
-function ordered(list: ChatConversation[]) {
-  return [...list].sort((a, b) => {
-    if (a.lastMessageAt === b.lastMessageAt) return 0
-    if (!a.lastMessageAt) return 1
-    if (!b.lastMessageAt) return -1
-    return b.lastMessageAt.localeCompare(a.lastMessageAt)
-  })
-}
+const FILTERS: { key: Filter; label: string; empty: string }[] = [
+  { key: 'all', label: 'Wszystkie', empty: 'Nie masz jeszcze rozmów.' },
+  { key: 'unread', label: 'Nieprzeczytane', empty: 'Wszystko przeczytane.' },
+  { key: 'groups', label: 'Grupy', empty: 'Nie masz jeszcze grup.' },
+]
 
 /**
- * Czat w telefonie: rozmowy (jedna lista od najświeższej wiadomości) albo osoby sklepu (w pracy i pozostali).
- * Dotknięcie osoby otwiera rozmowę z nią.
+ * Czat w telefonie jak w WhatsAppie: rozmowy z szukaniem (także w treści wiadomości) i filtrami, archiwum i nowa
+ * rozmowa. Druga zakładka to osoby sklepu (w pracy i pozostali); dotknięcie osoby otwiera rozmowę z nią.
  */
 export default function ChatScreen() {
   const t = useTheme()
+  const c = useChatColors()
   const dockInset = useDockInset()
   const { me, store } = useAuth()
   const [tab, setTab] = useState<Tab>('chats')
+  const [filter, setFilter] = useState<Filter>('all')
+  const [query, setQuery] = useState('')
+  const [menu, setMenu] = useState(false)
   const conversations = useConversations(store?.id)
   const people = usePeople(tab === 'people' ? store?.id : undefined)
   const { direct } = useChatActions()
+  const { renderRow, open, sheets } = useConversationRows()
   // Grupę zakłada zarządzający czatem (CHAT:EDIT) w którymkolwiek sklepie, jak w przeglądarce.
   const canCreateGroup =
     !!me && (me.owner || Object.values(me.storePermissions ?? {}).some((value) => value?.CHAT === 'EDIT'))
 
-  const sections = useMemo(() => {
-    const list = conversations.data ?? []
-    return list.length > 0 ? [{ title: '', data: ordered(list) }] : []
-  }, [conversations.data])
-
-  const open = useCallback((id: string) => router.push({ pathname: '/chat/[id]', params: { id } }), [])
-  const openPerson = useCallback(
-    (userId: string) =>
-      direct.mutate(
-        { userId, storeId: store?.id },
-        {
-          onSuccess: (conversation) => open(conversation.id),
-          onError: (error) =>
-            Alert.alert('Nie udało się otworzyć rozmowy', error instanceof ApiError ? error.message : undefined),
-        },
-      ),
-    [direct, store?.id, open],
+  const all = useMemo(() => sortConversations(conversations.data ?? []), [conversations.data])
+  const archived = all.filter((conversation) => conversation.archived)
+  const archivedUnread = archived.filter((item) => item.unread > 0 || item.markedUnread).length
+  const shown = all.filter(
+    (conversation) =>
+      !conversation.archived &&
+      (filter === 'all' ||
+        (filter === 'unread' ? conversation.unread > 0 || conversation.markedUnread : conversation.kind !== 'DIRECT')),
   )
+  const text = query.trim()
 
-  const meId = me?.id ?? ''
-  const renderItem = useCallback(
-    ({ item }: { item: ChatConversation }) => (
-      <ConversationRow conversation={item} meId={meId} theme={t} onOpen={open} />
-    ),
-    [meId, t, open],
-  )
+  const openPerson = (userId: string) =>
+    direct.mutate(
+      { userId, storeId: store?.id },
+      {
+        onSuccess: (conversation) => open(conversation),
+        onError: showError('Nie udało się otworzyć rozmowy'),
+      },
+    )
+  const renderItem = useCallback(({ item }: { item: ChatConversation }) => <>{renderRow(item)}</>, [renderRow])
+
+  const options: SheetOption[] = [
+    {
+      label: 'Wiadomości z gwiazdką',
+      icon: (color) => <StarIcon color={color} size={20} />,
+      onPress: () => router.push('/chat/starred'),
+    },
+    {
+      label: 'Zarchiwizowane',
+      icon: (color) => <ArchiveIcon color={color} size={20} />,
+      onPress: () => router.push('/chat/archived'),
+    },
+  ]
+  if (canCreateGroup) {
+    options.unshift({
+      label: 'Nowa grupa',
+      icon: (color) => <UsersRoundIcon color={color} size={20} />,
+      onPress: () => router.push('/chat/group'),
+    })
+  }
 
   return (
     <View style={{ flex: 1 }}>
+      <Stack.Screen
+        options={{
+          headerRight: () => (
+            <View style={{ flexDirection: 'row' }}>
+              <Pressable
+                onPress={() => router.push('/chat/new')}
+                accessibilityRole="button"
+                accessibilityLabel="Nowa rozmowa"
+                style={({ pressed }) => [styles.headerButton, { opacity: pressed ? 0.6 : 1 }]}
+              >
+                <MessagePlusIcon color={t.text} size={22} />
+              </Pressable>
+              <Pressable
+                onPress={() => setMenu(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Opcje czatu"
+                style={({ pressed }) => [styles.headerButton, { opacity: pressed ? 0.6 : 1 }]}
+              >
+                <MoreVerticalIcon color={t.text} size={22} />
+              </Pressable>
+            </View>
+          ),
+        }}
+      />
       <View style={styles.top}>
-        <View style={[styles.tabs, { flex: 1, backgroundColor: t.muted }]}>
-          {(['chats', 'people'] as const).map((value) => (
-            <Pressable
-              key={value}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: tab === value }}
-              onPress={() => setTab(value)}
-              style={[styles.tab, tab === value ? { backgroundColor: t.card } : null]}
-            >
-              <Text style={[styles.tabText, { color: tab === value ? t.text : t.mutedText }]}>
-                {value === 'chats' ? 'Rozmowy' : 'Osoby w sklepie'}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-        {canCreateGroup ? (
-          <Pressable
-            onPress={() => router.push('/chat/group')}
-            accessibilityRole="button"
-            accessibilityLabel="Nowa grupa"
-            hitSlop={6}
-            style={({ pressed }) => [styles.newGroup, { backgroundColor: t.primary, opacity: pressed ? 0.8 : 1 }]}
+        <SearchField
+          value={query}
+          onChange={(value) => {
+            setQuery(value)
+            if (value) setTab('chats')
+          }}
+          placeholder="Szukaj rozmowy albo wiadomości"
+        />
+        {text ? null : (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={{ flexGrow: 0, marginHorizontal: -16 }}
+            contentContainerStyle={{ gap: 8, paddingHorizontal: 16 }}
           >
-            <PlusIcon color={t.primaryText} size={20} strokeWidth={2.5} />
-          </Pressable>
-        ) : null}
-      </View>
-      {tab === 'chats' ? (
-        conversations.isPending ? (
-          <Loading />
-        ) : conversations.isError ? (
-          <View style={{ padding: 20 }}>
-            <ErrorText>{conversations.error.message}</ErrorText>
-          </View>
-        ) : (
-          <SectionList
-            sections={sections}
-            keyExtractor={(item) => item.id}
-            renderItem={renderItem}
-            stickySectionHeadersEnabled={false}
-            contentContainerStyle={{ paddingBottom: dockInset }}
-            refreshControl={
-              <RefreshControl
-                refreshing={conversations.isRefetching}
-                onRefresh={() => void conversations.refetch()}
-                tintColor={t.mutedText}
+            {FILTERS.map((item) => (
+              <Chip
+                key={item.key}
+                label={item.label}
+                active={tab === 'chats' && filter === item.key}
+                onPress={() => {
+                  setTab('chats')
+                  setFilter(item.key)
+                }}
               />
-            }
-          />
-        )
-      ) : (
+            ))}
+            <Chip label="Osoby w sklepie" active={tab === 'people'} onPress={() => setTab('people')} />
+          </ScrollView>
+        )}
+      </View>
+      {tab === 'people' ? (
         <PeopleList
           data={people.data}
           loading={people.isPending}
-          meId={meId}
+          meId={me?.id ?? ''}
           theme={t}
           onOpen={openPerson}
           opening={direct.isPending ? (direct.variables?.userId ?? null) : null}
           bottom={dockInset}
         />
+      ) : conversations.isPending ? (
+        <Loading />
+      ) : !conversations.data ? (
+        <View style={{ padding: 20 }}>
+          <ErrorText>{conversations.error?.message}</ErrorText>
+        </View>
+      ) : text ? (
+        <SearchResults query={text} conversations={all} renderRow={renderRow} open={open} bottom={dockInset} />
+      ) : (
+        <FlatList
+          data={shown}
+          keyExtractor={(item) => item.id}
+          renderItem={renderItem}
+          contentContainerStyle={{ paddingBottom: dockInset }}
+          ListHeaderComponent={
+            filter === 'all' && archived.length > 0 ? (
+              <Pressable
+                onPress={() => router.push('/chat/archived')}
+                accessibilityRole="button"
+                style={({ pressed }) => [styles.archive, pressed ? { backgroundColor: t.muted } : null]}
+              >
+                <View style={{ width: 50, alignItems: 'center' }}>
+                  <ArchiveIcon color={c.accent} size={21} />
+                </View>
+                <Text style={{ flex: 1, color: t.text, fontSize: 16, fontWeight: '600' }}>Zarchiwizowane</Text>
+                {archivedUnread > 0 ? (
+                  <Text style={{ color: c.accent, fontSize: 13, fontWeight: '700' }}>{archivedUnread}</Text>
+                ) : null}
+              </Pressable>
+            ) : undefined
+          }
+          ListEmptyComponent={<EmptyNote>{FILTERS.find((item) => item.key === filter)?.empty}</EmptyNote>}
+          refreshControl={
+            <RefreshControl
+              refreshing={conversations.isRefetching}
+              onRefresh={() => void conversations.refetch()}
+              tintColor={t.mutedText}
+            />
+          }
+        />
       )}
+      <SnackHost bottom={dockInset} />
+      <OptionSheet visible={menu} options={options} onClose={() => setMenu(false)} />
+      {sheets}
     </View>
   )
 }
 
-const ConversationRow = memo(function ConversationRow({
-  conversation,
-  meId,
-  theme: t,
-  onOpen,
-}: {
-  conversation: ChatConversation
-  meId: string
-  theme: Theme
-  onOpen: (id: string) => void
-}) {
-  const title = conversationTitle(conversation)
-  const unread = conversation.unread > 0
+function Chip({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
+  const t = useTheme()
+  const c = useChatColors()
   return (
     <Pressable
-      onPress={() => onOpen(conversation.id)}
-      style={({ pressed }) => [styles.row, pressed ? { backgroundColor: t.muted } : null]}
+      onPress={onPress}
+      accessibilityRole="tab"
+      accessibilityState={{ selected: active }}
+      hitSlop={{ top: 6, bottom: 6 }}
+      style={({ pressed }) => [styles.chip, { backgroundColor: active ? c.out : t.muted, opacity: pressed ? 0.7 : 1 }]}
     >
-      <ConversationIcon conversation={conversation} title={title} size={44} theme={t} />
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <View style={styles.rowTop}>
-          <Text numberOfLines={1} style={[styles.title, { color: t.text, fontWeight: unread ? '700' : '600' }]}>
-            {title}
-          </Text>
-          {conversation.lastMessageAt ? (
-            <Text style={[styles.time, { color: unread ? t.text : t.mutedText }]}>
-              {listTime(conversation.lastMessageAt)}
-            </Text>
-          ) : null}
-        </View>
-        <View style={styles.rowTop}>
-          <Text numberOfLines={1} style={[styles.preview, { color: unread ? t.text : t.mutedText }]}>
-            {preview(conversation, meId)}
-          </Text>
-          {unread ? (
-            <View style={[styles.unread, { backgroundColor: t.primary }]}>
-              <Text style={[styles.unreadText, { color: t.primaryText }]}>
-                {conversation.unread > 99 ? '99+' : conversation.unread}
-              </Text>
-            </View>
-          ) : null}
-        </View>
-      </View>
+      <Text style={{ color: active ? c.text : t.mutedText, fontSize: 14, fontWeight: '600' }}>{label}</Text>
     </Pressable>
   )
-})
+}
+
+/** Wartość z opóźnieniem: szukanie w wiadomościach rusza dopiero po chwili od ostatniej litery. */
+function useDebounced(value: string, delayMs: number) {
+  const [debounced, setDebounced] = useState(value)
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(value), delayMs)
+    return () => clearTimeout(timer)
+  }, [value, delayMs])
+  return debounced
+}
+
+/** Szukanie: rozmowy po nazwie od razu, wiadomości ze wszystkich rozmów po chwili od wpisania. */
+function SearchResults({
+  query,
+  conversations,
+  renderRow,
+  open,
+  bottom,
+}: {
+  query: string
+  conversations: ChatConversation[]
+  renderRow: (conversation: ChatConversation) => React.ReactNode
+  open: (conversation: Pick<ChatConversation, 'id' | 'markedUnread'>) => void
+  bottom: number
+}) {
+  const t = useTheme()
+  const c = useChatColors()
+  const debounced = useDebounced(query, 300)
+  const { data, isFetching, isError } = useChatSearchAll(debounced)
+  const needle = query.toLowerCase()
+  const chats = conversations.filter((item) => conversationTitle(item).toLowerCase().includes(needle))
+  const enough = query.length >= 2
+  const waiting = enough && !isError && (isFetching || debounced !== query) && !data?.length
+  const titles = new Map(conversations.map((item) => [item.id, conversationTitle(item)]))
+  const pick = (hit: ChatSearchHit) => {
+    requestJump(hit.conversationId, hit.messageId)
+    open(
+      conversations.find((item) => item.id === hit.conversationId) ?? { id: hit.conversationId, markedUnread: false },
+    )
+  }
+  const heading = (label: string) => (
+    <Text accessibilityRole="header" style={[styles.heading, { color: c.accent }]}>
+      {label}
+    </Text>
+  )
+  return (
+    <FlatList
+      data={waiting ? [] : (data ?? [])}
+      keyExtractor={(hit) => hit.messageId}
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={{ paddingBottom: bottom }}
+      ListHeaderComponent={
+        <>
+          {chats.length > 0 ? heading('Czaty') : null}
+          {chats.map((conversation) => (
+            <View key={conversation.id}>{renderRow(conversation)}</View>
+          ))}
+          {waiting ? <ActivityIndicator color={t.mutedText} style={{ margin: 24 }} /> : null}
+          {!waiting && data?.length ? heading('Wiadomości') : null}
+        </>
+      }
+      ListEmptyComponent={
+        waiting || (chats.length > 0 && !isError) ? undefined : (
+          <EmptyNote>
+            {isError
+              ? 'Nie udało się przeszukać wiadomości.'
+              : enough
+                ? 'Nic nie znaleziono.'
+                : 'Wpisz co najmniej 2 znaki.'}
+          </EmptyNote>
+        )
+      }
+      renderItem={({ item: hit }) => (
+        <Pressable
+          onPress={() => pick(hit)}
+          accessibilityRole="button"
+          style={({ pressed }) => [styles.hit, pressed ? { backgroundColor: t.muted } : null]}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8 }}>
+            <Text numberOfLines={1} style={{ flex: 1, color: t.text, fontSize: 15.5, fontWeight: '600' }}>
+              {titles.get(hit.conversationId) ?? 'Rozmowa'}
+            </Text>
+            <Text style={{ color: t.mutedText, fontSize: 12, fontVariant: ['tabular-nums'] }}>
+              {listTime(hit.createdAt)}
+            </Text>
+          </View>
+          <Text numberOfLines={2} style={{ color: t.mutedText, fontSize: 14, lineHeight: 19 }}>
+            {hit.authorName ? `${hit.authorName.split(' ')[0]}: ` : ''}
+            <Highlighted text={plainText(hit.preview)} query={query} color={c.accent} />
+          </Text>
+        </Pressable>
+      )}
+    />
+  )
+}
 
 function PeopleList({
   data,
@@ -237,17 +377,25 @@ function PeopleList({
       keyExtractor={(item) => item.id}
       stickySectionHeadersEnabled={false}
       contentContainerStyle={{ paddingBottom: bottom }}
+      ListEmptyComponent={
+        <View style={{ alignItems: 'center', paddingTop: 40 }}>
+          <UsersIcon color={t.mutedText} size={26} />
+          <EmptyNote>Nikogo tu jeszcze nie ma.</EmptyNote>
+        </View>
+      }
       renderSectionHeader={({ section }) => (
-        <Text style={[styles.section, { color: t.mutedText, backgroundColor: t.background }]}>{section.title}</Text>
+        <Text accessibilityRole="header" style={[styles.section, { color: t.mutedText }]}>
+          {section.title}
+        </Text>
       )}
       renderItem={({ item }) => (
         <Pressable
           disabled={item.id === meId || opening !== null}
           onPress={() => onOpen(item.id)}
-          style={({ pressed }) => [styles.row, pressed ? { backgroundColor: t.muted } : null]}
+          style={({ pressed }) => [styles.person, pressed ? { backgroundColor: t.muted } : null]}
         >
           <View>
-            <Avatar name={item.name} size={40} url={item.avatarUrl} />
+            <Avatar name={item.name} size={44} url={item.avatarUrl} />
             {opening === item.id && (
               <View style={[StyleSheet.absoluteFill, styles.opening, { backgroundColor: `${t.background}b3` }]}>
                 <ActivityIndicator size="small" color={t.text} />
@@ -258,10 +406,10 @@ function PeopleList({
             />
           </View>
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Text numberOfLines={1} style={[styles.title, { color: t.text }]}>
+            <Text numberOfLines={1} style={{ color: t.text, fontSize: 16 }}>
               {item.id === meId ? `${item.name} (Ty)` : item.name}
             </Text>
-            <Text numberOfLines={1} style={[styles.preview, { color: t.mutedText }]}>
+            <Text numberOfLines={1} style={{ color: t.mutedText, fontSize: 14, marginTop: 2 }}>
               {item.detail}
             </Text>
           </View>
@@ -272,34 +420,14 @@ function PeopleList({
 }
 
 const styles = StyleSheet.create({
-  opening: { alignItems: 'center', justifyContent: 'center', borderRadius: 20 },
-  top: { flexDirection: 'row', alignItems: 'center', gap: 10, margin: 16, marginBottom: 4 },
-  tabs: { flexDirection: 'row', padding: 3, borderRadius: 12 },
-  newGroup: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
-  tab: { flex: 1, paddingVertical: 8, borderRadius: 9, alignItems: 'center' },
-  tabText: { fontSize: 14, fontWeight: '600' },
-  section: {
-    paddingHorizontal: 20,
-    paddingTop: 16,
-    paddingBottom: 6,
-    fontSize: 12,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 10 },
-  rowTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  title: { flex: 1, fontSize: 16 },
-  time: { fontSize: 12, fontVariant: ['tabular-nums'] },
-  preview: { flex: 1, fontSize: 14, marginTop: 2 },
-  unread: {
-    minWidth: 20,
-    height: 20,
-    borderRadius: 10,
-    paddingHorizontal: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  unreadText: { fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  headerButton: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center' },
+  top: { gap: 10, paddingHorizontal: 16, paddingTop: 10, paddingBottom: 8 },
+  chip: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 999 },
+  archive: { flexDirection: 'row', alignItems: 'center', gap: 13, paddingHorizontal: 16, minHeight: 50 },
+  heading: { fontSize: 14, fontWeight: '700', paddingHorizontal: 16, paddingTop: 14, paddingBottom: 4 },
+  hit: { gap: 2, paddingHorizontal: 16, paddingVertical: 10 },
+  section: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 4, fontSize: 13.5, fontWeight: '600' },
+  person: { flexDirection: 'row', alignItems: 'center', gap: 13, paddingHorizontal: 16, paddingVertical: 9 },
+  opening: { alignItems: 'center', justifyContent: 'center', borderRadius: 22 },
   dot: { position: 'absolute', right: -1, bottom: -1, width: 13, height: 13, borderRadius: 7, borderWidth: 2 },
 })

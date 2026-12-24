@@ -1,24 +1,27 @@
 import * as Haptics from 'expo-haptics'
-import { router, useLocalSearchParams } from 'expo-router'
+import { router, useLocalSearchParams, type Href } from 'expo-router'
 import { useState, type ReactNode } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'
 
 import { ChevronRightIcon } from '@/components/icons'
-import { Card, Muted } from '@/components/ui'
-import { shareOf, zloty } from '@/lib/format'
+import { Muted } from '@/components/ui'
+import { date as fullDate, shareOf, zloty } from '@/lib/format'
 import {
   canShiftForward,
   currentPeriod,
   isPeriodMode,
   PERIOD_MODES,
   periodLabel,
+  rangeLabel,
   resolveAnchor,
   shiftAnchor,
+  yearAgoRange,
   type PeriodMode,
 } from '@/lib/periods'
 import { useReportsOverview } from '@/lib/queries'
 import { useTheme } from '@/lib/theme'
 import type { ProfitTargetProgress } from '@/lib/types'
+import { useLasting } from '@/lib/use-refresh'
 import { changePercent, formatChange } from '@/lib/week'
 
 /** Przełącznik kilku wartości (okres, miara, rodzaj). */
@@ -50,6 +53,8 @@ export function Segmented<T extends string>({
           >
             <Text
               numberOfLines={1}
+              // Najdłuższa etykieta („Kurier bez dokumentu”) mieści się tylko do tej skali czcionki telefonu.
+              maxFontSizeMultiplier={1.25}
               style={{ color: selected ? t.text : t.mutedText, fontSize: 14, fontWeight: selected ? '700' : '500' }}
             >
               {option.label}
@@ -87,9 +92,17 @@ export function useReportPeriod(storeId: string, defaultMode: PeriodMode) {
   }
 }
 
+/**
+ * Okres raportu. `compared`: raport stoi obok tych samych dni rok temu (bez tego pod datą jest, do kiedy są dane).
+ * `pending`: liczby nowego okresu jeszcze się wczytują.
+ */
 export function PeriodPicker({
   period,
+  compared = false,
+  pending = false,
 }: {
+  compared?: boolean
+  pending?: boolean
   period: Pick<
     ReturnType<typeof useReportPeriod>,
     'mode' | 'anchor' | 'range' | 'lastSaleDate' | 'setMode' | 'setAnchor'
@@ -97,6 +110,7 @@ export function PeriodPicker({
 }) {
   const t = useTheme()
   const { mode, anchor, range, lastSaleDate } = period
+  const waiting = useLasting(pending)
   const forward = anchor != null && canShiftForward(mode, anchor, lastSaleDate)
   const step = (direction: -1 | 1) => {
     if (!anchor) return
@@ -109,17 +123,31 @@ export function PeriodPicker({
       <View style={styles.periodRow}>
         <Arrow direction="back" disabled={!anchor} onPress={() => step(-1)} />
         <View style={{ alignItems: 'center', flex: 1, gap: 2 }}>
-          <Text style={{ color: t.text, fontSize: 16, fontWeight: '700' }} numberOfLines={1} adjustsFontSizeToFit>
-            {range ? periodLabel(mode, range) : '–'}
-          </Text>
+          <View style={styles.periodLabel}>
+            <Text
+              style={{ color: t.text, fontSize: 17, fontWeight: '700', flexShrink: 1 }}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+            >
+              {range ? periodLabel(mode, range) : '–'}
+            </Text>
+            {/* Poza układem, żeby data nie przesuwała się przy każdym wczytaniu. */}
+            {waiting ? <ActivityIndicator color={t.mutedText} size="small" style={styles.periodSpinner} /> : null}
+          </View>
           {lastSaleDate &&
           range &&
           range.from !== currentPeriod(mode, resolveAnchor(mode, lastSaleDate, lastSaleDate), lastSaleDate).from ? (
-            <Pressable onPress={() => period.setAnchor(lastSaleDate)} hitSlop={8}>
+            <Pressable onPress={() => period.setAnchor(lastSaleDate)} hitSlop={12} accessibilityRole="button">
               <Text style={{ color: t.chartNow, fontSize: 13, fontWeight: '600' }}>Wróć do ostatniego dnia</Text>
             </Pressable>
           ) : (
-            <Muted>wobec tych samych dni rok temu</Muted>
+            <Muted style={{ textAlign: 'center' }}>
+              {compared && range
+                ? `rok temu ${rangeLabel(yearAgoRange(range))}`
+                : lastSaleDate
+                  ? `dane do ${fullDate(lastSaleDate)}`
+                  : ' '}
+            </Muted>
           )}
         </View>
         <Arrow direction="forward" disabled={!forward} onPress={() => step(1)} />
@@ -163,18 +191,24 @@ export function ChangeText({
   current,
   neutral,
   size = 13,
+  maxScale,
 }: {
   previous: number | null | undefined
   current: number | null | undefined
   neutral?: boolean
   size?: number
+  /** Największe powiększenie czcionki telefonu, gdy liczba stoi w wąskiej kolumnie. */
+  maxScale?: number
 }) {
   const t = useTheme()
   const change = previous == null || current == null ? null : changePercent(current, previous)
   if (change == null) return <Text style={{ color: t.mutedText, fontSize: size }}>–</Text>
   const color = neutral ? t.mutedText : change >= 0 ? t.up : t.danger
   return (
-    <Text style={{ color, fontSize: size, fontWeight: '600', fontVariant: ['tabular-nums'] }}>
+    <Text
+      maxFontSizeMultiplier={maxScale}
+      style={{ color, fontSize: size, fontWeight: '600', fontVariant: ['tabular-nums'] }}
+    >
       {change >= 0 ? '▲ ' : '▼ '}
       {formatChange(change)}
     </Text>
@@ -186,35 +220,45 @@ export function PointsText({
   previous,
   current,
   inverted,
+  maxScale,
 }: {
   previous: number | null | undefined
   current: number | null | undefined
   inverted?: boolean
+  maxScale?: number
 }) {
   const t = useTheme()
   if (previous == null || current == null) return <Text style={{ color: t.mutedText, fontSize: 13 }}>–</Text>
   const delta = current - previous
   const good = inverted ? delta <= 0 : delta >= 0
   return (
-    <Text style={{ color: good ? t.up : t.danger, fontSize: 13, fontWeight: '600', fontVariant: ['tabular-nums'] }}>
+    <Text
+      maxFontSizeMultiplier={maxScale}
+      style={{ color: good ? t.up : t.danger, fontSize: 13, fontWeight: '600', fontVariant: ['tabular-nums'] }}
+    >
       {`${delta >= 0 ? '+' : '−'}${Math.abs(delta).toFixed(1).replace('.', ',')} p.p.`}
     </Text>
   )
 }
 
-/** Kafelek sumy wobec roku temu: kwota, zmiana i wartość rok temu. */
+/**
+ * Kafelek sumy wobec roku temu: liczba, zmiana i wartość rok temu. `detail`: druga liczba obok, np. kwota przy
+ * procencie. `previousLabel` puste: rok temu nie było sprzedaży, więc zamiast „–” jest o tym napis.
+ */
 export function CompareTile({
   label,
   value,
+  detail,
   previousLabel,
   change,
-  note,
+  loading,
 }: {
   label: string
   value: string
+  detail?: string | null
   previousLabel: string | null
   change: ReactNode
-  note?: ReactNode
+  loading?: boolean
 }) {
   const t = useTheme()
   return (
@@ -227,9 +271,19 @@ export function CompareTile({
       >
         {value}
       </Text>
-      {change}
-      {previousLabel ? <Text style={{ color: t.mutedText, fontSize: 12 }}>rok temu {previousLabel}</Text> : null}
-      {note}
+      {detail ? (
+        <Text style={{ color: t.mutedText, fontSize: 13, fontVariant: ['tabular-nums'] }}>{detail}</Text>
+      ) : null}
+      {previousLabel ? (
+        <View style={styles.tileCompare}>
+          {change}
+          <Text style={{ color: t.mutedText, fontSize: 13, fontVariant: ['tabular-nums'] }}>
+            rok temu <Text style={{ color: t.text, fontWeight: '600' }}>{previousLabel}</Text>
+          </Text>
+        </View>
+      ) : loading ? null : (
+        <Text style={{ color: t.mutedText, fontSize: 12 }}>bez danych rok temu</Text>
+      )}
     </View>
   )
 }
@@ -270,7 +324,9 @@ export function GoalBar({ progress, label }: { progress: ProfitTargetProgress; l
       }`}
     >
       <View style={styles.goalHeader}>
-        <Text style={{ color: t.text, fontSize: 14, fontWeight: '600' }}>{label ?? `Cel marży ${progress.year}`}</Text>
+        <Text style={{ color: t.text, fontSize: 14, fontWeight: '600', flexShrink: 1 }}>
+          {label ?? `Cel marży ${progress.year}`}
+        </Text>
         <View style={[styles.goalPill, { backgroundColor: ahead ? t.okBg : t.warnBg }]}>
           <Text style={{ color: ahead ? t.okText : t.warnText, fontSize: 12, fontWeight: '700' }}>
             {ahead ? `+${zloty(difference)}` : `−${zloty(-difference)}`}
@@ -287,7 +343,7 @@ export function GoalBar({ progress, label }: { progress: ProfitTargetProgress; l
         <View style={[styles.goalPlan, { left: `${Math.min(planned, 1) * 100}%`, backgroundColor: t.text }]} />
       </View>
       <View style={styles.goalHeader}>
-        <Text style={{ color: t.mutedText, fontSize: 12, fontVariant: ['tabular-nums'] }}>
+        <Text style={{ color: t.mutedText, fontSize: 12, fontVariant: ['tabular-nums'], flexShrink: 1 }}>
           <Text style={{ color: t.text, fontWeight: '600' }}>{zloty(achieved)}</Text> ·{' '}
           {(share * 100).toFixed(1).replace('.', ',')}% z {zloty(target)}
         </Text>
@@ -306,6 +362,7 @@ export function ReportRow({
   aside,
   onPress,
   tone,
+  flush,
 }: {
   code?: string | null
   title: string
@@ -314,6 +371,8 @@ export function ReportRow({
   aside?: ReactNode
   onPress?: () => void
   tone?: 'group' | 'total'
+  /** Lista bez strzałek: liczby do samej krawędzi, bez miejsca na strzałkę. */
+  flush?: boolean
 }) {
   const t = useTheme()
   return (
@@ -339,7 +398,7 @@ export function ReportRow({
         {value}
         {aside}
       </View>
-      {onPress ? <ChevronRightIcon color={t.mutedText} size={18} /> : <View style={{ width: 18 }} />}
+      {onPress ? <ChevronRightIcon color={t.mutedText} size={18} /> : flush ? null : <View style={{ width: 18 }} />}
     </Pressable>
   )
 }
@@ -349,21 +408,56 @@ export function ReportList({ children }: { children: ReactNode }) {
   return <View style={[styles.list, { backgroundColor: t.card, borderColor: t.border }]}>{children}</View>
 }
 
-/** Karta z linkiem do raportu albo ekranu (lista raportów, ekran główny). */
-export function LinkCard({ title, description, href }: { title: string; description: string; href: string }) {
+/** Raport albo ekran na liście: ikona, nazwa i jedno zdanie, co w nim jest. */
+export function LinkRow({
+  icon,
+  title,
+  description,
+  href,
+  last,
+}: {
+  icon: ReactNode
+  title: string
+  description: string
+  href: Href
+  last?: boolean
+}) {
   const t = useTheme()
   return (
-    <Pressable onPress={() => router.push(href as never)} accessibilityRole="link">
-      {({ pressed }) => (
-        <Card style={[{ flexDirection: 'row', alignItems: 'center', gap: 12 }, pressed && { opacity: 0.8 }]}>
-          <View style={{ flex: 1, gap: 4 }}>
-            <Text style={{ color: t.text, fontSize: 16, fontWeight: '700' }}>{title}</Text>
-            <Muted style={{ lineHeight: 18 }}>{description}</Muted>
-          </View>
-          <ChevronRightIcon color={t.mutedText} size={20} />
-        </Card>
-      )}
+    <Pressable
+      onPress={() => router.push(href)}
+      accessibilityRole="link"
+      style={({ pressed }) => [
+        styles.linkRow,
+        { borderColor: t.border },
+        last && { borderBottomWidth: 0 },
+        pressed && { backgroundColor: t.muted },
+      ]}
+    >
+      {icon}
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={{ color: t.text, fontSize: 16, fontWeight: '600' }}>{title}</Text>
+        <Muted style={{ lineHeight: 18 }}>{description}</Muted>
+      </View>
+      <ChevronRightIcon color={t.mutedText} size={18} />
     </Pressable>
+  )
+}
+
+/**
+ * Treść raportu, gdy pod nową datą wczytują się liczby: poprzednie zostają na miejscu, ale wyraźnie przygaszone i bez
+ * dotyku, żeby nikt nie odczytał ich jako wyniku wybranego okresu.
+ */
+export function PendingContent({ pending, children }: { pending: boolean; children: ReactNode }) {
+  const dimmed = useLasting(pending)
+  return (
+    <View
+      pointerEvents={pending ? 'none' : 'auto'}
+      accessibilityState={{ busy: pending }}
+      style={{ opacity: dimmed ? 0.35 : 1 }}
+    >
+      {children}
+    </View>
   )
 }
 
@@ -383,8 +477,20 @@ const styles = StyleSheet.create({
     borderColor: 'transparent',
   },
   periodRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  periodLabel: { flexDirection: 'row', alignItems: 'center', maxWidth: '100%' },
+  periodSpinner: { position: 'absolute', right: -28 },
+  linkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    minHeight: 72,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
   arrow: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   tile: { flexGrow: 1, flexBasis: '45%', borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, padding: 12, gap: 3 },
+  tileCompare: { gap: 2, marginTop: 'auto', paddingTop: 3 },
   tileGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   goalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
   goalPill: { borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 },

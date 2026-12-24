@@ -1,0 +1,237 @@
+import * as Clipboard from 'expo-clipboard'
+import { memo, useCallback, useState } from 'react'
+import { Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+
+import { CodeScanner } from '@/components/CodeScanner'
+import { FullSheet } from '@/components/FullSheet'
+import { TrashIcon } from '@/components/icons'
+import { Button, Field, Muted } from '@/components/ui'
+import { codeKey, codesFrom, MAX_CODES, useCodeArticles } from '@/lib/assistant-codes'
+import { money } from '@/lib/format'
+import { useTheme } from '@/lib/theme'
+
+/**
+ * Kody, których dotyczy pytanie: skanowane po kolei, wklejone z Excela albo wpisane. W pytaniu osoba pisze tylko, co
+ * z nimi zrobić. Nazwa i cena z kartoteki pokazują od razu, czy to właściwy towar.
+ */
+export function CodeTableSheet({
+  storeId,
+  visible,
+  codes,
+  canLookUp,
+  onChange,
+  onClose,
+}: {
+  storeId: string
+  visible: boolean
+  codes: string[]
+  /** Nazwy i ceny wymagają podglądu Wprowadzania danych. */
+  canLookUp: boolean
+  onChange: (codes: string[]) => void
+  onClose: () => void
+}) {
+  return (
+    <FullSheet visible={visible} title={codes.length > 0 ? `Kody (${codes.length})` : 'Kody'} onClose={onClose}>
+      {visible ? (
+        <CodeTable storeId={storeId} codes={codes} canLookUp={canLookUp} onChange={onChange} onClose={onClose} />
+      ) : null}
+    </FullSheet>
+  )
+}
+
+function CodeTable({
+  storeId,
+  codes,
+  canLookUp,
+  onChange,
+  onClose,
+}: {
+  storeId: string
+  codes: string[]
+  canLookUp: boolean
+  onChange: (codes: string[]) => void
+  onClose: () => void
+}) {
+  const t = useTheme()
+  const insets = useSafeAreaInsets()
+  const [text, setText] = useState('')
+  const [scanning, setScanning] = useState(false)
+  // Wyczyszczone kody zostają do „Przywróć”, dopóki lista jest pusta.
+  const [cleared, setCleared] = useState<string[]>([])
+  const articles = useCodeArticles(storeId, codes, canLookUp)
+
+  /** Dodaje kody z tekstu; zwraca napis dla skanera. */
+  const add = (typed: string): string => {
+    const found = codesFrom(typed)
+    if (found.length === 0) return 'To nie jest kod EAN ani ITM8'
+    const fresh = [...new Set(found)].filter((code) => !codes.includes(code))
+    if (fresh.length === 0) return found.length > 1 ? 'Te kody już są na liście' : 'Już jest na liście'
+    if (codes.length >= MAX_CODES) return `Lista jest pełna (${MAX_CODES} kodów)`
+    onChange([...codes, ...fresh].slice(0, MAX_CODES))
+    return codes.length + fresh.length > MAX_CODES
+      ? `Na liście mieści się ${MAX_CODES} kodów, reszta została pominięta`
+      : `Dodano, razem ${codes.length + fresh.length}`
+  }
+  const addTyped = (typed: string) => {
+    if (!typed.trim()) return
+    const before = codes.length
+    const result = add(typed)
+    if (!result.startsWith('Dodano')) Alert.alert(result)
+    if (codesFrom(typed).length > 0 && before < MAX_CODES) setText('')
+  }
+  const paste = async () => {
+    const copied = await Clipboard.getStringAsync().catch(() => '')
+    if (copied.trim()) addTyped(copied)
+    else Alert.alert('Schowek jest pusty', 'Skopiuj najpierw kolumnę kodów, np. z Excela albo z wiadomości.')
+  }
+
+  const remove = useCallback((code: string) => onChange(codes.filter((other) => other !== code)), [codes, onChange])
+  const known = articles.isSuccess && !articles.isPlaceholderData
+  const renderItem = ({ item, index }: { item: string; index: number }) => {
+    const article = articles.data?.get(codeKey(item))
+    return (
+      <CodeRow
+        code={item}
+        position={index + 1}
+        name={article ? [article.name, article.brand].filter(Boolean).join(' - ') : null}
+        price={article?.regularPrice ?? null}
+        missing={known && !article}
+        onRemove={remove}
+      />
+    )
+  }
+
+  return (
+    <View style={{ flex: 1 }}>
+      <View style={styles.add}>
+        <View style={styles.buttons}>
+          <View style={{ flex: 1 }}>
+            <Button title="Skanuj" onPress={() => setScanning(true)} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Button title="Wklej" variant="secondary" onPress={() => void paste()} />
+          </View>
+        </View>
+        <Field
+          label="Albo wpisz EAN lub ITM8"
+          value={text}
+          onChangeText={setText}
+          onSubmitEditing={() => addTyped(text)}
+          submitBehavior="submit"
+          keyboardType="number-pad"
+          returnKeyType="done"
+          autoCorrect={false}
+        />
+        {text.trim() ? <Button title="Dodaj" variant="secondary" onPress={() => addTyped(text)} /> : null}
+      </View>
+      <FlatList
+        data={codes}
+        keyExtractor={(code) => code}
+        renderItem={renderItem}
+        ListEmptyComponent={
+          <Muted style={styles.empty}>
+            Zeskanuj towary po kolei albo wklej całą kolumnę z Excela. W pytaniu napisz tylko, co z nimi zrobić.
+          </Muted>
+        }
+        ListFooterComponent={
+          codes.length > 1 ? (
+            <Button
+              title="Wyczyść listę"
+              variant="ghost"
+              onPress={() => {
+                setCleared(codes)
+                onChange([])
+              }}
+            />
+          ) : codes.length === 0 && cleared.length > 0 ? (
+            <Button
+              title={`Przywróć wyczyszczone (${cleared.length})`}
+              variant="secondary"
+              onPress={() => {
+                onChange(cleared)
+                setCleared([])
+              }}
+            />
+          ) : undefined
+        }
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 16 }}
+      />
+      {codes.length > 0 ? (
+        <View
+          style={[
+            styles.bottom,
+            { backgroundColor: t.card, borderColor: t.border, paddingBottom: Math.max(insets.bottom, 12) },
+          ]}
+        >
+          <Button title="Gotowe, napisz pytanie" onPress={onClose} />
+        </View>
+      ) : null}
+      <CodeScanner
+        visible={scanning}
+        hint="Skanuj towary po kolei"
+        doneTitle={codes.length > 0 ? `Gotowe (${codes.length})` : 'Gotowe'}
+        onCode={add}
+        onClose={() => setScanning(false)}
+      />
+    </View>
+  )
+}
+
+const CodeRow = memo(function CodeRow({
+  code,
+  position,
+  name,
+  price,
+  missing,
+  onRemove,
+}: {
+  code: string
+  position: number
+  name: string | null
+  price: number | null
+  missing: boolean
+  onRemove: (code: string) => void
+}) {
+  const t = useTheme()
+  return (
+    <View style={[styles.row, { borderColor: t.border }]}>
+      <Muted style={styles.position}>{position}.</Muted>
+      <View style={styles.rowText}>
+        <Text selectable style={[styles.code, { color: t.text }]}>
+          {code}
+        </Text>
+        {name ? (
+          <Muted style={styles.name}>
+            {name}
+            {price != null ? ` · ${money(price).replace(' ', '\u00a0')}` : ''}
+          </Muted>
+        ) : missing ? (
+          <Text style={[styles.name, { color: t.danger, fontWeight: '500' }]}>Nie ma w kartotece</Text>
+        ) : null}
+      </View>
+      <Pressable
+        onPress={() => onRemove(code)}
+        accessibilityRole="button"
+        accessibilityLabel={`Usuń kod ${code}`}
+        style={({ pressed }) => [styles.remove, { opacity: pressed ? 0.5 : 1 }]}
+      >
+        <TrashIcon color={t.mutedText} size={20} />
+      </Pressable>
+    </View>
+  )
+})
+
+const styles = StyleSheet.create({
+  add: { gap: 12, paddingHorizontal: 20, paddingVertical: 12 },
+  buttons: { flexDirection: 'row', gap: 10 },
+  empty: { fontSize: 15, lineHeight: 21, paddingVertical: 8 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 8, borderBottomWidth: StyleSheet.hairlineWidth },
+  position: { width: 26, fontVariant: ['tabular-nums'] },
+  rowText: { flex: 1, gap: 2, paddingVertical: 10 },
+  code: { fontSize: 16, fontWeight: '500', fontVariant: ['tabular-nums'] },
+  name: { fontSize: 14, lineHeight: 19 },
+  remove: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  bottom: { paddingHorizontal: 20, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth },
+})

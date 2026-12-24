@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { ChevronDownIcon } from '@/components/icons'
 import { Badge, Button, Card, Muted } from '@/components/ui'
 import type { AssistantArticle, AssistantMessage } from '@/lib/assistant'
+import { useChatColors } from '@/lib/chat-themes'
 import { date, money, percent, quantity } from '@/lib/format'
 import { useTheme } from '@/lib/theme'
 
@@ -162,10 +163,11 @@ function Detail({ label, children }: { label: string; children: string[] }) {
 /** „Sprawdzone dane”: z czego model ułożył odpowiedź, zwinięte. */
 export function CheckedData({ calls }: { calls: AssistantMessage['toolCalls'] }) {
   const t = useTheme()
+  const c = useChatColors()
   const [open, setOpen] = useState(false)
   if (calls.length === 0) return null
   return (
-    <View style={{ gap: 4 }}>
+    <View style={[styles.checked, { backgroundColor: c.in }]}>
       <Pressable
         onPress={() => setOpen((current) => !current)}
         accessibilityRole="button"
@@ -184,6 +186,7 @@ export function CheckedData({ calls }: { calls: AssistantMessage['toolCalls'] })
 }
 
 const styles = StyleSheet.create({
+  checked: { alignSelf: 'flex-start', gap: 4, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 2 },
   text: { fontSize: 15, lineHeight: 22 },
   facts: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 10 },
   fact: { width: '50%', gap: 1, paddingRight: 8 },

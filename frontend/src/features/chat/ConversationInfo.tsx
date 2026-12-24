@@ -1,5 +1,4 @@
 import { useState, type ReactNode } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
 import { useTheme } from 'next-themes'
 import {
   ArrowLeftIcon,
@@ -9,10 +8,14 @@ import {
   ChevronRightIcon,
   FileIcon,
   ImagesIcon,
+  LogOutIcon,
+  MegaphoneIcon,
   PaletteIcon,
   PencilIcon,
   PhoneIcon,
+  PlayIcon,
   SearchIcon,
+  StarIcon,
   UserPlusIcon,
   XIcon,
 } from 'lucide-react'
@@ -21,35 +24,46 @@ import { toast } from 'sonner'
 import { LoadingPanel } from '@/components/LoadingPanel'
 import { SearchInput } from '@/components/SearchInput'
 import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { Switch } from '@/components/ui/switch'
 import { UserAvatar } from '@/components/UserAvatar'
 import { useCurrentStore } from '@/features/stores/current-store'
 import { ApiError } from '@/lib/api'
-import type { ChatAttachment, ChatConversation, ChatInfo, ChatMediaItem, ChatPerson, ChatTheme } from '@/lib/types'
+import type { ChatConversation, ChatInfo, ChatMediaItem, ChatPerson, ChatTheme } from '@/lib/types'
+import { useDebouncedValue } from '@/lib/use-debounced-value'
 import { cn } from '@/lib/utils'
 
 import {
-  chatKey,
   imageDownloadUrl,
   imageViewUrl,
+  useChatActions,
   useChatInfo,
   useChatMedia,
   useChatSearch,
-  useChatSettingsActions,
   useDescribeConversation,
   useSetChatTheme,
+  useStarredMessages,
 } from './api'
 import { ChatSettingsDialog } from './ChatSettingsDialog'
+import { Highlighted, messageText } from './ChatSidebar'
+import type { InfoView } from './ChatThread'
 import { ConversationIcon } from './ConversationIcon'
-import { conversationTitle, dayLabel, fileSize, lastSeen, messageTime } from './format'
-import { ImageLightbox } from './images'
+import { showError } from './errors'
+import { conversationTitle, counted, dayLabel, fileSize, lastSeen, messageTime, untilLabel } from './format'
+import { MediaLightbox } from './images'
 import { requestJump } from './jump'
+import { useLeaveGroup } from './leave'
+import { plainText } from './markup'
+import { MuteMenuItems } from './mute'
 import { openProfile } from './profile'
 import { CHAT_THEMES, chatThemeStyle } from './themes'
 
-type View = 'main' | 'media' | 'search' | 'theme'
+type View = InfoView | 'media' | 'theme' | 'starred'
 
 type Props = {
   conversationId: string
+  /** Od czego zacząć („Szukaj” w nagłówku rozmowy otwiera od razu szukanie). */
+  initialView?: InfoView
   onClose: () => void
   /** „Dodaj” w grupie: okno członków (dla zarządzającego). */
   onManage: (conversation: ChatConversation, members: ChatPerson[]) => void
@@ -62,10 +76,17 @@ type Props = {
  * Panel informacji o rozmowie jak w WhatsAppie: duże logo albo zdjęcie, nazwa, „Dodaj” i „Szukaj”, opis grupy,
  * multimedia, powiadomienia i członkowie; przy rozmowie dwóch osób telefon, opis z profilu i wspólne grupy.
  */
-export function ConversationInfo({ conversationId, onClose, onManage, onOpenConversation, onJumped }: Props) {
+export function ConversationInfo({
+  conversationId,
+  initialView = 'main',
+  onClose,
+  onManage,
+  onOpenConversation,
+  onJumped,
+}: Props) {
   const storeId = useCurrentStore()?.id
   const { data: info, isPending, isError } = useChatInfo(conversationId, storeId)
-  const [view, setView] = useState<View>('main')
+  const [view, setView] = useState<View>(initialView)
   const direct = info?.conversation.kind === 'DIRECT'
   const heading =
     view === 'media'
@@ -74,11 +95,18 @@ export function ConversationInfo({ conversationId, onClose, onManage, onOpenConv
         ? 'Szukaj wiadomości'
         : view === 'theme'
           ? 'Motyw czatu'
-          : direct
-            ? 'Informacje o kontakcie'
-            : info?.conversation.kind === 'STORE'
-              ? 'Informacje o czacie sklepu'
-              : 'Informacje o grupie'
+          : view === 'starred'
+            ? 'Wiadomości z gwiazdką'
+            : direct
+              ? 'Informacje o kontakcie'
+              : info?.conversation.kind === 'STORE'
+                ? 'Informacje o czacie sklepu'
+                : 'Informacje o grupie'
+
+  const jumpTo = (messageId: string) => {
+    requestJump(conversationId, messageId)
+    onJumped?.()
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -102,13 +130,9 @@ export function ConversationInfo({ conversationId, onClose, onManage, onOpenConv
         ) : view === 'media' ? (
           <MediaView conversationId={conversationId} />
         ) : view === 'search' ? (
-          <SearchView
-            conversationId={conversationId}
-            onPick={(messageId) => {
-              requestJump(conversationId, messageId)
-              onJumped?.()
-            }}
-          />
+          <SearchView conversationId={conversationId} onPick={jumpTo} />
+        ) : view === 'starred' ? (
+          <StarredView conversationId={conversationId} onPick={jumpTo} />
         ) : view === 'theme' ? (
           <ThemeView info={info} />
         ) : (
@@ -117,6 +141,8 @@ export function ConversationInfo({ conversationId, onClose, onManage, onOpenConv
             onSearch={() => setView('search')}
             onMedia={() => setView('media')}
             onTheme={() => setView('theme')}
+            onStarred={() => setView('starred')}
+            onLeft={onClose}
             onManage={onManage}
             onOpenConversation={onOpenConversation}
           />
@@ -131,6 +157,8 @@ function MainView({
   onSearch,
   onMedia,
   onTheme,
+  onStarred,
+  onLeft,
   onManage,
   onOpenConversation,
 }: {
@@ -138,6 +166,8 @@ function MainView({
   onSearch: () => void
   onMedia: () => void
   onTheme: () => void
+  onStarred: () => void
+  onLeft: () => void
   onManage: Props['onManage']
   onOpenConversation: Props['onOpenConversation']
 }) {
@@ -146,6 +176,7 @@ function MainView({
   const [editing, setEditing] = useState(false)
   const peer = info.peer
   const phone = peer?.phone ?? null
+  const leave = useLeaveGroup()
 
   return (
     <div className="pb-6">
@@ -185,9 +216,7 @@ function MainView({
         ) : (
           <p className="text-sm text-muted-foreground">
             {conversation.kind === 'STORE' ? 'Czat sklepu' : 'Grupa'} ·{' '}
-            <span className="font-semibold text-emerald-700 dark:text-emerald-400">
-              {membersLabel(info.members.length)}
-            </span>
+            <span className="font-semibold text-chat-accent">{membersLabel(info.members.length)}</span>
           </p>
         )}
         <div className="mt-4 flex gap-3">
@@ -228,9 +257,17 @@ function MainView({
 
       <MediaRow info={info} onOpen={onMedia} />
 
-      <MuteRow info={info} />
-
       <Section className="px-0 py-2">
+        <button
+          type="button"
+          onClick={onStarred}
+          className="flex w-full items-center gap-4 px-5 py-2.5 text-left hover:bg-muted"
+        >
+          <StarIcon className="size-5 text-muted-foreground" />
+          <span className="flex-1 text-sm">Wiadomości z gwiazdką</span>
+          <ChevronRightIcon className="size-4 text-muted-foreground" />
+        </button>
+        {!conversation.self && <MuteRow info={info} />}
         <button
           type="button"
           onClick={onTheme}
@@ -247,7 +284,9 @@ function MainView({
         </button>
       </Section>
 
-      {!peer && <Members info={info} />}
+      {conversation.kind !== 'DIRECT' && conversation.canManage && <PostingRow conversation={conversation} />}
+
+      {conversation.kind !== 'DIRECT' && <Members info={info} />}
 
       {peer && info.commonGroups.length > 0 && (
         <Section className="px-0">
@@ -272,6 +311,19 @@ function MainView({
               </button>
             )
           })}
+        </Section>
+      )}
+
+      {conversation.kind === 'GROUP' && (
+        <Section className="px-0 py-2">
+          <button
+            type="button"
+            onClick={() => leave(conversation, onLeft)}
+            className="flex w-full items-center gap-4 px-5 py-2.5 text-left text-sm text-red-700 hover:bg-muted dark:text-red-300"
+          >
+            <LogOutIcon className="size-5" />
+            Opuść grupę
+          </button>
         </Section>
       )}
 
@@ -373,7 +425,7 @@ function Description({ info }: { info: ChatInfo }) {
         <button
           type="button"
           onClick={() => setDraft('')}
-          className="min-w-0 flex-1 text-left text-sm font-medium text-emerald-700 hover:underline dark:text-emerald-400"
+          className="min-w-0 flex-1 text-left text-sm font-medium text-chat-accent hover:underline"
         >
           Dodaj opis grupy
         </button>
@@ -388,7 +440,7 @@ function Description({ info }: { info: ChatInfo }) {
 }
 
 function MediaRow({ info, onOpen }: { info: ChatInfo; onOpen: () => void }) {
-  const [open, setOpen] = useState<ChatAttachment | null>(null)
+  const [open, setOpen] = useState<string | null>(null)
   const total = info.media.images + info.media.files
   return (
     <Section className="px-0 py-2">
@@ -408,7 +460,8 @@ function MediaRow({ info, onOpen }: { info: ChatInfo; onOpen: () => void }) {
             <button
               key={item.attachment.id}
               type="button"
-              onClick={() => setOpen(item.attachment)}
+              onClick={() => setOpen(item.attachment.id)}
+              aria-label={`Powiększ zdjęcie: ${item.attachment.fileName}`}
               className="aspect-square overflow-hidden rounded-lg bg-muted"
             >
               <img
@@ -421,38 +474,16 @@ function MediaRow({ info, onOpen }: { info: ChatInfo; onOpen: () => void }) {
           ))}
         </div>
       )}
-      <ImageLightbox image={open} onClose={() => setOpen(null)} />
+      <MediaLightbox items={info.media.recent} openId={open} onChange={setOpen} />
     </Section>
   )
 }
 
 function MuteRow({ info }: { info: ChatInfo }) {
-  const queryClient = useQueryClient()
-  const { muteUser, muteConversation } = useChatSettingsActions()
-  const peerId = info.conversation.kind === 'DIRECT' ? info.conversation.peer?.id : undefined
-  const pending = muteUser.isPending || muteConversation.isPending
-  const toggle = () => {
-    const next = !info.muted
-    const options = {
-      onSuccess: () => {
-        void queryClient.invalidateQueries({ queryKey: [...chatKey, 'info'] })
-        toast.success(next ? (peerId ? 'Osoba wyciszona' : 'Rozmowa wyciszona') : 'Powiadomienia włączone')
-      },
-      onError: (error: unknown) =>
-        toast.error(error instanceof ApiError ? error.message : 'Nie udało się zmienić wyciszenia'),
-    }
-    if (peerId) muteUser.mutate({ userId: peerId, muted: next }, options)
-    else muteConversation.mutate({ conversationId: info.conversation.id, muted: next }, options)
-  }
+  const person = info.conversation.kind === 'DIRECT'
   return (
-    <Section className="px-0 py-2">
-      <button
-        type="button"
-        onClick={toggle}
-        disabled={pending}
-        aria-pressed={info.muted}
-        className="flex w-full items-center gap-4 px-5 py-2.5 text-left hover:bg-muted disabled:opacity-60"
-      >
+    <DropdownMenu>
+      <DropdownMenuTrigger className="flex w-full items-center gap-4 px-5 py-2.5 text-left hover:bg-muted">
         {info.muted ? (
           <BellOffIcon className="size-5 text-muted-foreground" />
         ) : (
@@ -461,15 +492,96 @@ function MuteRow({ info }: { info: ChatInfo }) {
         <span className="min-w-0 flex-1">
           <span className="block text-sm">Powiadomienia</span>
           <span className="block text-xs text-muted-foreground">
-            {info.muted
-              ? peerId
-                ? 'Osoba wyciszona: bez powiadomień, oznaczenie dalej powiadamia'
-                : 'Wyciszone: oznaczenie i odpowiedź dalej powiadamiają'
-              : 'Włączone'}
+            {!info.muted
+              ? 'Włączone'
+              : `${person ? 'Osoba wyciszona' : 'Wyciszone'} ${info.mutedUntil ? untilLabel(info.mutedUntil) : 'na zawsze'}`}
           </span>
         </span>
-      </button>
+        <ChevronRightIcon className="size-4 text-muted-foreground" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-60">
+        <MuteMenuItems conversation={info.conversation} muted={info.muted} />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+/** Grupa informacyjna: piszą tylko osoby zarządzające czatem, reszta czyta i reaguje. */
+function PostingRow({ conversation }: { conversation: ChatConversation }) {
+  const { setPosting } = useChatActions()
+  const adminsOnly = setPosting.isPending ? setPosting.variables.adminsOnly : conversation.adminsOnly
+  return (
+    <Section className="px-0 py-2">
+      <label className="flex cursor-pointer items-center gap-4 px-5 py-2.5 hover:bg-muted">
+        <MegaphoneIcon className="size-5 shrink-0 text-muted-foreground" />
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm">Piszą tylko osoby zarządzające</span>
+          <span className="block text-xs text-muted-foreground">Pozostali czytają, reagują i głosują w ankietach.</span>
+        </span>
+        <Switch
+          checked={adminsOnly}
+          disabled={setPosting.isPending}
+          onCheckedChange={(next) =>
+            setPosting.mutate(
+              { conversationId: conversation.id, adminsOnly: next },
+              { onError: showError('Nie udało się zmienić ustawienia') },
+            )
+          }
+        />
+      </label>
     </Section>
+  )
+}
+
+function StarredView({ conversationId, onPick }: { conversationId: string; onPick: (messageId: string) => void }) {
+  const { data, isPending, isError } = useStarredMessages()
+  if (isPending) return <LoadingPanel className="m-3 h-40 rounded-xl" />
+  if (isError) return <p className="p-5 text-sm text-destructive">Nie udało się wczytać wiadomości z gwiazdką.</p>
+  const here = data.filter((item) => item.conversationId === conversationId)
+  if (here.length === 0) {
+    return (
+      <p className="p-5 text-sm text-muted-foreground">
+        Oznacz wiadomość gwiazdką w jej menu, a znajdziesz ją tutaj. Gwiazdki widzisz tylko Ty.
+      </p>
+    )
+  }
+  return (
+    <ul className="p-2">
+      {here.map(({ message }) => (
+        <li key={message.id}>
+          <MessageRow
+            author={message.authorName}
+            at={message.createdAt}
+            text={messageText(message)}
+            onClick={() => onPick(message.id)}
+          />
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function MessageRow({
+  author,
+  at,
+  text,
+  onClick,
+}: {
+  author: string | null
+  at: string
+  text: ReactNode
+  onClick: () => void
+}) {
+  return (
+    <button type="button" onClick={onClick} className="w-full rounded-lg px-3 py-2.5 text-left hover:bg-muted">
+      <span className="flex items-baseline justify-between gap-2 text-xs text-muted-foreground">
+        <span className="truncate font-medium">{author ?? 'Ktoś'}</span>
+        <span className="shrink-0 tabular-nums">
+          {dayLabel(at)} {messageTime(at)}
+        </span>
+      </span>
+      <span className="mt-0.5 line-clamp-3 text-sm wrap-anywhere">{text}</span>
+    </button>
   )
 }
 
@@ -513,33 +625,51 @@ function Members({ info }: { info: ChatInfo }) {
 
 function MediaView({ conversationId }: { conversationId: string }) {
   const { data, isPending } = useChatMedia(conversationId, true)
-  const [open, setOpen] = useState<ChatAttachment | null>(null)
+  const [open, setOpen] = useState<string | null>(null)
   if (isPending) return <LoadingPanel className="m-3 h-64 rounded-xl" />
-  const images = (data ?? []).filter((item) => item.attachment.kind === 'IMAGE')
-  const files = (data ?? []).filter((item) => item.attachment.kind !== 'IMAGE')
+  const images = (data ?? []).filter((item) => item.attachment.kind === 'IMAGE' || item.attachment.kind === 'VIDEO')
+  const files = (data ?? []).filter((item) => item.attachment.kind === 'FILE')
   if (images.length === 0 && files.length === 0) {
-    return <p className="p-5 text-sm text-muted-foreground">W tej rozmowie nie ma jeszcze zdjęć ani plików.</p>
+    return <p className="p-5 text-sm text-muted-foreground">W tej rozmowie nie ma jeszcze zdjęć, filmów ani plików.</p>
   }
   return (
     <div className="flex flex-col gap-5 p-4">
       {images.length > 0 && (
         <section>
-          <p className="mb-2 text-xs font-medium text-muted-foreground">Zdjęcia · widoczne 7 dni od wysłania</p>
+          <p className="mb-2 text-xs font-medium text-muted-foreground">Zdjęcia i filmy · widoczne 7 dni od wysłania</p>
           <div className="grid grid-cols-3 gap-1.5">
             {images.map((item) => (
               <button
                 key={item.attachment.id}
                 type="button"
-                onClick={() => setOpen(item.attachment)}
+                onClick={() => setOpen(item.attachment.id)}
                 title={`${item.authorName ?? ''} · ${dayLabel(item.createdAt)}`}
-                className="aspect-square overflow-hidden rounded-lg bg-muted"
+                className="relative aspect-square overflow-hidden rounded-lg bg-muted"
               >
-                <img
-                  src={imageViewUrl(item.attachment.id)}
-                  alt={item.attachment.fileName}
-                  loading="lazy"
-                  className="size-full object-cover transition-opacity hover:opacity-85"
-                />
+                {item.attachment.kind === 'VIDEO' ? (
+                  <>
+                    <video
+                      src={`${imageViewUrl(item.attachment.id)}#t=0.1`}
+                      preload="metadata"
+                      muted
+                      playsInline
+                      aria-label={item.attachment.fileName}
+                      className="size-full object-cover"
+                    />
+                    <span className="absolute inset-0 flex items-center justify-center">
+                      <span className="flex size-9 items-center justify-center rounded-full bg-black/55 text-white">
+                        <PlayIcon className="size-4 fill-current" />
+                      </span>
+                    </span>
+                  </>
+                ) : (
+                  <img
+                    src={imageViewUrl(item.attachment.id)}
+                    alt={item.attachment.fileName}
+                    loading="lazy"
+                    className="size-full object-cover transition-opacity hover:opacity-85"
+                  />
+                )}
               </button>
             ))}
           </div>
@@ -555,7 +685,7 @@ function MediaView({ conversationId }: { conversationId: string }) {
           </ul>
         </section>
       )}
-      <ImageLightbox image={open} onClose={() => setOpen(null)} />
+      <MediaLightbox items={images} openId={open} onChange={setOpen} />
     </div>
   )
 }
@@ -607,13 +737,13 @@ function ThemeView({ info }: { info: ChatInfo }) {
               <span
                 style={chatThemeStyle(item.key, dark)}
                 className={cn(
-                  'relative flex aspect-[3/4] w-full items-end justify-center overflow-hidden rounded-xl border bg-card p-2',
-                  active && 'ring-2 ring-primary ring-offset-2 ring-offset-card',
+                  'chat-wallpaper relative flex aspect-3/4 w-full items-end justify-center overflow-hidden rounded-xl border p-2',
+                  active && 'ring-2 ring-chat-accent ring-offset-2 ring-offset-card',
                 )}
               >
-                <span className="absolute top-3 left-2 h-3 w-10 rounded-full bg-muted" />
-                <span className="absolute top-8 right-2 h-3 w-8 rounded-full bg-primary" />
-                {active && <CheckIcon className="size-4 text-foreground" />}
+                <span className="absolute top-3 left-2 h-3.5 w-10 rounded bg-chat-in shadow-xs" />
+                <span className="absolute top-8.5 right-2 h-3.5 w-8 rounded bg-chat-out shadow-xs" />
+                {active && <CheckIcon className="relative size-5 text-foreground" strokeWidth={3} />}
               </span>
               <span className="text-xs">{item.label}</span>
             </button>
@@ -626,7 +756,8 @@ function ThemeView({ info }: { info: ChatInfo }) {
 
 function SearchView({ conversationId, onPick }: { conversationId: string; onPick: (messageId: string) => void }) {
   const [query, setQuery] = useState('')
-  const { data, isFetching } = useChatSearch(conversationId, query)
+  const text = useDebouncedValue(query, 300)
+  const { data, isFetching } = useChatSearch(conversationId, text)
   const enough = query.trim().length >= 2
   return (
     <div className="flex flex-col gap-3 p-4">
@@ -638,22 +769,15 @@ function SearchView({ conversationId, onPick }: { conversationId: string; onPick
       ) : data && data.length === 0 ? (
         <p className="text-sm text-muted-foreground">Nic nie znaleziono.</p>
       ) : (
-        <ul className="flex flex-col">
+        <ul className="-mx-2 flex flex-col">
           {(data ?? []).map((hit) => (
-            <li key={hit.messageId} className="border-b last:border-b-0">
-              <button
-                type="button"
+            <li key={hit.messageId}>
+              <MessageRow
+                author={hit.authorName}
+                at={hit.createdAt}
+                text={<Highlighted text={plainText(hit.preview)} query={text} />}
                 onClick={() => onPick(hit.messageId)}
-                className="w-full rounded-lg px-2 py-2.5 text-left hover:bg-muted"
-              >
-                <p className="flex items-baseline justify-between gap-2 text-xs text-muted-foreground">
-                  <span className="truncate font-medium">{hit.authorName ?? 'Ktoś'}</span>
-                  <span className="shrink-0 tabular-nums">
-                    {dayLabel(hit.createdAt)} {messageTime(hit.createdAt)}
-                  </span>
-                </p>
-                <p className="mt-0.5 text-sm">{hit.preview}</p>
-              </button>
+              />
             </li>
           ))}
         </ul>
@@ -663,12 +787,9 @@ function SearchView({ conversationId, onPick }: { conversationId: string; onPick
 }
 
 function membersLabel(count: number) {
-  return count === 1 ? '1 członek' : `${count} członków`
+  return counted(count, 'osoba', 'osoby', 'osób')
 }
 
 function commonLabel(count: number) {
-  if (count === 1) return '1 wspólna grupa'
-  const last = count % 10
-  const lastTwo = count % 100
-  return last >= 2 && last <= 4 && (lastTwo < 12 || lastTwo > 14) ? `${count} wspólne grupy` : `${count} wspólnych grup`
+  return counted(count, 'wspólna grupa', 'wspólne grupy', 'wspólnych grup')
 }

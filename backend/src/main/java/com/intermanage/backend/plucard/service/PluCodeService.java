@@ -35,6 +35,7 @@ import com.intermanage.backend.common.component.LiveEvents;
 import com.intermanage.backend.common.component.MacroSteps;
 import com.intermanage.backend.common.component.StoreTime;
 import com.intermanage.backend.common.exception.ApiException;
+import com.intermanage.backend.dataentry.component.LabelFile;
 import com.intermanage.backend.plucard.component.PluCardMacro;
 import com.intermanage.backend.plucard.component.PluSections;
 import com.intermanage.backend.plucard.component.PluText;
@@ -51,6 +52,8 @@ import com.intermanage.backend.product.repository.ProductImportRepository;
 import com.intermanage.backend.product.repository.ProductRepository;
 import com.intermanage.backend.product.service.ProductCodeLinkMacroService;
 import com.intermanage.backend.product.service.ProductCodeLinkService;
+import com.intermanage.backend.store.component.DefaultFolders;
+import com.intermanage.backend.store.service.StoreFileQueueService;
 
 /**
  * Kod PLU dla artykułu na prośbę z asystenta AI („dodaj kod PLU”). PLU powstaje na kodzie 24 artykułu; artykuł bez
@@ -85,12 +88,13 @@ public class PluCodeService {
     private final LiveEvents live;
     private final TransactionTemplate transaction;
     private final PluSections sections;
+    private final StoreFileQueueService fileQueue;
 
     public PluCodeService(PluCodeRequestRepository requests, ProductRepository products,
             ProductImportRepository imports, ScaleCodeService scaleCodes, ProductCodeLinkRepository links,
             ProductCodeLinkMacroService codeLinkMacros, AgentMacroService macros, AgentMacroJobRepository jobs,
             PendingLabelsMacroService pendingLabels, AppUserRepository users, PluCodeMapper mapper, LiveEvents live,
-            TransactionTemplate transaction, PluSections sections) {
+            TransactionTemplate transaction, PluSections sections, StoreFileQueueService fileQueue) {
         this.requests = requests;
         this.products = products;
         this.imports = imports;
@@ -105,6 +109,7 @@ public class PluCodeService {
         this.live = live;
         this.transaction = transaction;
         this.sections = sections;
+        this.fileQueue = fileQueue;
     }
 
     /** Kod 24 artykułu: z kartoteki albo już dopięty przez makro; {@code null} = trzeba dopiąć wolny. */
@@ -499,6 +504,24 @@ public class PluCodeService {
         });
         live.publish(storeId, TOPIC, Map.of());
         return get(storeId, id);
+    }
+
+    /**
+     * Cenówki z kodami 24 gotowych kodów PLU, w jednym pliku. Przeglądarka zapisuje je sama w folderze plików, a telefon
+     * go nie ma, więc plik idzie kolejką na komputer sklepu.
+     */
+    public void queueLabels(UUID storeId, List<UUID> ids, UUID userId, String username) {
+        transaction.executeWithoutResult(status -> {
+            List<LabelFile.Line> labels = new LinkedHashSet<>(ids).stream().map(id -> {
+                PluCodeRequest request = active(storeId, id);
+                if (request.isTextsOnly() || !status(request, job(request)).equals("DONE")) {
+                    throw ApiException.conflict("Kod PLU artykułu " + request.getName() + " nie jest jeszcze założony");
+                }
+                return new LabelFile.Line(request.getScaleEan(), 1);
+            }).toList();
+            fileQueue.add(storeId, DefaultFolders.PROTO, "Protokół", null, null, LabelFile.fileName(username, null),
+                    LabelFile.content(labels), userId);
+        });
     }
 
     public PluCodeResponse get(UUID storeId, UUID id) {

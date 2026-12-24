@@ -6645,9 +6645,18 @@ export type ChatLastMessage = {
   /** Zdjęcia wśród załączników i GIF-y wśród zdjęć (podpis „zdjęcie” / „GIF” zamiast „plik”). */
   imageCount?: number
   gifCount?: number
+  videoCount?: number
+  /** Długość wiadomości głosowej (milisekundy). */
+  voiceMs?: number | null
+  poll?: boolean
+  /** Ptaszki, tylko przy mojej wiadomości. */
+  status?: ChatMessageStatus | null
   retracted: boolean
   createdAt: string
 }
+
+/** Wysłana, doszła do wszystkich, wyświetlona przez wszystkich. */
+export type ChatMessageStatus = 'SENT' | 'DELIVERED' | 'READ'
 
 /** Po wymianie albo usunięciu logo czatu: `previousLogoId` do „Przywróć”. */
 export type ChatLogoChange = { conversation: ChatConversation; previousLogoId: string | null }
@@ -6674,19 +6683,31 @@ export type ChatConversation = {
   canEdit: boolean
   /** Logo czatu sklepu albo grupy; `null` = ikona. */
   logoUrl: string | null
+  /** Układ listy mojego konta: przypięta u góry, w archiwum, ręcznie oznaczona jako nieprzeczytana. */
+  pinned: boolean
+  archived: boolean
+  markedUnread: boolean
+  /** W grupie piszą tylko osoby, które nią zarządzają; `canPost` = czy ja mogę. */
+  adminsOnly: boolean
+  canPost: boolean
+  /** Rozmowa z samym sobą (notatki). */
+  self: boolean
 }
 
 export type ChatAttachment = {
   id: string
-  kind: 'FILE' | 'IMAGE' | 'VIDEO'
+  kind: 'FILE' | 'IMAGE' | 'VIDEO' | 'AUDIO'
   fileName: string
   contentType: string
   sizeBytes: number
   /** Wymiary zdjęcia z jego nagłówka (miejsce na nie przed wczytaniem); bez nich `null`. */
   width: number | null
   height: number | null
-  /** Zdjęcie wygasa po tygodniu; potem zostaje tylko „Zdjęcie wygasło”. */
+  /** Zdjęcie i film wygasają po tygodniu; potem zostaje tylko „Zdjęcie wygasło”. */
   expiresAt: string | null
+  /** Wiadomość głosowa: długość i kształt fali (liczby 0-100 po przecinku). */
+  durationMs?: number | null
+  waveform?: string | null
 }
 
 export type ChatMessage = {
@@ -6715,6 +6736,33 @@ export type ChatMessage = {
   reactions: ChatReaction[]
   /** Wysłany kontakt: karta osoby z „Napisz” (odbiorca może napisać także do osoby z innego sklepu). */
   contact?: ChatPerson | null
+  editedAt?: string | null
+  forwarded?: boolean
+  /** Informacja o zmianie w grupie (kto kogo dodał, nowa nazwa), a nie wiadomość osoby. */
+  system?: boolean
+  /** Moja gwiazdka. */
+  starred?: boolean
+  poll?: ChatPoll | null
+  /** Do kiedy mogę zmienić treść; `null` = nie mogę. */
+  editableUntil?: string | null
+}
+
+/** Ankieta: pytanie jest treścią wiadomości, `voters` = ile osób zagłosowało. */
+export type ChatPoll = { multiple: boolean; voters: number; options: ChatPollOption[] }
+
+export type ChatPollOption = { id: string; label: string; mine: boolean; votes: ChatPerson[] }
+
+/** Wiadomość z gwiazdką razem z rozmową, w której stoi. */
+export type ChatStarred = { conversationId: string; message: ChatMessage }
+
+/** Wiadomość przypięta u góry rozmowy. */
+export type ChatPin = {
+  messageId: string
+  authorName: string | null
+  preview: string
+  pinnedByName: string | null
+  pinnedAt: string
+  expiresAt: string
 }
 
 /** Reakcja emotką: ile osób, czy jestem wśród nich i kto (podpowiedź). */
@@ -6728,6 +6776,10 @@ export type ChatReply = {
   preview: string | null
   attachmentCount: number
   retracted: boolean
+  /** Pierwszy załącznik: rodzaj, długość głosówki i zdjęcie do miniatury (gdy nie wygasło). */
+  attachmentKind?: ChatAttachment['kind'] | null
+  durationMs?: number | null
+  imageId?: string | null
 }
 
 /** Profil osoby w czacie: nick, opis i telefon wpisała sama, ranga i stanowisko są ze sklepu. */
@@ -6761,6 +6813,8 @@ export type ChatInfo = {
   commonGroups: ChatCommonGroup[]
   /** Wyciszona rozmowa, a w rozmowie dwóch osób wyciszona osoba. */
   muted: boolean
+  /** Do kiedy wyciszona; `null` = na zawsze. */
+  mutedUntil?: string | null
   theme: ChatTheme
 }
 
@@ -6789,6 +6843,7 @@ export type ChatSearchHit = {
   authorName: string | null
   preview: string
   createdAt: string
+  conversationId: string
 }
 
 /** Kiedy przeglądarka gra dźwięk nowej wiadomości. */
@@ -6825,6 +6880,10 @@ export type ChatSettings = {
   customSound: ChatCustomSound | null
   mutedUsers: ChatPerson[]
   mutedConversations: string[]
+  /** Rozmowy z archiwum nie powiadamiają (poza oznaczeniem i odpowiedzią). */
+  archivedConversations: string[]
+  /** Kiedy skończy się najbliższe wyciszenie na czas. */
+  nextUnmuteAt: string | null
 }
 
 export type ChatThread = {
@@ -6841,6 +6900,10 @@ export type ChatThread = {
   canMentionAll: boolean
   /** Motyw czatu (tło rozmowy) wybrany przez konto. */
   theme: ChatTheme
+  /** Do kiedy wiadomości doszły do osoby (szare podwójne ptaszki). */
+  deliveries: { userId: string; at: string }[]
+  pins: ChatPin[]
+  canPin: boolean
 }
 
 export type ChatMention = { kind: 'USER' | 'ALL' | 'DEPARTMENT'; id: string | null; label: string }

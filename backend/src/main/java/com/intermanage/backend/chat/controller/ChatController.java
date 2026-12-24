@@ -5,6 +5,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.Resource;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -27,6 +29,7 @@ import com.intermanage.backend.auth.security.Access;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.chat.component.GiphyClient;
 import com.intermanage.backend.chat.dto.ChatDtos;
+import com.intermanage.backend.chat.service.ChatActionsService;
 import com.intermanage.backend.chat.service.ChatService;
 import com.intermanage.backend.chat.service.ChatSoundService;
 import com.intermanage.backend.common.exception.ApiException;
@@ -43,11 +46,14 @@ public class ChatController {
     private final ChatService service;
     private final GiphyClient giphy;
     private final ChatSoundService sounds;
+    private final ChatActionsService actions;
 
-    public ChatController(ChatService service, GiphyClient giphy, ChatSoundService sounds) {
+    public ChatController(ChatService service, GiphyClient giphy, ChatSoundService sounds,
+            ChatActionsService actions) {
         this.service = service;
         this.giphy = giphy;
         this.sounds = sounds;
+        this.actions = actions;
     }
 
     /** GIF-y do wyboru w czacie (GIPHY): z zapytaniem wyniki, bez niego popularne. */
@@ -135,6 +141,109 @@ public class ChatController {
         return service.search(principal.getId(), id, query);
     }
 
+    /** Szukanie we wszystkich moich rozmowach. */
+    @GetMapping("/api/chat/search")
+    public List<ChatDtos.SearchHit> searchAll(@RequestParam String query,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return service.searchAll(principal.getId(), query);
+    }
+
+    /** Układ mojej listy: przypięta, w archiwum, oznaczona jako nieprzeczytana (puste pole = bez zmiany). */
+    @PutMapping("/api/chat/conversations/{id}/state")
+    public ChatDtos.Conversation state(@PathVariable UUID id, @RequestBody ChatDtos.StateRequest request,
+            @RequestParam(required = false) UUID storeId, @AuthenticationPrincipal AppUserPrincipal principal) {
+        return actions.changeState(principal.getId(), id, request, storeId);
+    }
+
+    /** Kto pisze w grupie albo czacie sklepu: wszyscy albo tylko zarządzający czatem. */
+    @PutMapping("/api/chat/conversations/{id}/posting")
+    public ChatDtos.Conversation posting(@PathVariable UUID id, @RequestBody ChatDtos.PostingRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return actions.restrictPosting(principal.getId(), id, request.adminsOnly());
+    }
+
+    @PostMapping("/api/chat/conversations/{id}/leave")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void leave(@PathVariable UUID id, @AuthenticationPrincipal AppUserPrincipal principal) {
+        actions.leave(principal.getId(), id);
+    }
+
+    /** „Przywróć” po opuszczeniu grupy (tylko kto sam wyszedł, w ciągu doby). */
+    @PostMapping("/api/chat/conversations/{id}/rejoin")
+    public ChatDtos.Conversation rejoin(@PathVariable UUID id, @AuthenticationPrincipal AppUserPrincipal principal) {
+        return actions.rejoin(principal.getId(), id);
+    }
+
+    @PostMapping("/api/chat/conversations/{id}/polls")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ChatDtos.Message poll(@PathVariable UUID id, @Valid @RequestBody ChatDtos.PollRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return actions.createPoll(principal.getId(), id, request);
+    }
+
+    /** Moje odpowiedzi w ankiecie (zastępują poprzednie, pusta lista zdejmuje głos). */
+    @PostMapping("/api/chat/messages/{id}/votes")
+    public ChatDtos.Message vote(@PathVariable UUID id, @Valid @RequestBody ChatDtos.VoteRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return actions.vote(principal.getId(), id, request);
+    }
+
+    /** Zmiana treści przez autora, do 15 minut po wysłaniu. */
+    @PutMapping("/api/chat/messages/{id}")
+    public ChatDtos.Message edit(@PathVariable UUID id, @Valid @RequestBody ChatDtos.EditRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return actions.edit(principal.getId(), id, request);
+    }
+
+    /** Przekazanie wiadomości do innych rozmów. */
+    @PostMapping("/api/chat/forward")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void forward(@Valid @RequestBody ChatDtos.ForwardRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        actions.forward(principal.getId(), request);
+    }
+
+    @GetMapping("/api/chat/starred")
+    public List<ChatDtos.Starred> starred(@AuthenticationPrincipal AppUserPrincipal principal) {
+        return actions.starred(principal.getId());
+    }
+
+    @PutMapping("/api/chat/starred")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void star(@Valid @RequestBody ChatDtos.StarRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        actions.star(principal.getId(), request);
+    }
+
+    /** „Usuń u mnie”: wiadomości znikają tylko mnie. */
+    @PostMapping("/api/chat/hidden")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void hide(@Valid @RequestBody ChatDtos.MessagesRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        actions.hide(principal.getId(), request.messageIds());
+    }
+
+    @PostMapping("/api/chat/hidden/restore")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void unhide(@Valid @RequestBody ChatDtos.MessagesRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        actions.unhide(principal.getId(), request.messageIds());
+    }
+
+    /** Przypięcie wiadomości u góry rozmowy dla wszystkich (24 godziny, 7 albo 30 dni). */
+    @PutMapping("/api/chat/messages/{id}/pin")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void pin(@PathVariable UUID id, @RequestBody ChatDtos.PinRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        actions.pin(principal.getId(), id, request);
+    }
+
+    @DeleteMapping("/api/chat/messages/{id}/pin")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void unpin(@PathVariable UUID id, @AuthenticationPrincipal AppUserPrincipal principal) {
+        actions.unpin(principal.getId(), id);
+    }
+
     /** Logo czatu sklepu albo grupy (JPG, PNG, WEBP do 2 MB); zmienia zarządzający czatem. */
     @PutMapping(path = "/api/chat/conversations/{id}/logo", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ChatDtos.LogoChange setLogo(@PathVariable UUID id, @RequestParam("file") MultipartFile file,
@@ -186,6 +295,7 @@ public class ChatController {
     /**
      * Multipart: {@code body}, {@code files} (razem do 10 MB, najwyżej 10) i {@code mentions} ({@code user:<id>},
      * {@code department:<id>}, {@code all}, powtarzane), {@code contactId} = wysyłany kontakt (karta osoby).
+     * {@code voice=true}: jedyny plik to nagranie głosowe, z {@code durationMs} i {@code waveform}.
      */
     @PostMapping(path = "/api/chat/conversations/{id}/messages", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
@@ -193,8 +303,11 @@ public class ChatController {
             @RequestParam(name = "files", required = false) List<MultipartFile> files,
             @RequestParam(name = "mentions", required = false) List<String> mentions,
             @RequestParam(required = false) UUID replyToId, @RequestParam(required = false) UUID clientId,
-            @RequestParam(required = false) UUID contactId, @AuthenticationPrincipal AppUserPrincipal principal) {
-        return service.send(principal.getId(), id, body, files, mentions, replyToId, clientId, contactId);
+            @RequestParam(required = false) UUID contactId, @RequestParam(defaultValue = "false") boolean voice,
+            @RequestParam(required = false) Integer durationMs, @RequestParam(required = false) String waveform,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return service.send(principal.getId(), id, body, files, mentions, replyToId, clientId, contactId,
+                voice ? new ChatService.Voice(durationMs, waveform) : null);
     }
 
     /** Sam tekst jako JSON {@code {body}} (aplikacja mobilna). */
@@ -264,13 +377,13 @@ public class ChatController {
     @PutMapping("/api/chat/mutes/users/{userId}")
     public ChatDtos.Settings muteUser(@PathVariable UUID userId, @RequestBody ChatDtos.MuteRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
-        return service.muteUser(principal.getId(), userId, request.muted());
+        return service.muteUser(principal.getId(), userId, request);
     }
 
     @PutMapping("/api/chat/mutes/conversations/{conversationId}")
     public ChatDtos.Settings muteConversation(@PathVariable UUID conversationId,
             @RequestBody ChatDtos.MuteRequest request, @AuthenticationPrincipal AppUserPrincipal principal) {
-        return service.muteConversation(principal.getId(), conversationId, request.muted());
+        return service.muteConversation(principal.getId(), conversationId, request);
     }
 
     @PostMapping("/api/chat/conversations/{id}/read")
@@ -325,11 +438,12 @@ public class ChatController {
     }
 
     /**
-     * Zdjęcie do pokazania w rozmowie ({@code <img>}): z prywatnego R2 przekierowanie na podpisany adres, z bazy sam
-     * obraz. Tylko typy rozpoznane po bajtach (JPG, PNG, WEBP) i z {@code nosniff}, więc nic innego się nie wykona.
+     * Zdjęcie, film albo głosówka do pokazania w rozmowie: z prywatnego R2 przekierowanie na podpisany adres, z bazy
+     * sama treść. Tylko typy rozpoznane po bajtach i z {@code nosniff}, więc nic innego się nie wykona. {@link Resource}
+     * daje odpowiedź na {@code Range}: bez tego Safari i iPhone nie odtworzą dźwięku ani filmu.
      */
     @GetMapping("/api/chat/attachments/{id}/view")
-    public ResponseEntity<byte[]> image(@PathVariable UUID id, @AuthenticationPrincipal AppUserPrincipal principal) {
+    public ResponseEntity<Resource> view(@PathVariable UUID id, @AuthenticationPrincipal AppUserPrincipal principal) {
         ChatService.StoredFile file = service.attachment(principal.getId(), id, true);
         if (file.redirectUrl() != null) {
             return redirect(file.redirectUrl());
@@ -338,11 +452,11 @@ public class ChatController {
                 .header(HttpHeaders.CACHE_CONTROL, "private, max-age=3600")
                 .header("X-Content-Type-Options", "nosniff")
                 .contentType(MediaType.parseMediaType(file.contentType()))
-                .body(file.content());
+                .body(new ByteArrayResource(file.content()));
     }
 
     /** Przekierowanie na podpisany adres; przeglądarka trzyma je krócej, niż adres jest ważny. */
-    private static ResponseEntity<byte[]> redirect(String url) {
+    private static <T> ResponseEntity<T> redirect(String url) {
         return ResponseEntity.status(HttpStatus.FOUND)
                 .header(HttpHeaders.LOCATION, url)
                 .header(HttpHeaders.CACHE_CONTROL,

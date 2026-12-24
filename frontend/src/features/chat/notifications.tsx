@@ -15,8 +15,8 @@ import { playTone, unlockAudio } from './sounds'
 /*
  * Nowa wiadomość na czacie ma być zauważalna: w otwartej karcie toast z treścią (jeden na rozmowę, kolejne go
  * podmieniają) i dźwięk, w karcie w tle powiadomienie systemowe (gdy ktoś je włączył), do tego licznik w tytule karty
- * i kropka na ikonie strony, a gdy okno nie jest na wierzchu, karta miga (`flash.ts`). Wyciszona osoba nie powiadamia wcale, wyciszona rozmowa tylko oznaczeniem albo
- * odpowiedzią na moją wiadomość. Otwarta rozmowa na ekranie nie powiadamia.
+ * i kropka na ikonie strony, a gdy okno nie jest na wierzchu, karta miga (`flash.ts`). Wyciszona osoba nie powiadamia wcale, wyciszona rozmowa i ta
+ * z archiwum tylko oznaczeniem albo odpowiedzią na moją wiadomość. Otwarta rozmowa na ekranie nie powiadamia.
  */
 
 export const CHAT_PATH = '/czat'
@@ -134,7 +134,10 @@ function incoming(message: LiveMessage, meId: string): Incoming | null {
 function silenced(event: Incoming, authorId: string, settings: ChatSettings | undefined): boolean {
   if (!settings) return false
   if (settings.mutedUsers.some((person) => person.id === authorId)) return true
-  return settings.mutedConversations.includes(event.conversationId) && !event.mentioned && !event.replyToMe
+  const quiet =
+    settings.mutedConversations.includes(event.conversationId) ||
+    settings.archivedConversations.includes(event.conversationId)
+  return quiet && !event.mentioned && !event.replyToMe
 }
 
 /** W układzie aplikacji: powiadamia o wiadomościach z każdej rozmowy, poza otwartą na ekranie. */

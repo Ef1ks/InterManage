@@ -7,6 +7,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   useColorScheme,
@@ -17,28 +18,39 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Image } from 'expo-image'
 
 import { Avatar } from '@/components/Avatar'
-import { ImageViewer } from '@/components/ChatImageViewer'
+import { EmptyNote, Highlighted, messageText } from '@/components/chat-list'
+import { MediaViewer, type GalleryItem } from '@/components/chat-media'
+import { MuteSheet } from '@/components/chat-thread-parts'
 import { ConversationIcon } from '@/components/ConversationIcon'
 import {
   CheckIcon,
   ChevronRightIcon,
   FileIcon,
+  LogOutIcon,
   PencilIcon,
   PhoneIcon,
+  PlayIcon,
   SearchIcon,
   UserPlusIcon,
 } from '@/components/icons'
+import { showError, showSnack, SnackHost } from '@/components/Snackbar'
 import { ErrorText, Loading } from '@/components/ui'
 import { ApiError, imageSource } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
-import { chatImagePath, useChatActions, useChatInfo, useChatMedia, useChatSearch } from '@/lib/chat'
+import { chatImagePath, useChatActions, useChatInfo, useChatMedia, useChatSearch, useStarredMessages } from '@/lib/chat'
+import { useLeaveGroup, useMuteChat } from '@/lib/chat-actions'
+import { openAttachment } from '@/lib/chat-files'
+import { conversationTitle, counted, dayLabel, fileSize, lastSeen, messageTime, untilLabel } from '@/lib/chat-format'
 import { pickLogo } from '@/lib/chat-images'
-import { CHAT_THEMES, chatThemeColors, requestJump } from '@/lib/chat-themes'
-import { conversationTitle, dayLabel, fileSize, lastSeen, messageTime } from '@/lib/chat-format'
+import { plainText } from '@/lib/chat-markup'
+import { CHAT_THEMES, chatThemeColors, requestJump, useChatColors } from '@/lib/chat-themes'
 import { useTheme, type Theme } from '@/lib/theme'
-import type { ChatAttachment, ChatInfo } from '@/lib/types'
+import type { ChatConversation, ChatInfo, ChatMediaItem } from '@/lib/types'
 
-type Mode = 'main' | 'media' | 'search' | 'theme'
+type Mode = 'main' | 'media' | 'search' | 'theme' | 'starred'
+
+/** Zdjęcie albo film otwarty na cały ekran razem z listą, po której się przesuwa. */
+type Viewing = { items: GalleryItem[]; id: string }
 
 /**
  * Informacje o rozmowie jak w WhatsAppie: duże logo albo zdjęcie, nazwa, „Zadzwoń” i „Szukaj”, opis grupy,
@@ -46,13 +58,18 @@ type Mode = 'main' | 'media' | 'search' | 'theme'
  * Zarządzający czatem zmienia tu logo (dotknięcie), nazwę (ołówek) i członków grupy („Dodaj”).
  */
 export default function ChatInfoScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>()
+  // Multimedia, szukanie, motyw i gwiazdki to ten sam ekran z `view`, więc „Wstecz” wraca do informacji.
+  const { id, view = 'main' } = useLocalSearchParams<{ id: string; view?: Mode }>()
   const t = useTheme()
   const insets = useSafeAreaInsets()
   const { store } = useAuth()
   const info = useChatInfo(id, store?.id)
-  const [view, setView] = useState<Mode>('main')
-  const [viewing, setViewing] = useState<ChatAttachment | null>(null)
+  const setView = (next: Mode) => router.push({ pathname: '/chat/info', params: { id, view: next } })
+  const [viewing, setViewing] = useState<Viewing | null>(null)
+  const pick = (messageId: string) => {
+    requestJump(id, messageId)
+    router.dismissTo({ pathname: '/chat/[id]', params: { id } })
+  }
   const direct = info.data?.conversation.kind === 'DIRECT'
   const title =
     view === 'media'
@@ -61,11 +78,13 @@ export default function ChatInfoScreen() {
         ? 'Szukaj wiadomości'
         : view === 'theme'
           ? 'Motyw czatu'
-          : direct
-            ? 'Informacje o kontakcie'
-            : info.data?.conversation.kind === 'STORE'
-              ? 'Informacje o czacie sklepu'
-              : 'Informacje o grupie'
+          : view === 'starred'
+            ? 'Wiadomości z gwiazdką'
+            : direct
+              ? 'Informacje o kontakcie'
+              : info.data?.conversation.kind === 'STORE'
+                ? 'Informacje o czacie sklepu'
+                : 'Informacje o grupie'
 
   return (
     <>
@@ -79,14 +98,9 @@ export default function ChatInfoScreen() {
       ) : view === 'media' ? (
         <MediaView conversationId={id} theme={t} bottom={insets.bottom} onOpen={setViewing} />
       ) : view === 'search' ? (
-        <SearchView
-          conversationId={id}
-          theme={t}
-          onPick={(messageId) => {
-            requestJump(id, messageId)
-            router.back()
-          }}
-        />
+        <SearchView conversationId={id} theme={t} onPick={pick} />
+      ) : view === 'starred' ? (
+        <StarredView conversationId={id} theme={t} onPick={pick} />
       ) : view === 'theme' ? (
         <ThemeView info={info.data} theme={t} />
       ) : (
@@ -97,28 +111,13 @@ export default function ChatInfoScreen() {
           onMedia={() => setView('media')}
           onSearch={() => setView('search')}
           onTheme={() => setView('theme')}
-          onOpenImage={setViewing}
+          onStarred={() => setView('starred')}
+          onOpenMedia={setViewing}
         />
       )}
-      {view !== 'main' ? <BackToMain theme={t} onPress={() => setView('main')} /> : null}
-      <ImageViewer attachment={viewing} onClose={() => setViewing(null)} />
+      <SnackHost bottom={insets.bottom + 12} />
+      <MediaViewer items={viewing?.items ?? []} openId={viewing?.id ?? null} onClose={() => setViewing(null)} />
     </>
-  )
-}
-
-/** Podwidok (multimedia, szukanie) wraca do informacji przyciskiem na dole, bo „Wstecz” zamyka cały ekran. */
-function BackToMain({ theme: t, onPress }: { theme: Theme; onPress: () => void }) {
-  const insets = useSafeAreaInsets()
-  return (
-    <View style={{ position: 'absolute', left: 0, right: 0, bottom: insets.bottom + 12, alignItems: 'center' }}>
-      <Pressable
-        onPress={onPress}
-        accessibilityRole="button"
-        style={({ pressed }) => [styles.backPill, { backgroundColor: t.primary, opacity: pressed ? 0.85 : 1 }]}
-      >
-        <Text style={{ color: t.primaryText, fontWeight: '600' }}>Wróć do informacji</Text>
-      </Pressable>
-    </View>
   )
 }
 
@@ -129,7 +128,8 @@ function MainView({
   onMedia,
   onSearch,
   onTheme,
-  onOpenImage,
+  onStarred,
+  onOpenMedia,
 }: {
   info: ChatInfo
   theme: Theme
@@ -137,15 +137,25 @@ function MainView({
   onMedia: () => void
   onSearch: () => void
   onTheme: () => void
-  onOpenImage: (attachment: ChatAttachment) => void
+  onStarred: () => void
+  onOpenMedia: (viewing: Viewing) => void
 }) {
+  const { store } = useAuth()
   const conversation = info.conversation
   const title = conversationTitle(conversation)
   const peer = info.peer
   const phone = peer?.phone ?? null
   const { width } = useWindowDimensions()
-  const thumb = (width - 40 - 3 * 6) / 4
-  const { setLogo, removeLogo, restoreLogo } = useChatActions()
+  const thumb = Math.floor((width - 40 - 3 * 6) / 4)
+  const { setLogo, removeLogo, restoreLogo, direct } = useChatActions()
+  const writeTo = (userId: string) =>
+    direct.mutate(
+      { userId, storeId: store?.id },
+      {
+        onSuccess: (opened) => router.push({ pathname: '/chat/[id]', params: { id: opened.id } }),
+        onError: showError('Nie udało się otworzyć rozmowy'),
+      },
+    )
   const [picking, setPicking] = useState(false)
   const logoBusy = picking || setLogo.isPending || removeLogo.isPending
 
@@ -155,14 +165,12 @@ function MainView({
   // Po wymianie albo usunięciu: „Przywróć” oddaje poprzednie logo (nic nie znika bezpowrotnie).
   const offerRestore = (previousLogoId: string | null, done: string) => {
     if (!previousLogoId) return
-    Alert.alert(done, undefined, [
-      { text: 'OK', style: 'cancel' },
-      {
-        text: 'Przywróć',
-        onPress: () =>
-          restoreLogo.mutate({ conversationId: conversation.id, logoId: previousLogoId }, { onError: fail }),
+    showSnack(done, {
+      action: {
+        label: 'Przywróć',
+        run: () => restoreLogo.mutate({ conversationId: conversation.id, logoId: previousLogoId }, { onError: fail }),
       },
-    ])
+    })
   }
 
   const upload = (source: 'library' | 'camera') => {
@@ -292,20 +300,29 @@ function MainView({
         {info.media.recent.length > 0 ? (
           <View style={styles.thumbs}>
             {info.media.recent.slice(0, 4).map((item) => (
-              <Pressable key={item.attachment.id} onPress={() => onOpenImage(item.attachment)}>
-                <Image
-                  source={imageSource(chatImagePath(item.attachment.id))}
-                  contentFit="cover"
-                  cachePolicy="memory-disk"
-                  style={{ width: thumb, height: thumb, borderRadius: 10, backgroundColor: t.muted }}
-                />
-              </Pressable>
+              <MediaTile
+                key={item.attachment.id}
+                item={item}
+                size={thumb}
+                theme={t}
+                onPress={() => onOpenMedia({ items: info.media.recent, id: item.attachment.id })}
+              />
             ))}
           </View>
         ) : null}
       </Section>
 
-      <MuteRow info={info} theme={t} />
+      <Section theme={t} flush>
+        <Pressable
+          onPress={onStarred}
+          style={({ pressed }) => [styles.row, pressed ? { backgroundColor: t.muted } : null]}
+        >
+          <Text style={[styles.rowText, { color: t.text }]}>Wiadomości z gwiazdką</Text>
+          <ChevronRightIcon color={t.mutedText} size={18} />
+        </Pressable>
+      </Section>
+
+      {conversation.self ? null : <MuteRow info={info} theme={t} />}
 
       <Section theme={t} flush>
         <Pressable
@@ -322,13 +339,24 @@ function MainView({
         </Pressable>
       </Section>
 
-      {!peer ? (
+      {conversation.kind !== 'DIRECT' && conversation.canManage ? (
+        <PostingRow conversation={conversation} theme={t} />
+      ) : null}
+
+      {conversation.kind !== 'DIRECT' ? (
         <Section theme={t} flush>
           <Text style={[styles.label, { color: t.mutedText, paddingHorizontal: 20, paddingBottom: 4 }]}>
             {membersLabel(info.members.length)}
           </Text>
           {info.members.map((member) => (
-            <View key={member.id} style={styles.person}>
+            <Pressable
+              key={member.id}
+              disabled={member.me || direct.isPending}
+              onPress={() => writeTo(member.id)}
+              accessibilityRole="button"
+              accessibilityLabel={member.me ? 'Ty' : `Napisz do: ${member.name}`}
+              style={({ pressed }) => [styles.person, pressed ? { backgroundColor: t.muted } : null]}
+            >
               <View>
                 <Avatar name={member.name} size={40} url={member.avatarUrl} />
                 {member.online ? (
@@ -345,7 +373,10 @@ function MainView({
                   </Text>
                 ) : null}
               </View>
-            </View>
+              {direct.isPending && direct.variables.userId === member.id ? (
+                <ActivityIndicator size="small" color={t.mutedText} />
+              ) : null}
+            </Pressable>
           ))}
         </Section>
       ) : info.commonGroups.length > 0 ? (
@@ -375,7 +406,93 @@ function MainView({
           })}
         </Section>
       ) : null}
+
+      {conversation.kind === 'GROUP' ? <LeaveRow conversation={conversation} theme={t} /> : null}
     </ScrollView>
+  )
+}
+
+/** Miniatura zdjęcia albo filmu (film ma znaczek odtwarzania zamiast klatki, bo tę trzeba by najpierw pobrać). */
+function MediaTile({
+  item,
+  size,
+  theme: t,
+  onPress,
+}: {
+  item: ChatMediaItem
+  size: number
+  theme: Theme
+  onPress: () => void
+}) {
+  const video = item.attachment.kind === 'VIDEO'
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="imagebutton"
+      accessibilityLabel={video ? 'Film, otwórz na cały ekran' : 'Zdjęcie, otwórz na cały ekran'}
+      style={({ pressed }) => [
+        styles.tile,
+        { width: size, height: size, backgroundColor: video ? '#292524' : t.muted, opacity: pressed ? 0.8 : 1 },
+      ]}
+    >
+      {video ? (
+        <PlayIcon color="#fff" fill="#fff" size={22} />
+      ) : (
+        <Image
+          source={imageSource(chatImagePath(item.attachment.id))}
+          contentFit="cover"
+          cachePolicy="memory-disk"
+          style={{ width: size, height: size }}
+        />
+      )}
+    </Pressable>
+  )
+}
+
+/** Grupa informacyjna: piszą tylko osoby zarządzające czatem, reszta czyta i reaguje. */
+function PostingRow({ conversation, theme: t }: { conversation: ChatConversation; theme: Theme }) {
+  const c = useChatColors()
+  const { setPosting } = useChatActions()
+  const adminsOnly = setPosting.isPending ? setPosting.variables.adminsOnly : conversation.adminsOnly
+  return (
+    <Section theme={t} flush>
+      <View style={styles.row}>
+        <View style={{ flex: 1 }}>
+          <Text style={{ fontSize: 15, color: t.text }}>Piszą tylko osoby zarządzające</Text>
+          <Text style={[styles.small, { color: t.mutedText }]}>Pozostali czytają, reagują i głosują w ankietach.</Text>
+        </View>
+        <Switch
+          value={adminsOnly}
+          disabled={setPosting.isPending}
+          onValueChange={(next) =>
+            setPosting.mutate(
+              { conversationId: conversation.id, adminsOnly: next },
+              { onError: showError('Nie udało się zmienić ustawienia') },
+            )
+          }
+          accessibilityLabel="Piszą tylko osoby zarządzające"
+          trackColor={{ true: c.accent, false: t.barMuted }}
+          thumbColor="#ffffff"
+        />
+      </View>
+    </Section>
+  )
+}
+
+/** Opuszczenie grupy: powrót na listę rozmów, a tam pasek z „Wróć do grupy”. */
+function LeaveRow({ conversation, theme: t }: { conversation: ChatConversation; theme: Theme }) {
+  const leave = useLeaveGroup()
+  return (
+    <Section theme={t} flush>
+      <Pressable
+        onPress={() => leave(conversation, () => router.dismissTo('/chat'))}
+        accessibilityRole="button"
+        style={({ pressed }) => [styles.row, pressed ? { backgroundColor: t.muted } : null]}
+      >
+        <LogOutIcon color={t.danger} size={20} />
+        <Text style={[styles.rowText, { color: t.danger }]}>Opuść grupę</Text>
+      </Pressable>
+    </Section>
   )
 }
 
@@ -484,43 +601,33 @@ function Description({ info, theme: t }: { info: ChatInfo; theme: Theme }) {
 }
 
 function MuteRow({ info, theme: t }: { info: ChatInfo; theme: Theme }) {
-  const { muteUser, muteConversation } = useChatActions()
-  const peerId = info.conversation.kind === 'DIRECT' ? info.conversation.peer?.id : undefined
-  const pending = muteUser.isPending || muteConversation.isPending
-  const toggle = () => {
-    const next = !info.muted
-    const onError = (error: Error) =>
-      Alert.alert('Nie udało się zmienić wyciszenia', error instanceof ApiError ? error.message : undefined)
-    if (peerId) muteUser.mutate({ userId: peerId, muted: next }, { onError })
-    else muteConversation.mutate({ conversationId: info.conversation.id, muted: next }, { onError })
-  }
+  const { unmute, pending } = useMuteChat()
+  const [choosing, setChoosing] = useState(false)
+  const person = info.conversation.kind === 'DIRECT'
   return (
     <Section theme={t} flush>
       <Pressable
-        onPress={toggle}
+        onPress={() => (info.muted ? unmute(info.conversation) : setChoosing(true))}
         disabled={pending}
-        accessibilityRole="switch"
-        accessibilityState={{ checked: !info.muted }}
+        accessibilityRole="button"
+        accessibilityHint={info.muted ? 'Włącza powiadomienia' : 'Wycisza na wybrany czas'}
         style={({ pressed }) => [styles.row, pressed ? { backgroundColor: t.muted } : null]}
       >
         <View style={{ flex: 1 }}>
-          <Text style={[styles.rowText, { color: t.text }]}>Powiadomienia</Text>
+          <Text style={{ fontSize: 15, color: t.text }}>Powiadomienia</Text>
           <Text style={[styles.small, { color: t.mutedText }]}>
             {info.muted
-              ? peerId
-                ? 'Osoba wyciszona, oznaczenie dalej powiadamia'
-                : 'Wyciszone, oznaczenie i odpowiedź dalej powiadamiają'
+              ? `${person ? 'Osoba wyciszona' : 'Wyciszone'} ${info.mutedUntil ? untilLabel(info.mutedUntil) : 'na zawsze'}`
               : 'Włączone'}
           </Text>
         </View>
         {pending ? (
           <ActivityIndicator color={t.text} />
         ) : (
-          <View style={[styles.switch, { backgroundColor: info.muted ? t.barMuted : t.up }]}>
-            <View style={[styles.knob, { alignSelf: info.muted ? 'flex-start' : 'flex-end' }]} />
-          </View>
+          <Text style={{ color: t.text, fontSize: 14.5, fontWeight: '600' }}>{info.muted ? 'Włącz' : 'Wycisz'}</Text>
         )}
       </Pressable>
+      <MuteSheet conversation={choosing ? info.conversation : null} onClose={() => setChoosing(false)} />
     </Section>
   )
 }
@@ -534,14 +641,15 @@ function MediaView({
   conversationId: string
   theme: Theme
   bottom: number
-  onOpen: (attachment: ChatAttachment) => void
+  onOpen: (viewing: Viewing) => void
 }) {
   const media = useChatMedia(conversationId)
   const { width } = useWindowDimensions()
-  const tile = (width - 32 - 2 * 6) / 3
+  const tile = Math.floor((width - 32 - 2 * 6) / 3)
   if (media.isPending) return <Loading />
-  const images = (media.data ?? []).filter((item) => item.attachment.kind === 'IMAGE')
-  const files = (media.data ?? []).filter((item) => item.attachment.kind !== 'IMAGE')
+  const visual = (item: ChatMediaItem) => item.attachment.kind === 'IMAGE' || item.attachment.kind === 'VIDEO'
+  const images = (media.data ?? []).filter(visual)
+  const files = (media.data ?? []).filter((item) => item.attachment.kind === 'FILE')
   return (
     <ScrollView contentContainerStyle={{ padding: 16, gap: 18, paddingBottom: bottom + 80 }}>
       {images.length === 0 && files.length === 0 ? (
@@ -549,36 +657,25 @@ function MediaView({
       ) : null}
       {images.length > 0 ? (
         <View style={{ gap: 8 }}>
-          <Text style={[styles.label, { color: t.mutedText }]}>Zdjęcia · widoczne 7 dni od wysłania</Text>
+          <Text style={[styles.label, { color: t.mutedText }]}>Zdjęcia i filmy · widoczne 7 dni od wysłania</Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
             {images.map((item) => (
-              <Pressable key={item.attachment.id} onPress={() => onOpen(item.attachment)}>
-                <Image
-                  source={imageSource(chatImagePath(item.attachment.id))}
-                  contentFit="cover"
-                  cachePolicy="memory-disk"
-                  style={{ width: tile, height: tile, borderRadius: 10, backgroundColor: t.muted }}
-                />
-              </Pressable>
+              <MediaTile
+                key={item.attachment.id}
+                item={item}
+                size={tile}
+                theme={t}
+                onPress={() => onOpen({ items: images, id: item.attachment.id })}
+              />
             ))}
           </View>
         </View>
       ) : null}
       {files.length > 0 ? (
         <View style={{ gap: 4 }}>
-          <Text style={[styles.label, { color: t.mutedText }]}>Dokumenty (pobierzesz w przeglądarce)</Text>
+          <Text style={[styles.label, { color: t.mutedText }]}>Dokumenty</Text>
           {files.map((item) => (
-            <View key={item.attachment.id} style={[styles.fileRow, { borderColor: t.border }]}>
-              <FileIcon color={t.mutedText} size={18} />
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text numberOfLines={1} style={{ color: t.text }}>
-                  {item.attachment.fileName}
-                </Text>
-                <Text style={[styles.small, { color: t.mutedText }]}>
-                  {fileSize(item.attachment.sizeBytes)} · {item.authorName ?? ''} · {dayLabel(item.createdAt)}
-                </Text>
-              </View>
-            </View>
+            <FileRow key={item.attachment.id} item={item} theme={t} />
           ))}
         </View>
       ) : null}
@@ -586,14 +683,115 @@ function MediaView({
   )
 }
 
+/** Dokument z rozmowy: dotknięcie pobiera go raz i otwiera w aplikacji telefonu. */
+function FileRow({ item, theme: t }: { item: ChatMediaItem; theme: Theme }) {
+  const [opening, setOpening] = useState(false)
+  return (
+    <Pressable
+      disabled={opening}
+      onPress={() => {
+        setOpening(true)
+        openAttachment(item.attachment)
+          .catch(showError('Nie udało się otworzyć pliku'))
+          .finally(() => setOpening(false))
+      }}
+      accessibilityRole="button"
+      accessibilityLabel={`Otwórz dokument: ${item.attachment.fileName}`}
+      style={({ pressed }) => [styles.fileRow, { borderColor: t.border, opacity: pressed ? 0.6 : 1 }]}
+    >
+      {opening ? <ActivityIndicator size="small" color={t.mutedText} /> : <FileIcon color={t.mutedText} size={20} />}
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text numberOfLines={1} style={{ color: t.text }}>
+          {item.attachment.fileName}
+        </Text>
+        <Text style={[styles.small, { color: t.mutedText }]}>
+          {fileSize(item.attachment.sizeBytes)} · {item.authorName ?? ''} · {dayLabel(item.createdAt)}
+        </Text>
+      </View>
+    </Pressable>
+  )
+}
+
+function StarredView({
+  conversationId,
+  theme: t,
+  onPick,
+}: {
+  conversationId: string
+  theme: Theme
+  onPick: (messageId: string) => void
+}) {
+  const { data, isPending, isError } = useStarredMessages()
+  if (isPending) return <Loading />
+  const here = (data ?? []).filter((item) => item.conversationId === conversationId)
+  return (
+    <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32 }}>
+      {here.length === 0 ? (
+        <EmptyNote>
+          {isError
+            ? 'Nie udało się wczytać wiadomości z gwiazdką.'
+            : 'Oznacz wiadomość gwiazdką w jej menu, a znajdziesz ją tutaj. Gwiazdki widzisz tylko Ty.'}
+        </EmptyNote>
+      ) : null}
+      {here.map(({ message }) => (
+        <MessageHit
+          key={message.id}
+          author={message.authorName}
+          at={message.createdAt}
+          theme={t}
+          onPress={() => onPick(message.id)}
+        >
+          {messageText(message)}
+        </MessageHit>
+      ))}
+    </ScrollView>
+  )
+}
+
+/** Wiadomość na liście wyników i gwiazdek: dotknięcie przewija do niej w rozmowie. */
+function MessageHit({
+  author,
+  at,
+  theme: t,
+  onPress,
+  children,
+}: {
+  author: string | null
+  at: string
+  theme: Theme
+  onPress: () => void
+  children: ReactNode
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      style={({ pressed }) => [styles.hit, { borderColor: t.border }, pressed ? { backgroundColor: t.muted } : null]}
+    >
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+        <Text numberOfLines={1} style={[styles.small, { color: t.mutedText, fontWeight: '600', flex: 1 }]}>
+          {author ?? 'Ktoś'}
+        </Text>
+        <Text style={[styles.small, { color: t.mutedText }]}>
+          {dayLabel(at)} {messageTime(at)}
+        </Text>
+      </View>
+      <Text numberOfLines={4} style={{ color: t.text, marginTop: 2, fontSize: 14.5, lineHeight: 20 }}>
+        {children}
+      </Text>
+    </Pressable>
+  )
+}
+
 function ThemeView({ info, theme: t }: { info: ChatInfo; theme: Theme }) {
   const { setTheme } = useChatActions()
+  const c = useChatColors()
   const dark = useColorScheme() === 'dark'
   const { width } = useWindowDimensions()
-  const tile = (width - 32 - 2 * 12) / 3
+  const tile = Math.floor((width - 32 - 2 * 12) / 3)
   const current = setTheme.isPending ? setTheme.variables?.theme : info.theme
   return (
-    <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 100 }}>
+    <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 32 }}>
       <Text style={{ color: t.mutedText }}>Tło tej rozmowy, w telefonie i w przeglądarce. Widzisz je tylko Ty.</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
         {CHAT_THEMES.map((item) => {
@@ -625,16 +823,14 @@ function ThemeView({ info, theme: t }: { info: ChatInfo; theme: Theme }) {
                   {
                     width: tile,
                     height: tile * 1.3,
-                    backgroundColor: colors?.background ?? t.background,
+                    backgroundColor: colors.background,
                     borderColor: active ? t.text : t.border,
                     borderWidth: active ? 2.5 : 1,
                   },
                 ]}
               >
-                <View style={[styles.swatchBubble, { backgroundColor: t.muted, alignSelf: 'flex-start' }]} />
-                <View
-                  style={[styles.swatchBubble, { backgroundColor: t.primary, alignSelf: 'flex-end', width: '45%' }]}
-                />
+                <View style={[styles.swatchBubble, { backgroundColor: c.in, alignSelf: 'flex-start' }]} />
+                <View style={[styles.swatchBubble, { backgroundColor: c.out, alignSelf: 'flex-end', width: '45%' }]} />
                 {active ? <CheckIcon color={t.text} size={18} strokeWidth={3} /> : null}
               </View>
               <Text style={[styles.small, { color: t.text }]}>{item.label}</Text>
@@ -655,14 +851,12 @@ function SearchView({
   theme: Theme
   onPick: (messageId: string) => void
 }) {
+  const c = useChatColors()
   const [query, setQuery] = useState('')
   const search = useChatSearch(conversationId, query)
   const enough = query.trim().length >= 2
   return (
-    <ScrollView
-      keyboardShouldPersistTaps="handled"
-      contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 100 }}
-    >
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 32 }}>
       <TextInput
         autoFocus
         value={query}
@@ -680,41 +874,24 @@ function SearchView({
         <Text style={{ color: t.mutedText }}>Nic nie znaleziono.</Text>
       ) : (
         (search.data ?? []).map((hit) => (
-          <Pressable
+          <MessageHit
             key={hit.messageId}
+            author={hit.authorName}
+            at={hit.createdAt}
+            theme={t}
             onPress={() => onPick(hit.messageId)}
-            style={({ pressed }) => [
-              styles.hit,
-              { borderColor: t.border },
-              pressed ? { backgroundColor: t.muted } : null,
-            ]}
           >
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
-              <Text numberOfLines={1} style={[styles.small, { color: t.mutedText, fontWeight: '600', flex: 1 }]}>
-                {hit.authorName ?? 'Ktoś'}
-              </Text>
-              <Text style={[styles.small, { color: t.mutedText }]}>
-                {dayLabel(hit.createdAt)} {messageTime(hit.createdAt)}
-              </Text>
-            </View>
-            <Text style={{ color: t.text, marginTop: 2 }}>{hit.preview}</Text>
-          </Pressable>
+            <Highlighted text={plainText(hit.preview)} query={query} color={c.accent} />
+          </MessageHit>
         ))
       )}
     </ScrollView>
   )
 }
 
-function membersLabel(count: number) {
-  return count === 1 ? '1 członek' : `${count} członków`
-}
+const membersLabel = (count: number) => counted(count, 'osoba', 'osoby', 'osób')
 
-function commonLabel(count: number) {
-  if (count === 1) return '1 wspólna grupa'
-  const last = count % 10
-  const lastTwo = count % 100
-  return last >= 2 && last <= 4 && (lastTwo < 12 || lastTwo > 14) ? `${count} wspólne grupy` : `${count} wspólnych grup`
-}
+const commonLabel = (count: number) => counted(count, 'wspólna grupa', 'wspólne grupy', 'wspólnych grup')
 
 const styles = StyleSheet.create({
   hero: { alignItems: 'center', paddingHorizontal: 20, paddingTop: 24, paddingBottom: 20, gap: 4 },
@@ -742,8 +919,7 @@ const styles = StyleSheet.create({
   personName: { fontSize: 15, fontWeight: '500' },
   onlineDot: { position: 'absolute', right: 0, bottom: 0, width: 12, height: 12, borderRadius: 6, borderWidth: 2 },
   input: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15, minHeight: 90 },
-  switch: { width: 44, height: 26, borderRadius: 13, padding: 3, justifyContent: 'center' },
-  knob: { width: 20, height: 20, borderRadius: 10, backgroundColor: '#fff' },
+  tile: { borderRadius: 10, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   fileRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -758,5 +934,4 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  backPill: { paddingHorizontal: 18, paddingVertical: 10, borderRadius: 999 },
 })

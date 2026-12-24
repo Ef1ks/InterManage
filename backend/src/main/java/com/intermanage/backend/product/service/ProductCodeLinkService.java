@@ -735,6 +735,33 @@ public class ProductCodeLinkService {
         return new PromoPlan(product, digits, base == null ? null : pack(base), List.of(), result);
     }
 
+    /**
+     * Artykuł po kodzie zeskanowanym z półki albo z opakowania: jak {@link #article}, a kod wagi z wagą albo ceną paczki
+     * w środku (od 2, 13 cyfr) szuka się po jego wzorze: pierwszych 7 cyfrach i zerach. Pełny ITM8 z naszych danych
+     * (13 cyfr z zerami) wygrywa z czyimś krótkim EAN-em o tych samych cyfrach.
+     */
+    @Transactional(readOnly = true)
+    public Target scanned(UUID storeId, String rawCode) {
+        String code = rawCode == null ? "" : rawCode.replaceAll("\\s", "");
+        if (code.matches("000\\d{10}")) {
+            Product product = products.findByStoreIdAndItm8(storeId, code).orElse(null);
+            if (product != null) {
+                return Target.of(product);
+            }
+        }
+        if (code.matches("2\\d{12}")) {
+            List<CodeOwner> found = owners(storeId, code);
+            if (found.isEmpty()) {
+                found = owners(storeId, code.substring(0, ScaleCode.TEMPLATE_DIGITS)
+                        + "0".repeat(EAN_LENGTH - ScaleCode.TEMPLATE_DIGITS));
+            }
+            if (found.size() == 1) {
+                return products.findByStoreIdAndItm8(storeId, found.getFirst().itm8()).map(Target::of).orElseThrow();
+            }
+        }
+        return article(storeId, code);
+    }
+
     /** Artykuł po kodzie z kartoteki albo multikodów, a bez takiego kodu po ITM8. */
     private Target article(UUID storeId, String rawCode) {
         String code = rawCode == null ? "" : rawCode.replaceAll("\\s", "");

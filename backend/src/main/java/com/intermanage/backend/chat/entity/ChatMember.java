@@ -61,6 +61,11 @@ public class ChatMember {
         removedBy = user;
     }
 
+    /** Osoba sama opuściła grupę (może wrócić), a nie usunął jej zarządzający. */
+    public boolean leftOnOwn() {
+        return removedAt != null && removedBy != null && removedBy.getId().equals(user.getId());
+    }
+
     public UUID getId() {
         return id;
     }

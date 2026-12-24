@@ -27,6 +27,8 @@ import com.intermanage.backend.assistant.component.AssistantArticles;
 import com.intermanage.backend.assistant.component.AssistantModel;
 import com.intermanage.backend.assistant.component.AssistantPhotoReader;
 import com.intermanage.backend.assistant.component.AssistantPhotos;
+import com.intermanage.backend.assistant.component.AssistantQuickCommands;
+import com.intermanage.backend.assistant.component.AssistantReports;
 import com.intermanage.backend.assistant.component.AssistantTools;
 import com.intermanage.backend.assistant.component.GeminiAssistantPhotoReader;
 import com.intermanage.backend.assistant.dto.AssistantAnsweredRequest;
@@ -39,9 +41,13 @@ import com.intermanage.backend.assistant.dto.AssistantConversationSummary;
 import com.intermanage.backend.assistant.dto.AssistantMessageResponse;
 import com.intermanage.backend.assistant.dto.AssistantPluProposal;
 import com.intermanage.backend.assistant.dto.AssistantPromoProposal;
+import com.intermanage.backend.assistant.dto.AssistantProtocolProposal;
 import com.intermanage.backend.assistant.dto.AssistantQuestionKind;
+import com.intermanage.backend.assistant.dto.AssistantQuickReply;
+import com.intermanage.backend.assistant.dto.AssistantQuickRequest;
 import com.intermanage.backend.assistant.dto.AssistantReply;
 import com.intermanage.backend.assistant.dto.AssistantReport;
+import com.intermanage.backend.assistant.dto.AssistantReportView;
 import com.intermanage.backend.assistant.dto.AssistantSaleFixProposal;
 import com.intermanage.backend.assistant.dto.AssistantStatus;
 import com.intermanage.backend.assistant.dto.AssistantTable;
@@ -78,6 +84,9 @@ import com.intermanage.backend.articledelete.dto.ArticleDeletionDraft;
 import com.intermanage.backend.articledelete.dto.ArticleDeletionResponse;
 import com.intermanage.backend.articledelete.service.ArticleDeletionService;
 import com.intermanage.backend.stocktransfer.service.StockTransferService;
+import com.intermanage.backend.storeprotocol.dto.ProtocolDraft;
+import com.intermanage.backend.storeprotocol.dto.StoreProtocolResponse;
+import com.intermanage.backend.storeprotocol.service.StoreProtocolService;
 import com.intermanage.backend.transfernote.service.TransferNoteService;
 
 import tools.jackson.core.type.TypeReference;
@@ -133,6 +142,9 @@ public class AssistantService {
     private static final TypeReference<List<AssistantDeleteProposal>> DELETIONS = new TypeReference<>() {
     };
 
+    private static final TypeReference<List<AssistantProtocolProposal>> PROTOCOLS = new TypeReference<>() {
+    };
+
     private static final TypeReference<List<AssistantReport>> REPORTS = new TypeReference<>() {
     };
     private static final TypeReference<List<AssistantTable>> TABLES = new TypeReference<>() {
@@ -140,6 +152,7 @@ public class AssistantService {
 
     private final AssistantModel model;
     private final AssistantTools tools;
+    private final AssistantQuickCommands quickCommands;
     private final AssistantArticles articles;
     private final AssistantPhotos photos;
     private final AssistantPhotoRepository photoRepository;
@@ -151,22 +164,26 @@ public class AssistantService {
     private final StockTransferService stockTransfers;
     private final ArticleDeletionService articleDeletions;
     private final TransferNoteService transferNotes;
+    private final StoreProtocolService storeProtocols;
     private final AssistantConversationRepository conversations;
     private final AssistantMessageRepository messages;
     private final AssistantMapper mapper;
     private final SalesReportService salesReports;
+    private final AssistantReports reportPages;
     private final JsonMapper json;
 
-    public AssistantService(AssistantModel model, AssistantTools tools, AssistantArticles articles,
+    public AssistantService(AssistantModel model, AssistantTools tools, AssistantQuickCommands quickCommands,
+            AssistantArticles articles,
             AssistantPhotos photos, AssistantPhotoRepository photoRepository, ProductCodeLinkService codeLinks,
             NewArticleService newArticles, PluCodeService pluCodeRequests,
             PromotionRequestService promotionRequests, SaleFixService saleFixes,
             StockTransferService stockTransfers, ArticleDeletionService articleDeletions,
-            TransferNoteService transferNotes,
+            TransferNoteService transferNotes, StoreProtocolService storeProtocols,
             AssistantConversationRepository conversations, AssistantMessageRepository messages,
-            AssistantMapper mapper, SalesReportService salesReports, JsonMapper json) {
+            AssistantMapper mapper, SalesReportService salesReports, AssistantReports reportPages, JsonMapper json) {
         this.model = model;
         this.tools = tools;
+        this.quickCommands = quickCommands;
         this.articles = articles;
         this.photos = photos;
         this.photoRepository = photoRepository;
@@ -178,20 +195,23 @@ public class AssistantService {
         this.stockTransfers = stockTransfers;
         this.articleDeletions = articleDeletions;
         this.transferNotes = transferNotes;
+        this.storeProtocols = storeProtocols;
         this.conversations = conversations;
         this.messages = messages;
         this.mapper = mapper;
         this.salesReports = salesReports;
+        this.reportPages = reportPages;
         this.json = json;
     }
 
     @Transactional(readOnly = true)
-    public AssistantStatus status(UUID storeId, UUID userId) {
+    public AssistantStatus status(UUID storeId, AppUserPrincipal principal) {
         List<AssistantConversationSummary> list = conversations
-                .findByStoreIdAndUserIdAndDeletedAtIsNullOrderByUpdatedAtDesc(storeId, userId,
+                .findByStoreIdAndUserIdAndDeletedAtIsNullOrderByUpdatedAtDesc(storeId, principal.getId(),
                         Limit.of(CONVERSATION_LIMIT))
                 .stream().map(mapper::toSummary).toList();
-        return new AssistantStatus(model.configured(), salesReports.overview(storeId).lastSaleDate(), list);
+        return new AssistantStatus(model.configured(), salesReports.overview(storeId).lastSaleDate(), list,
+                quickCommands.available(storeId, principal));
     }
 
     @Transactional(readOnly = true)
@@ -227,6 +247,23 @@ public class AssistantService {
         messages.findById(messageId).filter(message -> message.getConversationId().equals(conversation.getId()))
                 .orElseThrow(() -> ApiException.notFound("Nie ma takiej wiadomości"))
                 .answer(request.kind(), request.answered());
+    }
+
+    /** Raport z odpowiedzi z bieżących danych; bez transakcji, bo raport otwiera własne. */
+    public AssistantReportView report(UUID storeId, UUID userId, UUID conversationId, UUID messageId, int index) {
+        AssistantConversation conversation = find(storeId, userId, conversationId);
+        AssistantMessage message = messages.findById(messageId)
+                .filter(one -> one.getConversationId().equals(conversation.getId()))
+                .orElseThrow(() -> ApiException.notFound("Nie ma takiej wiadomości"));
+        List<AssistantReport> shown = reports(message);
+        if (index < 0 || index >= shown.size()) {
+            throw ApiException.notFound("Nie ma takiego raportu przy tej odpowiedzi");
+        }
+        if (shown.get(index).request() == null) {
+            throw ApiException.conflict("Ten raport jest ze starszej rozmowy. Otwórz go w przeglądarce albo zapytaj "
+                    + "o niego jeszcze raz");
+        }
+        return reportPages.view(storeId, userId, shown.get(index).request());
     }
 
     @Transactional(readOnly = true)
@@ -289,22 +326,43 @@ public class AssistantService {
             log.warn("Asystent nie odpowiedział", e);
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "Asystent nie odpowiedział, spróbuj jeszcze raz");
         }
+        String title = !question.isEmpty() ? question
+                : images.stream().allMatch(AssistantPhotos::isPdf) ? "Skan dokumentu" : "Zdjęcie produktu";
+        return save(storeId, principal.getId(), existing, title, question,
+                AssistantPhotos.withDocument(prepared, context.documentReading()), answer, context, usage.summary());
+    }
+
+    /**
+     * Szybkie polecenie: te same narzędzia co odpowiedź modelu, bez pytania modelu (działa też bez klucza AI). Gotowe
+     * zapisuje się w rozmowie jak pytanie z odpowiedzią; gdy czegoś brakuje, wraca pytanie i nic nie zostaje.
+     */
+    public AssistantQuickReply quick(UUID storeId, AppUserPrincipal principal, AssistantQuickRequest request) {
+        AssistantConversation existing = request.conversationId() == null ? null
+                : find(storeId, principal.getId(), request.conversationId());
+        AssistantTools.Context context = new AssistantTools.Context(storeId, principal);
+        AssistantQuickCommands.Outcome outcome = quickCommands.run(storeId, principal, request, context);
+        if (outcome.question() != null) {
+            return new AssistantQuickReply(null, outcome.question());
+        }
+        return new AssistantQuickReply(save(storeId, principal.getId(), existing, outcome.title(), outcome.asked(),
+                List.of(), outcome.answer(), context, null), null);
+    }
+
+    /** Zapis pytania i odpowiedzi z tym, co narzędzia zebrały w kontekście; bez {@code existing} nowa rozmowa. */
+    private AssistantReply save(UUID storeId, UUID userId, AssistantConversation existing, String title,
+            String question, List<AssistantPhotos.Prepared> prepared, String answer, AssistantTools.Context context,
+            AiUsageSummary summary) {
         // Karty trafiają do kontekstu tylko przez narzędzia, które sprawdzają uprawnienie do karty artykułu w sklepie.
         List<AssistantArticle> cards = articles.load(context.articles());
-        AiUsageSummary summary = usage.summary();
-        prepared = AssistantPhotos.withDocument(prepared, context.documentReading());
         List<String> photoKeys = photos.upload(storeId, prepared);
 
         AssistantConversation conversation = existing != null ? existing
-                : conversations.save(new AssistantConversation(storeId, principal.getId(),
-                        !question.isEmpty() ? question
-                                : images.stream().allMatch(AssistantPhotos::isPdf) ? "Skan dokumentu"
-                                        : "Zdjęcie produktu"));
+                : conversations.save(new AssistantConversation(storeId, userId, title));
         conversation.touch();
         conversations.save(conversation);
         AssistantMessage asked = messages.save(
                 new AssistantMessage(conversation.getId(), AssistantRole.USER, question, null, null, null, null,
-                        null, null, null, null, null, null, null, null, null, null));
+                        null, null, null, null, null, null, null, null, null, null, null));
         List<UUID> photoIds = photos.save(asked.getId(), prepared, photoKeys);
         AssistantMessage answered = messages.save(new AssistantMessage(conversation.getId(), AssistantRole.ASSISTANT,
                 answer, cards.isEmpty() ? null : json.writeValueAsString(cards),
@@ -316,6 +374,7 @@ public class AssistantService {
                 context.saleFixes().isEmpty() ? null : json.writeValueAsString(context.saleFixes()),
                 context.transfers().isEmpty() ? null : json.writeValueAsString(context.transfers()),
                 context.deletions().isEmpty() ? null : json.writeValueAsString(context.deletions()),
+                context.protocols().isEmpty() ? null : json.writeValueAsString(context.protocols()),
                 context.transferNotes().isEmpty() && !context.transferList() ? null
                         : json.writeValueAsString(new AssistantTransferNotes.Stored(
                                 List.copyOf(context.transferNotes()), context.transferList())),
@@ -425,6 +484,10 @@ public class AssistantService {
                             : ", potem kody " + String.join(", ", deletion.link().codes()) + " do artykułu "
                                     + deletion.link().name() + " (ITM8 " + deletion.link().itm8() + ")",
                     state(proposal, answered)));
+        }
+        for (AssistantProtocolProposal proposal : withProtocols(storeId, protocolProposals(message))) {
+            text.append("\n[Pokazana propozycja: protokół „%s”: %s; %s]".formatted(proposal.protocol().label(),
+                    described(proposal), state(proposal.request(), answered)));
         }
         AssistantTransferNotes shownNotes = transferNotes(storeId, message);
         if (shownNotes != null) {
@@ -562,6 +625,34 @@ public class AssistantService {
         };
     }
 
+    /** Pozycje protokołu: po zatwierdzeniu to, co zlecono, bo osoba mogła w propozycji coś zmienić. */
+    private static String described(AssistantProtocolProposal proposal) {
+        if (proposal.request() != null) {
+            return proposal.request().lines().stream().map(line -> "%s × %s (ITM8 %s)".formatted(
+                    number(line.quantity()), line.name(), line.itm8())).collect(Collectors.joining(", "));
+        }
+        return proposal.protocol().items().stream().map(AssistantService::described)
+                .collect(Collectors.joining(", "));
+    }
+
+    private static String described(ProtocolDraft.Item item) {
+        String quantity = item.quantity() == null ? "?" : number(item.quantity());
+        return item.itm8() == null ? "%s × %s (artykuł wybiera osoba)".formatted(quantity, item.readName())
+                : "%s × %s (ITM8 %s)".formatted(quantity, item.name(), item.itm8());
+    }
+
+    private static String state(StoreProtocolResponse request, Set<AssistantQuestionKind> answered) {
+        if (request == null) {
+            return notApproved(AssistantQuestionKind.PROTOCOL, answered);
+        }
+        return switch (request.status()) {
+            case "DONE" -> "stan: wprowadzony w Mercalys";
+            case "FAILED" -> failed(request.failure());
+            case "CANCELLED" -> "stan: anulowany";
+            default -> "stan: zatwierdzony, w trakcie na komputerze sklepu";
+        };
+    }
+
     private static String state(SaleFixResponse.Result result) {
         if (result.changes().isEmpty() && result.problems().isEmpty()) {
             return "stan: karta w Mercalys była już dobra, nic nie zmieniono";
@@ -674,6 +765,11 @@ public class AssistantService {
     private List<AssistantDeleteProposal> deleteProposals(AssistantMessage message) {
         return message.getDeleteProposals() == null ? List.of()
                 : json.readValue(message.getDeleteProposals(), DELETIONS);
+    }
+
+    private List<AssistantProtocolProposal> protocolProposals(AssistantMessage message) {
+        return message.getProtocolProposals() == null ? List.of()
+                : json.readValue(message.getProtocolProposals(), PROTOCOLS);
     }
 
     private List<AssistantTransferProposal> transferProposals(AssistantMessage message) {
@@ -855,7 +951,11 @@ public class AssistantService {
                 napisz krótko, przy czym marża jest za niska (podaj ją) albo cena nie niższa od zwykłej; „na pewno?” \
                 zapyta aplikacja. Gdy narzędzie odmówi z powodu rangi, powiedz, że promocje zakłada Kierownik. Zakłada \
                 je osoba przyciskiem „Tak, załóż”, więc nie pisz, że promocja jest założona.
-                - „Zmień cenę”, „nowa cena”, „ustaw cenę na…”, „podnieś/obniż cenę” bez końca promocji: to zmiana                 ceny zwykłej, wywołaj propose_price_changes ze wszystkimi artykułami naraz (nie propose_promotions).                 Gdy osoba poda datę końca („do piątku”), to promocja. Podwyżkę lub obniżkę w procentach albo o kwotę                 przelicz z ceny obecnej i zaokrąglij do grosza; bez ceny dopytaj. Przy warning napisz krótko marżę;                 „na pewno?” zapyta aplikacja. Zmienia ją osoba przyciskiem, więc nie pisz, że cena jest zmieniona.
+                - „Zmień cenę”, „nowa cena”, „ustaw cenę na…”, „podnieś/obniż cenę” bez końca promocji: to zmiana \
+                ceny zwykłej, wywołaj propose_price_changes ze wszystkimi artykułami naraz (nie propose_promotions). \
+                Gdy osoba poda datę końca („do piątku”), to promocja. Podwyżkę lub obniżkę w procentach albo o kwotę \
+                przelicz z ceny obecnej i zaokrąglij do grosza; bez ceny dopytaj. Przy warning napisz krótko marżę; \
+                „na pewno?” zapyta aplikacja. Zmienia ją osoba przyciskiem, więc nie pisz, że cena jest zmieniona.
                 - „Czyta się na sztuki zamiast na kg” (albo odwrotnie), „nie nabija wagi”, „kasa nie przyjmuje”, \
                 „nie przechodzi przez kasę”, „VAT 0” przy artykule, który JEST w kartotece: wywołaj propose_sale_fix \
                 ze wszystkimi artykułami naraz. sold_by = jak towar ma się sprzedawać według osoby („na szt zamiast \
@@ -905,10 +1005,23 @@ public class AssistantService {
                 (propose_stock_transfer), a usunięcie zatwierdza dopiero po nim. Zatwierdza osoba przyciskiem „Tak, \
                 usuń”, więc nie pisz, że artykuł jest usunięty. Po usunięciu artykuł jest jeszcze w naszej kartotece do \
                 następnego raportu.
+                - Protokół („zrób straty”, „spisz na straty”, „wrzuć na likwidację”, „zepsute do kosza”, „kuchnia \
+                wzięła…”, „na reprezentację”, „na potrzeby sklepu”, „na reklamę”, „darowizna”): wywołaj \
+                propose_protocol ze wszystkimi towarami naraz, kod w code, a towar podany słowami w product, bez \
+                wcześniejszego find_articles. kind: straty, zepsute, przeterminowane, stłuczone = liquidation; towar dla kuchni, \
+                garmażu i do poczęstunku = representation; worki, chemia i inne rzeczy zużyte przez sklep = store_needs; \
+                reklama = advertising; oddane potrzebującym = donation. Gdy rodzaju nie da się poznać, zapytaj przez \
+                ask_choice. Kartkę ze zdjęcia odczytaj najpierw przez read_document i podaj jej pozycje (pieces, a gdy \
+                go nie ma, quantity). Ilość jest w jednostce artykułu: sztuki albo kg, więc 300 g to 0,3. Towar bez ilości \
+                podany przez osobę: dopytaj, ile; nieczytelną ilość z kartki zostaw pustą, wpisze ją osoba. Osobne rodzaje \
+                to osobne protokoły (osobne wywołania). Osoba sprawdza pozycje i zatwierdza przyciskiem „Tak, wprowadź”, \
+                wydruk wybiera sama, więc nie pytaj o niego i nie pisz, że protokół jest zrobiony. Przy warnings napisz, \
+                co sprawdzić. Towar wydany do innego sklepu to MM, a nie protokół. Pytanie, co BYŁO na protokołach, to \
+                open_report z protocols.
                 - Dokument przy pytaniu (PDF, zdjęcie WZ, faktury, listy) to materiał do polecenia osoby: zrób z nim \
                 dokładnie to, co napisała, nic innego. Odczytaj go przez read_document i użyj pozycji w narzędziu do \
                 tego zadania, np. gratisy albo „wprowadź na stan z kodu…” → propose_stock_transfer z targets, zmiana cen \
-                → propose_price_changes, MM na inny sklep → update_transfer_note, „co to za towary” → sama odpowiedź. \
+                → propose_price_changes, straty albo towar dla kuchni → propose_protocol, MM na inny sklep → update_transfer_note, „co to za towary” → sama odpowiedź. \
                 Nigdy nie mów, że nie możesz odczytać pliku, zanim nie wywołasz read_document, i nie proś o przepisanie \
                 pozycji. Kod bierz z article; pozycję bez article podaj nazwą (product), gdy narzędzie to przyjmuje, a \
                 inaczej zapytaj o nią. Do stanu i MM bierz pieces, nie quantity, a przy pack dodaj w note, skąd ilość, i \
@@ -1033,6 +1146,15 @@ public class AssistantService {
                 artykułu na dni), wywołaj narzędzie z danymi z show_table = true: tabela stanie pod odpowiedzią. Tych \
                 samych danych nie pokazuj raportem i tabelą naraz. W tekście napisz wtedy 1-2 zdania: najważniejszy \
                 wniosek i główną liczbę z wyniku, bez listy pozycji i bez opisywania, gdzie raport się otworzył.
+                - Który raport: „jak poszedł miesiąc”, „podsumowanie”, „ile strat i jaka marża po stratach” to \
+                period_summary; „dzień po dniu” daily_sales; „co spadło”, „co urosło”, „porównaj z zeszłym rokiem albo \
+                ze sklepem 1234” sales_comparison; „czego brakuje na półce”, „co się kończy” stock_gaps (zero_stock \
+                tylko, gdy osoba pyta o zerówki albo cadencier); „co kiedyś kupowaliśmy, a nie mamy” \
+                missing_assortment; „jakie mamy teraz promocje” current_promotions; „czy promocja się opłaciła” \
+                promotion_results; „złe ceny na półce”, „niezgodne z gazetką” shelf_prices; „za niska marża” o \
+                dzisiejszych cenach article_margins, a o dostawach delivery_check; „gdzie przepłacamy” overpayments, \
+                a w porównaniu ze sklepami purchase_prices; „lista artykułów” article_list. Raport liczy się do kilkunastu \
+                sekund, więc otwieraj tylko ten, o który osoba pyta.
                 - Pytanie, na czym podnieść cenę bez utraty sprzedaży, które dobre produkty kupić taniej, gdzie \
                 sklep traci na cenie albo zakupie: open_report z price_opportunities (measure raise = tylko podwyżki, \
                 purchase = tylko tańszy zakup). Odwrotne pytanie (cena odstrasza klientów, po podwyżce spadła \
@@ -1094,7 +1216,8 @@ public class AssistantService {
                 withPromotions(storeId, promotions(message)),
                 withSaleFixes(storeId, saleFixProposals(message)),
                 withTransfers(storeId, transferProposals(message)),
-                withDeletions(storeId, deleteProposals(message)), transferNotes(storeId, message),
+                withDeletions(storeId, deleteProposals(message)),
+                withProtocols(storeId, protocolProposals(message)), transferNotes(storeId, message),
                 message.getChoice() == null ? null : json.readValue(message.getChoice(), AssistantChoice.class),
                 reports(message), tables(message), calls);
     }
@@ -1130,6 +1253,12 @@ public class AssistantService {
     private List<AssistantDeleteProposal> withDeletions(UUID storeId, List<AssistantDeleteProposal> proposals) {
         Map<UUID, ArticleDeletionResponse> requests = articleDeletions.forProposals(storeId,
                 proposals.stream().map(AssistantDeleteProposal::id).toList());
+        return proposals.stream().map(proposal -> proposal.withRequest(requests.get(proposal.id()))).toList();
+    }
+
+    private List<AssistantProtocolProposal> withProtocols(UUID storeId, List<AssistantProtocolProposal> proposals) {
+        Map<UUID, StoreProtocolResponse> requests = storeProtocols.forProposals(storeId,
+                proposals.stream().map(AssistantProtocolProposal::id).toList());
         return proposals.stream().map(proposal -> proposal.withRequest(requests.get(proposal.id()))).toList();
     }
 

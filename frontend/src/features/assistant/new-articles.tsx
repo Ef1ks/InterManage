@@ -22,10 +22,7 @@ export function NewArticleTiles({ storeId, proposals }: { storeId: string; propo
   const ordered = proposals.filter((proposal) => proposal.order)
   if (ordered.length === 0) return null
   return (
-    <section
-      aria-label="Zakładane kartoteki"
-      className="overflow-hidden rounded-xl border bg-background dark:bg-input/20"
-    >
+    <section aria-label="Zakładane kartoteki" className="overflow-hidden rounded-lg bg-chat-in shadow-xs">
       <ul className="divide-y">
         {ordered.map((proposal) => (
           <ProposalRow key={proposal.id} storeId={storeId} proposal={proposal} />

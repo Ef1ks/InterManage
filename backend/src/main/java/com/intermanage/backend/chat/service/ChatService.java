@@ -35,18 +35,21 @@ import com.intermanage.backend.auth.entity.StoreRole;
 import com.intermanage.backend.auth.repository.AppUserRepository;
 import com.intermanage.backend.auth.repository.UserAvatarRepository;
 import com.intermanage.backend.chat.component.ChatCrypto;
+import com.intermanage.backend.chat.component.ChatExtras;
 import com.intermanage.backend.push.service.PushService;
 import com.intermanage.backend.chat.component.ChatTyping;
 import com.intermanage.backend.chat.dto.ChatDtos;
 import com.intermanage.backend.chat.entity.ChatAttachment;
 import com.intermanage.backend.chat.entity.ChatAttachmentKind;
 import com.intermanage.backend.chat.entity.ChatConversation;
+import com.intermanage.backend.chat.entity.ChatConversationState;
 import com.intermanage.backend.chat.entity.ChatKind;
 import com.intermanage.backend.chat.entity.ChatLogo;
 import com.intermanage.backend.chat.entity.ChatMember;
 import com.intermanage.backend.chat.entity.ChatMention;
 import com.intermanage.backend.chat.entity.ChatMentionKind;
 import com.intermanage.backend.chat.entity.ChatMessage;
+import com.intermanage.backend.chat.entity.ChatMessagePin;
 import com.intermanage.backend.chat.entity.ChatMute;
 import com.intermanage.backend.chat.entity.ChatReaction;
 import com.intermanage.backend.chat.entity.ChatTheme;
@@ -111,11 +114,16 @@ public class ChatService {
     public static final Duration IMAGE_TTL = Duration.ofDays(7);
     /** Ile musi być ważny adres zdjęcia, który dostaje przeglądarka (i ile może trzymać przekierowanie). */
     public static final Duration IMAGE_URL_VALIDITY = Duration.ofMinutes(20);
+    /** Ile po wysłaniu autor może zmienić treść (jak w WhatsAppie). */
+    public static final Duration EDIT_TIME = Duration.ofMinutes(15);
+    /** Najdłuższa wiadomość głosowa. */
+    public static final Duration MAX_VOICE = Duration.ofMinutes(10);
 
     private static final Logger log = LoggerFactory.getLogger(ChatService.class);
 
     private static final Instant FAR_FUTURE = Instant.parse("9999-12-31T00:00:00Z");
     private static final int PREVIEW = 140;
+    private static final int MAX_MUTE_HOURS = 24 * 366;
 
     private final ChatConversationRepository conversations;
     private final ChatMemberRepository members;
@@ -141,6 +149,7 @@ public class ChatService {
     private final ChatThemeRepository themes;
     private final ChatReactionRepository reactions;
     private final ChatSoundFileRepository soundFiles;
+    private final ChatExtras extras;
 
     public ChatService(ChatConversationRepository conversations, ChatMemberRepository members,
             ChatMessageRepository messages, ChatAttachmentRepository attachments, AppUserRepository users,
@@ -149,7 +158,7 @@ public class ChatService {
             StaffEmployeeRepository employees, ChatLogoRepository logos, ChatMuteRepository mutes,
             ChatUserSettingsRepository chatSettings, ChatProfileRepository profiles, ChatCrypto crypto,
             PrivateObjectStorage privateStorage, PushService push, ChatThemeRepository themes,
-            ChatReactionRepository reactions, ChatSoundFileRepository soundFiles) {
+            ChatReactionRepository reactions, ChatSoundFileRepository soundFiles, ChatExtras extras) {
         this.conversations = conversations;
         this.members = members;
         this.messages = messages;
@@ -174,6 +183,7 @@ public class ChatService {
         this.themes = themes;
         this.reactions = reactions;
         this.soundFiles = soundFiles;
+        this.extras = extras;
     }
 
     /** Plik do wysłania: treść albo ({@code redirectUrl}) krótko ważny adres w prywatnym R2. */
@@ -181,6 +191,10 @@ public class ChatService {
         public StoredFile(String fileName, String contentType, byte[] content) {
             this(fileName, contentType, content, null);
         }
+    }
+
+    /** Nagranie z czatu: długość i kształt fali (liczby 0-100 po przecinku) z urządzenia nadawcy. */
+    public record Voice(Integer durationMs, String waveform) {
     }
 
     // ---------------------------------------------------------------- rozmowy
@@ -197,11 +211,19 @@ public class ChatService {
         AppUser me = user(userId);
         // Wyciszona rozmowa nie liczy się do licznika (jak w WhatsAppie); na liście rozmów dalej ma swój.
         Set<UUID> muted = mutedTargets(userId, ChatMute.Kind.CONVERSATION);
-        List<UUID> ids = visible(me).stream().map(ChatConversation::getId).filter(id -> !muted.contains(id)).toList();
-        long total = ids.isEmpty() ? 0
-                : conversations.countUnread(ids, userId).stream()
-                        .mapToLong(ChatConversationRepository.Unread::getUnread).sum();
-        return new ChatDtos.Unread(total);
+        Map<UUID, ChatConversationState> states = extras.states(userId);
+        // Rozmowa z archiwum też nie liczy się do licznika.
+        List<UUID> ids = visible(me).stream().map(ChatConversation::getId)
+                .filter(id -> !muted.contains(id) && !archived(states.get(id))).toList();
+        if (ids.isEmpty()) {
+            return new ChatDtos.Unread(0);
+        }
+        Map<UUID, Long> unread = conversations.countUnread(ids, userId).stream().collect(Collectors.toMap(
+                ChatConversationRepository.Unread::getConversationId, ChatConversationRepository.Unread::getUnread));
+        // Rozmowa oznaczona jako nieprzeczytana, bez nowych wiadomości, liczy się jak jedna.
+        long marked = ids.stream().filter(id -> !unread.containsKey(id) && states.get(id) != null
+                && states.get(id).isMarkedUnread()).count();
+        return new ChatDtos.Unread(unread.values().stream().mapToLong(Long::longValue).sum() + marked);
     }
 
     @Transactional
@@ -234,6 +256,7 @@ public class ChatService {
         ChatConversation conversation = conversations.save(ChatConversation.group(store, request.name().strip(), me));
         chosen.forEach(user -> members.save(new ChatMember(conversation, user, me)));
         chosen.forEach(user -> conversations.markRead(conversation.getId(), user.getId(), Instant.now()));
+        systemMessage(conversation, me, "zakłada grupę „" + conversation.getName() + "”");
         announce(conversation, ids(chosen), "conversation", Map.of());
         return summaries(List.of(conversation), me, request.storeId()).getFirst();
     }
@@ -242,7 +265,11 @@ public class ChatService {
     public ChatDtos.Conversation rename(UUID userId, UUID conversationId, ChatDtos.RenameRequest request) {
         AppUser me = user(userId);
         ChatConversation conversation = editable(me, conversationId);
-        conversation.rename(request.name().strip());
+        String name = request.name().strip();
+        if (!name.equals(conversation.getName())) {
+            conversation.rename(name);
+            systemMessage(conversation, me, "zmienia nazwę na „" + name + "”");
+        }
         announce(conversation, audience(conversation), "conversation", Map.of());
         return summaries(List.of(conversation), me, storeId(conversation)).getFirst();
     }
@@ -252,7 +279,11 @@ public class ChatService {
     public ChatDtos.Info describe(UUID userId, UUID conversationId, ChatDtos.DescriptionRequest request) {
         AppUser me = user(userId);
         ChatConversation conversation = editable(me, conversationId);
-        conversation.describe(blankToNull(request.description()));
+        String description = blankToNull(request.description());
+        if (!Objects.equals(description, conversation.getDescription())) {
+            conversation.describe(description);
+            systemMessage(conversation, me, description == null ? "usuwa opis" : "zmienia opis");
+        }
         announce(conversation, audience(conversation), "conversation", Map.of());
         return info(userId, conversationId, storeId(conversation));
     }
@@ -264,6 +295,7 @@ public class ChatService {
     private static final int MEDIA_LIMIT = 300;
     /** Szukanie przegląda tyle ostatnich wiadomości rozmowy (treść odszyfrowuje serwer). */
     private static final int SEARCH_DEPTH = 5000;
+    private static final int GLOBAL_SEARCH_DEPTH = 10_000;
     private static final int SEARCH_HITS = 50;
 
     // Bez readOnly: lista rozmów (wspólne grupy) zakłada brakujące czaty sklepów i stany odczytu.
@@ -274,19 +306,19 @@ public class ChatService {
         ChatDtos.Conversation summary = summaries(List.of(conversation), me, currentStoreId).getFirst();
         Instant now = Instant.now();
         ChatDtos.MediaSummary media = new ChatDtos.MediaSummary(
-                attachments.countMedia(conversationId, ChatAttachmentKind.IMAGE, now),
-                attachments.countMedia(conversationId, ChatAttachmentKind.FILE, now)
-                        + attachments.countMedia(conversationId, ChatAttachmentKind.VIDEO, now),
-                attachments.findMedia(conversationId, now, Limit.of(RECENT_MEDIA * 4)).stream()
+                attachments.countMedia(conversationId, userId, ChatAttachmentKind.IMAGE, now),
+                attachments.countMedia(conversationId, userId, ChatAttachmentKind.FILE, now)
+                        + attachments.countMedia(conversationId, userId, ChatAttachmentKind.VIDEO, now),
+                attachments.findMedia(conversationId, userId, now, Limit.of(RECENT_MEDIA * 4)).stream()
                         .filter(item -> item.getKind() == ChatAttachmentKind.IMAGE).limit(RECENT_MEDIA)
                         .map(this::mediaItem).toList());
         if (conversation.getKind() == ChatKind.DIRECT) {
             UUID peerId = summary.peer() == null ? null : summary.peer().id();
             ChatDtos.Profile peer = peerId == null ? null : profileOrNull(userId, peerId, currentStoreId);
-            boolean muted = peerId != null && mutedTargets(userId, ChatMute.Kind.USER).contains(peerId);
+            Optional<ChatMute> mute = peerId == null ? Optional.empty() : mute(userId, ChatMute.Kind.USER, peerId);
             return new ChatDtos.Info(summary, null, List.of(), media, peer,
-                    peerId == null ? List.of() : commonGroups(me, peerId, currentStoreId), muted,
-                    theme(userId, conversationId));
+                    peerId == null || conversation.isSelf() ? List.of() : commonGroups(me, peerId, currentStoreId),
+                    mute.isPresent(), theme(userId, conversationId), mute.map(ChatMute::getMutedUntil).orElse(null));
         }
         List<AppUser> people = memberUsers(conversation);
         Map<UUID, String> photos = avatarUrls(ids(people));
@@ -303,9 +335,9 @@ public class ChatService {
                 .sorted(Comparator.comparing((ChatDtos.Member member) -> !member.me())
                         .thenComparing(member -> member.name().toLowerCase()))
                 .toList();
-        boolean muted = mutedTargets(userId, ChatMute.Kind.CONVERSATION).contains(conversationId);
-        return new ChatDtos.Info(summary, conversation.getDescription(), memberList, media, null, List.of(), muted,
-                theme(userId, conversationId));
+        Optional<ChatMute> mute = mute(userId, ChatMute.Kind.CONVERSATION, conversationId);
+        return new ChatDtos.Info(summary, conversation.getDescription(), memberList, media, null, List.of(),
+                mute.isPresent(), theme(userId, conversationId), mute.map(ChatMute::getMutedUntil).orElse(null));
     }
 
     /** Motyw (tło) rozmowy dla konta: ten sam w przeglądarce i w telefonie. */
@@ -327,8 +359,9 @@ public class ChatService {
     @Transactional(readOnly = true)
     public List<ChatDtos.MediaItem> media(UUID userId, UUID conversationId) {
         visible(user(userId), conversationId);
-        return attachments.findMedia(conversationId, Instant.now(), Limit.of(MEDIA_LIMIT)).stream()
-                .map(this::mediaItem).toList();
+        // Głosówki są tylko w rozmowie, jak w WhatsAppie.
+        return attachments.findMedia(conversationId, userId, Instant.now(), Limit.of(MEDIA_LIMIT)).stream()
+                .filter(item -> item.getKind() != ChatAttachmentKind.AUDIO).map(this::mediaItem).toList();
     }
 
     /**
@@ -338,14 +371,26 @@ public class ChatService {
     @Transactional(readOnly = true)
     public List<ChatDtos.SearchHit> search(UUID userId, UUID conversationId, String query) {
         visible(user(userId), conversationId);
+        return find(List.of(conversationId), userId, query, SEARCH_DEPTH);
+    }
+
+    /** Szukanie we wszystkich widocznych rozmowach, w ostatnich {@link #GLOBAL_SEARCH_DEPTH} wiadomościach razem. */
+    @Transactional
+    public List<ChatDtos.SearchHit> searchAll(UUID userId, String query) {
+        List<UUID> ids = visible(user(userId)).stream().map(ChatConversation::getId).toList();
+        return ids.isEmpty() ? List.of() : find(ids, userId, query, GLOBAL_SEARCH_DEPTH);
+    }
+
+    private List<ChatDtos.SearchHit> find(List<UUID> conversationIds, UUID userId, String query, int depth) {
         List<String> words = java.util.Arrays.stream(plain(query == null ? "" : query).split("\\s+"))
                 .filter(word -> !word.isBlank()).toList();
         if (words.isEmpty()) {
             return List.of();
         }
         List<ChatDtos.SearchHit> hits = new ArrayList<>();
-        for (ChatMessage message : messages.findSearchable(conversationId, Limit.of(SEARCH_DEPTH))) {
-            String text = crypto.openText(message.getStoredBody());
+        for (ChatMessageRepository.Searchable message : messages.findSearchable(conversationIds, userId,
+                Limit.of(depth))) {
+            String text = crypto.openText(message.getBody());
             if (text == null || text.isBlank()) {
                 continue;
             }
@@ -356,9 +401,8 @@ public class ChatService {
                 int to = Math.min(text.length(), at + words.getFirst().length() + 80);
                 String preview = (from > 0 ? "…" : "") + text.substring(from, to).replaceAll("\\s+", " ")
                         + (to < text.length() ? "…" : "");
-                AppUser author = message.getAuthor();
-                hits.add(new ChatDtos.SearchHit(message.getId(), author == null ? null : author.getId(),
-                        author == null ? null : author.getDisplayName(), preview, message.getCreatedAt()));
+                hits.add(new ChatDtos.SearchHit(message.getId(), message.getAuthorId(), message.getAuthorName(),
+                        preview, message.getCreatedAt(), message.getConversationId()));
                 if (hits.size() >= SEARCH_HITS) {
                     break;
                 }
@@ -442,20 +486,31 @@ public class ChatService {
             members.save(new ChatMember(conversation, allowed.get(id), me));
             conversations.markRead(conversationId, id, Instant.now());
         });
+        String added = wanted.stream().filter(id -> !before.contains(id)).map(id -> allowed.get(id).getDisplayName())
+                .collect(Collectors.joining(", "));
+        if (!added.isEmpty()) {
+            systemMessage(conversation, me, "dodaje: " + added);
+        }
+        String removed = current.stream().filter(member -> !wanted.contains(member.getUser().getId()))
+                .map(member -> member.getUser().getDisplayName()).collect(Collectors.joining(", "));
+        if (!removed.isEmpty()) {
+            systemMessage(conversation, me, "usuwa: " + removed);
+        }
         Set<UUID> told = new HashSet<>(before);
         told.addAll(wanted);
         announce(conversation, told, "conversation", Map.of());
         return summaries(List.of(conversation), me, storeId(conversation)).getFirst();
     }
 
-    /** Rozmowa dwóch osób: istniejąca albo nowa. Druga osoba musi mieć dostęp do któregoś z moich sklepów. */
+    /**
+     * Rozmowa dwóch osób: istniejąca albo nowa. Druga osoba musi mieć dostęp do któregoś z moich sklepów. Ze sobą samym
+     * też można pisać (notatki, „Ty” jak w WhatsAppie): wtedy członek jest jeden.
+     */
     @Transactional
     public ChatDtos.Conversation direct(UUID userId, UUID otherId, UUID currentStoreId) {
-        if (userId.equals(otherId)) {
-            throw ApiException.badRequest("Wybierz inną osobę");
-        }
+        boolean self = userId.equals(otherId);
         AppUser me = user(userId);
-        AppUser other = reachable(me, otherId);
+        AppUser other = self ? me : reachable(me, otherId);
         if (other == null) {
             throw ApiException.badRequest("Z tą osobą nie porozmawiasz: nie pracuje w żadnym z Twoich sklepów");
         }
@@ -465,9 +520,11 @@ public class ChatService {
                 .orElseGet(() -> {
                     ChatConversation created = conversations.save(ChatConversation.direct(userId, otherId, me));
                     members.save(new ChatMember(created, me, me));
-                    members.save(new ChatMember(created, other, me));
+                    if (!self) {
+                        members.save(new ChatMember(created, other, me));
+                        conversations.markRead(created.getId(), otherId, Instant.now());
+                    }
                     conversations.markRead(created.getId(), userId, Instant.now());
-                    conversations.markRead(created.getId(), otherId, Instant.now());
                     return created;
                 });
         return summaries(List.of(conversation), me, currentStoreId).getFirst();
@@ -491,7 +548,7 @@ public class ChatService {
         AppUser me = user(userId);
         ChatConversation conversation = visible(me, conversationId);
         conversations.startReading(List.of(conversationId), userId, Instant.now());
-        List<ChatMessage> page = new ArrayList<>(messages.findPage(conversationId,
+        List<ChatMessage> page = new ArrayList<>(messages.findPage(conversationId, userId,
                 before == null ? FAR_FUTURE : before, Limit.of(PAGE_SIZE + 1)));
         boolean hasMore = page.size() > PAGE_SIZE;
         if (hasMore) {
@@ -512,7 +569,10 @@ public class ChatService {
         Map<UUID, AppUser> byId = byId(people);
         List<ChatDtos.Person> typingNow = typing.typingNow(conversationId, userId).stream().map(byId::get)
                 .filter(Objects::nonNull).map(user -> mapper.toPerson(user, photos.get(user.getId()))).toList();
-        List<ChatDtos.Read> reads = reads(conversationId, userId);
+        List<ChatConversationRepository.Receipt> receipts = conversations.findReceipts(List.of(conversationId));
+        List<ChatDtos.Read> reads = reads(receipts, userId);
+        List<ChatDtos.Delivery> deliveries = receipts.stream()
+                .map(receipt -> new ChatDtos.Delivery(receipt.getUserId(), receipt.getDeliveredAt())).toList();
         ChatDtos.Conversation summary = summaries(List.of(conversation), me, storeId(conversation)).getFirst();
         List<ChatDtos.Person> memberList = people.stream().map(user -> mapper.toPerson(user, photos.get(user.getId())))
                 .toList();
@@ -523,32 +583,53 @@ public class ChatService {
                 .sorted(Comparator.comparing(department -> department.name().toLowerCase()))
                 .toList();
         return new ChatDtos.Thread(summary, memberList, moderator, list, hasMore, reads, typingNow, departmentList,
-                canMentionAll(conversation, me), theme(userId, conversationId));
+                canMentionAll(conversation, me), theme(userId, conversationId), deliveries,
+                pins(conversationId, userId), canPin(conversation, me));
+    }
+
+    /** Wiadomości przypięte u góry rozmowy, od ostatnio przypiętej. */
+    private List<ChatDtos.Pin> pins(UUID conversationId, UUID userId) {
+        List<ChatMessagePin> pins = extras.pins(conversationId, userId);
+        if (pins.isEmpty()) {
+            return List.of();
+        }
+        Map<UUID, List<ChatAttachmentRepository.Summary>> files = attachments
+                .findOfMessages(pins.stream().map(pin -> pin.getMessage().getId()).toList()).stream()
+                .collect(Collectors.groupingBy(ChatAttachmentRepository.Summary::getMessageId));
+        return pins.stream().map(pin -> {
+            ChatMessage message = pin.getMessage();
+            return new ChatDtos.Pin(message.getId(),
+                    message.getAuthor() == null ? null : message.getAuthor().getDisplayName(),
+                    preview(message, files.getOrDefault(message.getId(), List.of())),
+                    pin.getPinnedBy() == null ? null : pin.getPinnedBy().getDisplayName(), pin.getPinnedAt(),
+                    pin.getExpiresAt());
+        }).toList();
+    }
+
+    /** Wiadomość tekstowa, z plikami albo kontaktem, bez nagrania głosowego (moduły aplikacji i starsze miejsca). */
+    @Transactional
+    public ChatDtos.Message send(UUID userId, UUID conversationId, String body, List<MultipartFile> files,
+            List<String> mentionTokens, UUID replyToId, UUID clientId, UUID contactId) {
+        return send(userId, conversationId, body, files, mentionTokens, replyToId, clientId, contactId, null);
     }
 
     /**
      * {@code clientId}: identyfikator nadany przez nadawcę przed wysłaniem. Wysyłka bez sieci ponawia się sama, a
      * odpowiedź mogła zaginąć po zapisie, więc ten sam identyfikator oddaje zapisaną wiadomość, bez drugiej kopii,
-     * powiadomień i pushy.
+     * powiadomień i pushy. {@code voice}: jedyny plik to nagranie z mikrofonu (wiadomość głosowa).
      */
     @Transactional
     public ChatDtos.Message send(UUID userId, UUID conversationId, String body, List<MultipartFile> files,
-            List<String> mentionTokens, UUID replyToId, UUID clientId, UUID contactId) {
+            List<String> mentionTokens, UUID replyToId, UUID clientId, UUID contactId, Voice voice) {
         AppUser me = user(userId);
         ChatConversation conversation = visible(me, conversationId);
-        if (clientId != null) {
-            Optional<ChatMessage> sent = messages.findByClientId(userId, clientId);
-            if (sent.isPresent()) {
-                ChatMessage message = sent.get();
-                if (!message.getConversation().getId().equals(conversationId)) {
-                    throw ApiException.conflict("Ta wiadomość jest już w innej rozmowie");
-                }
-                return toMessages(List.of(message), me, moderates(conversation, me), avatarUrls(List.of(userId)))
-                        .getFirst();
-            }
+        Optional<ChatDtos.Message> already = alreadySent(me, conversation, clientId);
+        if (already.isPresent()) {
+            return already.get();
         }
+        requirePosting(conversation, me);
         ChatMessage replyTo = replyToId == null ? null : messages.findWithConversation(replyToId)
-                .filter(found -> found.getConversation().getId().equals(conversationId))
+                .filter(found -> found.getConversation().getId().equals(conversationId) && !found.isSystem())
                 .orElseThrow(() -> ApiException.badRequest("Odpowiadasz tylko na wiadomość z tej rozmowy"));
         List<AppUser> people = memberUsers(conversation);
         List<Resolved> resolved = resolveMentions(conversation, me, people, mentionTokens);
@@ -572,10 +653,11 @@ public class ChatService {
         if (parts.stream().mapToLong(MultipartFile::getSize).sum() > MAX_FILE_BYTES) {
             throw ApiException.badRequest("Pliki jednej wiadomości mogą mieć razem najwyżej 10 MB");
         }
+        if (voice != null && (parts.size() != 1 || !text.isEmpty() || contact != null)) {
+            throw ApiException.badRequest("Wiadomość głosowa to samo nagranie, bez tekstu i innych plików");
+        }
         ChatMessage message = messages.save(new ChatMessage(conversation, me, crypto.sealText(text), replyTo)
                 .withClientId(clientId).withContact(contact));
-        int images = 0;
-        int gifs = 0;
         for (MultipartFile file : parts) {
             byte[] content;
             try {
@@ -583,14 +665,19 @@ public class ChatService {
             } catch (IOException e) {
                 throw ApiException.badRequest("Nie udało się odczytać pliku " + fileName(file));
             }
-            // Zdjęcie rozpoznaje się po bajtach, nie po nazwie ani typie z przeglądarki.
+            if (voice != null) {
+                attachments.save(voice(message, fileName(file), content, voice));
+                continue;
+            }
+            // Zdjęcie i film rozpoznaje się po bajtach, nie po nazwie ani typie z przeglądarki.
             String detected = imageType(content);
             if (detected != null) {
                 attachments.save(image(message, conversationId, fileName(file), detected, content));
-                images++;
-                if ("image/gif".equals(detected)) {
-                    gifs++;
-                }
+                continue;
+            }
+            String video = videoType(content, file.getContentType(), fileName(file));
+            if (video != null) {
+                attachments.save(video(message, conversationId, fileName(file), video, content));
                 continue;
             }
             String type = file.getContentType() == null || file.getContentType().isBlank()
@@ -604,13 +691,44 @@ public class ChatService {
             mentioned.addAll(mention.recipients());
         }
         mentioned.remove(userId);
+        messages.flush();
         if (!mentioned.isEmpty()) {
             mentions.addRecipients(message.getId(), mentioned);
         }
+        return deliver(message, me, people, mentioned);
+    }
+
+    /** Wiadomość już zapisana z tym identyfikatorem nadawcy (ponowiona wysyłka po zerwanej odpowiedzi). */
+    Optional<ChatDtos.Message> alreadySent(AppUser me, ChatConversation conversation, UUID clientId) {
+        if (clientId == null) {
+            return Optional.empty();
+        }
+        return messages.findByClientId(me.getId(), clientId).map(message -> {
+            if (!message.getConversation().getId().equals(conversation.getId())) {
+                throw ApiException.conflict("Ta wiadomość jest już w innej rozmowie");
+            }
+            return toMessage(message, me);
+        });
+    }
+
+    /**
+     * Zapisana (i wysłana do bazy) wiadomość idzie do członków: rozmowa na górę listy, liczniki, dostarczenie do kont
+     * z otwartą aplikacją, wiadomość na żywo i push.
+     */
+    ChatDtos.Message deliver(ChatMessage message, AppUser me, List<AppUser> people, Set<UUID> mentioned) {
+        ChatConversation conversation = message.getConversation();
+        UUID conversationId = conversation.getId();
+        UUID userId = me.getId();
+        ChatMessage replyTo = message.getReplyTo();
         conversation.touch(message.getCreatedAt());
         Set<UUID> audience = new HashSet<>(ids(people));
         conversations.startReadingAt(conversationId, audience, message.getCreatedAt().minusMillis(1));
         conversations.markRead(conversationId, userId, message.getCreatedAt());
+        extras.clearMarkedUnread(userId, conversationId);
+        Set<UUID> online = live.connected(audience);
+        if (!online.isEmpty()) {
+            conversations.markDelivered(conversationId, online, message.getCreatedAt());
+        }
         conversations.touchPresence(userId);
         typing.stopped(conversationId, userId);
         // Z treścią do powiadomienia w przeglądarce (toast, powiadomienie systemowe): idzie tylko do członków rozmowy.
@@ -619,8 +737,7 @@ public class ChatService {
         fields.put("authorId", userId);
         fields.put("authorName", me.getDisplayName());
         fields.put("mentioned", List.copyOf(mentioned));
-        String preview = contact != null && text.isEmpty() && parts.isEmpty()
-                ? "Kontakt: " + contact.getDisplayName() : notificationPreview(text, parts.size(), images, gifs);
+        String preview = preview(message, attachments.findOfMessages(List.of(message.getId())));
         fields.put("preview", preview);
         fields.put("kind", conversation.getKind().name());
         String title = notificationTitle(conversation);
@@ -634,8 +751,21 @@ public class ChatService {
         pushMessage(conversation, me, audience, mentioned,
                 replyTo != null && replyTo.getAuthor() != null ? replyTo.getAuthor().getId() : null, preview);
         messages.flush();
-        boolean moderator = moderates(conversation, me);
-        return toMessages(List.of(message), me, moderator, avatarUrls(List.of(userId))).getFirst();
+        return toMessage(message, me);
+    }
+
+    /**
+     * Informacja o zmianie w grupie w samej rozmowie („Anna Nowak dodaje: Jan Kowalski”). Nie liczy się jako
+     * nieprzeczytana, nie powiadamia i nie przesuwa rozmowy na liście.
+     */
+    void systemMessage(ChatConversation conversation, AppUser actor, String what) {
+        messages.saveAndFlush(new ChatMessage(conversation, actor,
+                crypto.sealText(actor.getDisplayName() + " " + what), null).asSystem());
+    }
+
+    ChatDtos.Message toMessage(ChatMessage message, AppUser me) {
+        return toMessages(List.of(message), me, moderates(message.getConversation(), me),
+                avatarUrls(authorIds(message))).getFirst();
     }
 
     /**
@@ -666,10 +796,11 @@ public class ChatService {
         ChatMessage message = message(me, messageId);
         boolean moderator = moderates(message.getConversation(), me);
         if (message.getRetractedAt() != null) {
-            throw ApiException.conflict("Wiadomość jest już cofnięta");
+            throw ApiException.conflict("Wiadomość jest już usunięta");
         }
+        requireOrdinary(message);
         if (!mine(message, me)) {
-            throw ApiException.forbidden("Cofasz tylko swoje wiadomości");
+            throw ApiException.forbidden("U wszystkich usuniesz tylko swoje wiadomości");
         }
         message.retract(me);
         announce(message.getConversation(), audience(message.getConversation()), "retracted",
@@ -686,8 +817,9 @@ public class ChatService {
         AppUser me = user(userId);
         ChatMessage message = message(me, messageId);
         if (message.getRetractedAt() != null) {
-            throw ApiException.conflict("Na cofniętą wiadomość nie można zareagować");
+            throw ApiException.conflict("Na usuniętą wiadomość nie można zareagować");
         }
+        requireOrdinary(message);
         String emoji = reactionEmoji(text);
         reactions.findActive(messageId, userId, emoji).ifPresentOrElse(ChatReaction::remove,
                 () -> reactions.save(new ChatReaction(messageId, userId, emoji)));
@@ -719,7 +851,7 @@ public class ChatService {
         ChatMessage message = message(me, messageId);
         boolean moderator = moderates(message.getConversation(), me);
         if (message.getRetractedAt() == null) {
-            throw ApiException.conflict("Wiadomość nie jest cofnięta");
+            throw ApiException.conflict("Wiadomość nie jest usunięta");
         }
         if (!canRestore(message, me)) {
             throw ApiException.forbidden("Przywracasz tylko swoje wiadomości");
@@ -735,6 +867,7 @@ public class ChatService {
         AppUser me = user(userId);
         ChatConversation conversation = visible(me, conversationId);
         conversations.markRead(conversationId, userId, Instant.now());
+        extras.clearMarkedUnread(userId, conversationId);
         // Bez potwierdzeń odczytu inni nie dowiadują się o odczycie; własne karty odświeżają licznik.
         Set<UUID> told = receiptsOn(userId) ? audience(conversation) : Set.of(userId);
         announce(conversation, told, "read", Map.of("userId", userId));
@@ -806,8 +939,12 @@ public class ChatService {
         // Własny dźwięk bez pliku (np. starsza aplikacja wybrała CUSTOM) gra domyślny.
         ChatUserSettings.Tone tone = own.getTone() == ChatUserSettings.Tone.CUSTOM && customSound == null
                 ? ChatUserSettings.Tone.CHIME : own.getTone();
+        List<UUID> archived = extras.states(userId).values().stream().filter(ChatService::archived)
+                .map(ChatConversationState::getConversationId).toList();
+        Instant nextUnmute = active.stream().map(ChatMute::getMutedUntil).filter(Objects::nonNull)
+                .min(Comparator.naturalOrder()).orElse(null);
         return new ChatDtos.Settings(own.isReadReceipts(), own.getSound(), tone, customSound, mutedUsers,
-                mutedConversations);
+                mutedConversations, archived, nextUnmute);
     }
 
     @Transactional
@@ -828,31 +965,45 @@ public class ChatService {
 
     /** Wyciszenie osoby: jej wiadomości nie dają powiadomień ani dźwięku (dalej są w rozmowach). */
     @Transactional
-    public ChatDtos.Settings muteUser(UUID userId, UUID otherId, boolean muted) {
+    public ChatDtos.Settings muteUser(UUID userId, UUID otherId, ChatDtos.MuteRequest request) {
         if (userId.equals(otherId)) {
             throw ApiException.badRequest("Nie wyciszysz siebie");
         }
         users.findById(otherId).orElseThrow(() -> ApiException.notFound("Nie ma takiego konta"));
-        setMute(userId, ChatMute.Kind.USER, otherId, muted);
+        setMute(userId, ChatMute.Kind.USER, otherId, request);
         return settings(userId);
     }
 
     /** Wyciszenie rozmowy: bez powiadomień i poza licznikiem; oznaczenie mnie dalej powiadamia. */
     @Transactional
-    public ChatDtos.Settings muteConversation(UUID userId, UUID conversationId, boolean muted) {
+    public ChatDtos.Settings muteConversation(UUID userId, UUID conversationId, ChatDtos.MuteRequest request) {
         visible(user(userId), conversationId);
-        setMute(userId, ChatMute.Kind.CONVERSATION, conversationId, muted);
+        setMute(userId, ChatMute.Kind.CONVERSATION, conversationId, request);
         live.publishToUsers(List.of(userId), "chat", Map.of("type", "conversation", "conversationId", conversationId));
         return settings(userId);
     }
 
-    private void setMute(UUID userId, ChatMute.Kind kind, UUID targetId, boolean muted) {
-        var current = mutes.findActive(userId, kind, targetId);
-        if (muted && current.isEmpty()) {
-            mutes.save(new ChatMute(userId, kind, targetId));
-        } else if (!muted) {
-            current.ifPresent(ChatMute::remove);
+    /** Wyciszenie na wybrany czas albo na zawsze; nowy wybór zamyka poprzedni wiersz (także ten, któremu minął czas). */
+    private void setMute(UUID userId, ChatMute.Kind kind, UUID targetId, ChatDtos.MuteRequest request) {
+        if (request.hours() != null && (request.hours() < 1 || request.hours() > MAX_MUTE_HOURS)) {
+            throw ApiException.badRequest("Wyciszenie może trwać od godziny do roku albo na zawsze");
         }
+        mutes.findOpen(userId, kind, targetId).ifPresent(ChatMute::remove);
+        mutes.flush();
+        if (request.muted()) {
+            mutes.save(new ChatMute(userId, kind, targetId,
+                    request.hours() == null ? null : Instant.now().plus(Duration.ofHours(request.hours()))));
+            mutes.flush();
+        }
+    }
+
+    private Optional<ChatMute> mute(UUID userId, ChatMute.Kind kind, UUID targetId) {
+        return mutes.findActive(userId).stream()
+                .filter(mute -> mute.getKind() == kind && mute.getTargetId().equals(targetId)).findFirst();
+    }
+
+    private static boolean archived(ChatConversationState state) {
+        return state != null && state.getArchivedAt() != null;
     }
 
     private Set<UUID> mutedTargets(UUID userId, ChatMute.Kind kind) {
@@ -868,20 +1019,48 @@ public class ChatService {
      * Odczyty rozmowy. Potwierdzenia działają w obie strony: konto z wyłączonymi widzi tylko własny odczyt, a odczytów
      * kont z wyłączonymi nie widzi nikt.
      */
-    private List<ChatDtos.Read> reads(UUID conversationId, UUID userId) {
-        List<ChatConversationRepository.ReadState> all = conversations.findReads(conversationId);
+    private List<ChatDtos.Read> reads(List<ChatConversationRepository.Receipt> all, UUID userId) {
         boolean mineOn = receiptsOn(userId);
         Set<UUID> hidden = all.isEmpty() ? Set.of()
                 : new HashSet<>(chatSettings.findWithoutReceipts(all.stream()
-                        .map(ChatConversationRepository.ReadState::getUserId).toList()));
+                        .map(ChatConversationRepository.Receipt::getUserId).toList()));
         return all.stream()
                 .filter(read -> read.getUserId().equals(userId) || (mineOn && !hidden.contains(read.getUserId())))
                 .map(read -> new ChatDtos.Read(read.getUserId(), read.getLastReadAt())).toList();
     }
 
-    private static String notificationPreview(String text, int files, int images, int gifs) {
+    /** Jedna linijka o wiadomości: treść bez znaczników formatowania, a bez treści rodzaj załącznika albo kontakt. */
+    String preview(ChatMessage message, List<ChatAttachmentRepository.Summary> files) {
+        String text = ChatFormat.plain(crypto.openText(message.getStoredBody()));
+        if (message.isPoll()) {
+            return shortened("Ankieta: " + text);
+        }
         if (!text.isEmpty()) {
-            return text.length() > PREVIEW ? text.substring(0, PREVIEW) + "…" : text;
+            return shortened(text);
+        }
+        if (files.isEmpty()) {
+            return message.getContactUser() == null ? ""
+                    : "Kontakt: " + message.getContactUser().getDisplayName();
+        }
+        ChatAttachmentRepository.Summary voice = files.getFirst();
+        if (voice.getKind() == ChatAttachmentKind.AUDIO) {
+            int seconds = voice.getDurationMs() == null ? 0 : Math.round(voice.getDurationMs() / 1000f);
+            return "Wiadomość głosowa (%d:%02d)".formatted(seconds / 60, seconds % 60);
+        }
+        int images = (int) files.stream().filter(file -> file.getKind() == ChatAttachmentKind.IMAGE).count();
+        int gifs = (int) files.stream().filter(file -> file.getKind() == ChatAttachmentKind.IMAGE
+                && "image/gif".equals(file.getContentType())).count();
+        int videos = (int) files.stream().filter(file -> file.getKind() == ChatAttachmentKind.VIDEO).count();
+        return filesPreview(files.size(), images, gifs, videos);
+    }
+
+    private static String shortened(String text) {
+        return text.length() > PREVIEW ? text.substring(0, PREVIEW) + "…" : text;
+    }
+
+    private static String filesPreview(int files, int images, int gifs, int videos) {
+        if (videos == files) {
+            return videos == 1 ? "Film" : "Filmy: " + videos;
         }
         if (gifs == files) {
             return gifs == 1 ? "GIF" : "GIF-y: " + gifs;
@@ -899,22 +1078,75 @@ public class ChatService {
     private ChatAttachment image(ChatMessage message, UUID conversationId, String fileName, String type,
             byte[] content) {
         ImageSize size = ImageSize.of(content);
-        Integer width = size == null ? null : size.width();
-        Integer height = size == null ? null : size.height();
-        Instant expiresAt = Instant.now().plus(IMAGE_TTL);
+        String key = store(conversationId, type, content);
+        return ChatAttachment.image(message, fileName, type, content.length, key,
+                key == null ? crypto.sealFile(content) : null, size == null ? null : size.width(),
+                size == null ? null : size.height(), Instant.now().plus(IMAGE_TTL));
+    }
+
+    /** Film: tak samo jak zdjęcie, w R2 i na tydzień. */
+    private ChatAttachment video(ChatMessage message, UUID conversationId, String fileName, String type,
+            byte[] content) {
+        String key = store(conversationId, type, content);
+        return ChatAttachment.video(message, fileName, type, content.length, key,
+                key == null ? crypto.sealFile(content) : null, Instant.now().plus(IMAGE_TTL));
+    }
+
+    private ChatAttachment voice(ChatMessage message, String fileName, byte[] content, Voice voice) {
+        String type = isWebm(content) ? "audio/webm" : ChatSoundService.audioType(content);
+        if (type == null) {
+            throw ApiException.badRequest("Nie udało się odczytać nagrania");
+        }
+        int duration = voice.durationMs() == null ? 0 : Math.max(0, voice.durationMs());
+        if (duration > MAX_VOICE.toMillis() + 1000) {
+            throw ApiException.badRequest("Wiadomość głosowa może mieć najwyżej " + MAX_VOICE.toMinutes() + " minut");
+        }
+        String waveform = voice.waveform() != null && voice.waveform().matches("\\d{1,3}(,\\d{1,3}){0,99}")
+                ? voice.waveform() : null;
+        return ChatAttachment.voice(message, fileName, type, crypto.sealFile(content), content.length, duration,
+                waveform);
+    }
+
+    /** Plik w prywatnym R2 pod nowym kluczem; {@code null} = serwer nie ma R2, treść idzie do bazy. */
+    private String store(UUID conversationId, String type, byte[] content) {
         if (!privateStorage.enabled()) {
-            return ChatAttachment.image(message, fileName, type, content.length, null, crypto.sealFile(content),
-                    width, height, expiresAt);
+            return null;
         }
         String key = "chat/" + conversationId + "/" + UUID.randomUUID() + extension(type);
         try {
             privateStorage.put(key, type, content);
         } catch (ObjectStorage.ObjectStorageException e) {
-            log.warn("Nie udało się zapisać zdjęcia czatu {} w R2", key, e);
+            log.warn("Nie udało się zapisać zdjęcia albo filmu czatu {} w R2", key, e);
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,
                     "Nie udało się zapisać zdjęcia na serwerze plików. Spróbuj ponownie za chwilę");
         }
-        return ChatAttachment.image(message, fileName, type, content.length, key, null, width, height, expiresAt);
+        return key;
+    }
+
+    /**
+     * Film, który odtworzy przeglądarka i telefon: MP4 / MOV ({@code ftyp}, bez samego dźwięku M4A) albo WEBM, gdy
+     * nadawca też podał film. {@code null} = zwykły plik.
+     */
+    static String videoType(byte[] content, String declared, String fileName) {
+        String name = fileName.toLowerCase();
+        boolean claimed = declared != null && declared.startsWith("video/")
+                || name.endsWith(".mp4") || name.endsWith(".mov") || name.endsWith(".m4v");
+        if (!claimed) {
+            return null;
+        }
+        if (isWebm(content)) {
+            return "video/webm";
+        }
+        if (content.length < 12 || content[4] != 'f' || content[5] != 't' || content[6] != 'y' || content[7] != 'p') {
+            return null;
+        }
+        return content[8] == 'M' && content[9] == '4' && content[10] == 'A' ? null : "video/mp4";
+    }
+
+    /** Kontener WEBM (EBML): głosówki i filmy z przeglądarki. */
+    private static boolean isWebm(byte[] content) {
+        return content.length > 4 && (content[0] & 0xFF) == 0x1A && (content[1] & 0xFF) == 0x45
+                && (content[2] & 0xFF) == 0xDF && (content[3] & 0xFF) == 0xA3;
     }
 
     /** Zdjęcie w czacie po pierwszych bajtach: JPG, PNG, WEBP i GIF (GIF zostaje animowany); inne = {@code null}. */
@@ -933,6 +1165,8 @@ public class ChatService {
             case "image/jpeg" -> ".jpg";
             case "image/png" -> ".png";
             case "image/webp" -> ".webp";
+            case "video/mp4" -> ".mp4";
+            case "video/webm" -> ".webm";
             default -> "";
         };
     }
@@ -958,6 +1192,9 @@ public class ChatService {
         regular.removeAll(always);
         if (!regular.isEmpty()) {
             regular.removeAll(mutes.findMuting(regular, conversation.getId(), author.getId()));
+        }
+        if (!regular.isEmpty()) {
+            regular.removeAll(extras.archiving(regular, conversation.getId()));
         }
         String place = notificationTitle(conversation);
         String title = place == null ? author.getDisplayName() : place;
@@ -996,7 +1233,7 @@ public class ChatService {
     }
 
     /**
-     * Załącznik do pobrania albo ({@code view}) zdjęcie do pokazania w rozmowie. Zdjęcie z R2 to przekierowanie na
+     * Załącznik do pobrania albo ({@code view}) zdjęcie, film albo głosówka do pokazania w rozmowie. Zdjęcie z R2 to przekierowanie na
      * podpisany adres (pobranie z nazwą pliku, podgląd bez niej), po {@link #IMAGE_TTL} „wygasło”.
      */
     @Transactional(readOnly = true)
@@ -1007,14 +1244,14 @@ public class ChatService {
         ChatMessage message = attachment.getMessage();
         visible(me, message.getConversation().getId());
         if (message.getRetractedAt() != null && !moderates(message.getConversation(), me)) {
-            throw ApiException.notFound("Wiadomość została cofnięta");
+            throw ApiException.notFound("Wiadomość została usunięta");
         }
-        if (view && attachment.getKind() != ChatAttachmentKind.IMAGE) {
-            throw ApiException.notFound("To nie jest zdjęcie");
+        if (view && attachment.getKind() == ChatAttachmentKind.FILE) {
+            throw ApiException.notFound("Ten plik można tylko pobrać");
         }
         if (attachment.getExpiresAt() != null && !attachment.getExpiresAt().isAfter(Instant.now())) {
             throw ApiException.notFound(attachment.getKind() == ChatAttachmentKind.IMAGE ? "Zdjęcie wygasło"
-                    : "Plik wygasł");
+                    : attachment.getKind() == ChatAttachmentKind.VIDEO ? "Film wygasł" : "Plik wygasł");
         }
         if (attachment.getStorageKey() != null) {
             if (!privateStorage.enabled()) {
@@ -1034,7 +1271,7 @@ public class ChatService {
     // ---------------------------------------------------------------- oznaczenia
 
     /** Oznaczenie gotowe do zapisu: kogo oznacza (członkowie rozmowy). */
-    private record Resolved(ChatMentionKind kind, UUID targetId, String label, Set<UUID> recipients) {
+    record Resolved(ChatMentionKind kind, UUID targetId, String label, Set<UUID> recipients) {
     }
 
     /** Dział z członkami rozmowy, którzy w nim pracują (stałe stanowisko w Pracownikach). */
@@ -1045,7 +1282,7 @@ public class ChatService {
      * Oznaczenia z żądania: {@code user:<id>} (członek rozmowy), {@code department:<id>} (dział, w którym pracuje
      * któryś z członków), {@code all}. Nazwę do treści bierze serwer, nie przeglądarka.
      */
-    private List<Resolved> resolveMentions(ChatConversation conversation, AppUser me, List<AppUser> people,
+    List<Resolved> resolveMentions(ChatConversation conversation, AppUser me, List<AppUser> people,
             List<String> tokens) {
         if (tokens == null || tokens.isEmpty()) {
             return List.of();
@@ -1177,7 +1414,7 @@ public class ChatService {
 
     // ---------------------------------------------------------------- dostęp
 
-    private List<ChatConversation> visible(AppUser me) {
+    List<ChatConversation> visible(AppUser me) {
         List<UUID> storeIds = myStores(me).stream().map(Store::getId).toList();
         List<ChatConversation> result = new ArrayList<>();
         if (!storeIds.isEmpty()) {
@@ -1196,7 +1433,7 @@ public class ChatService {
         return result;
     }
 
-    private ChatConversation visible(AppUser me, UUID conversationId) {
+    ChatConversation visible(AppUser me, UUID conversationId) {
         ChatConversation conversation = conversations.findWithStore(conversationId)
                 .filter(found -> found.getDeletedAt() == null)
                 .orElseThrow(() -> ApiException.notFound("Nie ma takiej rozmowy"));
@@ -1232,6 +1469,7 @@ public class ChatService {
         }).orElse(null);
         logos.flush();
         logos.save(new ChatLogo(conversation, type, content, me));
+        systemMessage(conversation, me, "zmienia logo");
         announce(conversation, audience(conversation), "conversation", Map.of());
         return new ChatDtos.LogoChange(summaries(List.of(conversation), me, storeId(conversation)).getFirst(),
                 previous);
@@ -1244,6 +1482,7 @@ public class ChatService {
         ChatLogo logo = logos.findActiveOf(conversationId)
                 .orElseThrow(() -> ApiException.notFound("Ta rozmowa nie ma logo"));
         logo.markDeleted(me);
+        systemMessage(conversation, me, "usuwa logo");
         announce(conversation, audience(conversation), "conversation", Map.of());
         return new ChatDtos.LogoChange(summaries(List.of(conversation), me, storeId(conversation)).getFirst(),
                 logo.getId());
@@ -1260,6 +1499,7 @@ public class ChatService {
             logos.findActiveOf(conversationId).ifPresent(current -> current.markDeleted(me));
             logos.flush();
             logo.restore();
+            systemMessage(conversation, me, "przywraca logo");
             announce(conversation, audience(conversation), "conversation", Map.of());
         }
         return summaries(List.of(conversation), me, storeId(conversation)).getFirst();
@@ -1276,10 +1516,45 @@ public class ChatService {
 
     /** Nazwę i logo czatu sklepu albo grupy zmienia zarządzający czatem (rozmowa dwóch osób ich nie ma). */
     private boolean canEdit(ChatConversation conversation, AppUser me) {
-        return conversation.getKind() != ChatKind.DIRECT && moderates(conversation, me);
+        return leads(conversation, me);
     }
 
-    private ChatConversation editable(AppUser me, UUID conversationId) {
+    /**
+     * Kto prowadzi rozmowę (nazwa, logo, członkowie, kto może pisać): zarządzający czatem, a w grupie niezależnej od
+     * sklepu po wyjściu założyciela osoba najdłużej w grupie. Treść cofniętych widzi tylko {@link #moderates}.
+     */
+    private boolean leads(ChatConversation conversation, AppUser me) {
+        if (conversation.getKind() == ChatKind.DIRECT) {
+            return false;
+        }
+        return moderates(conversation, me) || conversation.getStore() == null
+                && members.findLeader(conversation.getId()).filter(me.getId()::equals).isPresent();
+    }
+
+    /** W grupie „piszą tylko zarządzający” reszta czyta, reaguje i głosuje w ankietach. */
+    boolean canPost(ChatConversation conversation, AppUser me) {
+        return !conversation.isAdminsOnlyPost() || leads(conversation, me);
+    }
+
+    void requirePosting(ChatConversation conversation, AppUser me) {
+        if (!canPost(conversation, me)) {
+            throw ApiException.forbidden("W tej grupie piszą tylko zarządzający czatem");
+        }
+    }
+
+    /** Przypina każdy, kto pisze w grupie albo rozmowie dwóch osób, a w czacie całego sklepu zarządzający czatem. */
+    boolean canPin(ChatConversation conversation, AppUser me) {
+        return conversation.getKind() == ChatKind.STORE ? leads(conversation, me) : canPost(conversation, me);
+    }
+
+    /** Informacja systemowa („Anna dodaje: Jan”) to nie wiadomość osoby: bez reakcji, cofania i reszty. */
+    static void requireOrdinary(ChatMessage message) {
+        if (message.isSystem()) {
+            throw ApiException.badRequest("Tego nie zrobisz z informacją o zmianie w grupie");
+        }
+    }
+
+    ChatConversation editable(AppUser me, UUID conversationId) {
         ChatConversation conversation = visible(me, conversationId);
         if (!canEdit(conversation, me)) {
             throw ApiException.forbidden("Nazwę i logo zmienia osoba z uprawnieniem do zarządzania czatem");
@@ -1299,7 +1574,7 @@ public class ChatService {
         return conversation;
     }
 
-    private ChatMessage message(AppUser me, UUID messageId) {
+    ChatMessage message(AppUser me, UUID messageId) {
         ChatMessage message = messages.findWithConversation(messageId)
                 .orElseThrow(() -> ApiException.notFound("Nie ma takiej wiadomości"));
         visible(me, message.getConversation().getId());
@@ -1311,7 +1586,7 @@ public class ChatService {
      * nie moderuje, każdy cofa tylko swoje. Grupę niezależną od sklepu prowadzi jej założyciel (i właściciel), a nie
      * każdy jej członek z uprawnieniem do czatu w jakimś sklepie.
      */
-    private boolean moderates(ChatConversation conversation, AppUser me) {
+    boolean moderates(ChatConversation conversation, AppUser me) {
         if (conversation.getKind() == ChatKind.DIRECT) {
             return false;
         }
@@ -1325,7 +1600,7 @@ public class ChatService {
     }
 
     private boolean canManage(ChatConversation conversation, AppUser me) {
-        return conversation.getKind() == ChatKind.GROUP && moderates(conversation, me);
+        return conversation.getKind() == ChatKind.GROUP && leads(conversation, me);
     }
 
     private boolean chatEdit(AppUser me, UUID storeId) {
@@ -1345,7 +1620,7 @@ public class ChatService {
         return conversation.getCreatedBy() != null && conversation.getCreatedBy().getId().equals(me.getId());
     }
 
-    private static boolean mine(ChatMessage message, AppUser me) {
+    static boolean mine(ChatMessage message, AppUser me) {
         return message.getAuthor() != null && message.getAuthor().getId().equals(me.getId());
     }
 
@@ -1354,7 +1629,7 @@ public class ChatService {
                 && message.getRetractedBy().getId().equals(me.getId());
     }
 
-    private boolean hasStore(AppUser me, Store store) {
+    boolean hasStore(AppUser me, Store store) {
         return myStores(me).stream().anyMatch(mine -> mine.getId().equals(store.getId()));
     }
 
@@ -1364,7 +1639,7 @@ public class ChatService {
     }
 
     /** Osoby, które mogą być w rozmowie: ze sklepu albo (bez sklepu) z któregokolwiek z moich sklepów. */
-    private List<AppUser> candidates(AppUser me, Store store) {
+    List<AppUser> candidates(AppUser me, Store store) {
         Collection<UUID> storeIds = store != null ? List.of(store.getId())
                 : myStores(me).stream().map(Store::getId).toList();
         return storeIds.isEmpty() ? List.of() : members.findUsersOfStores(storeIds);
@@ -1374,7 +1649,7 @@ public class ChatService {
      * Członkowie rozmowy: przy czacie sklepu wszyscy z dostępem do sklepu, przy grupie sklepu tylko ci z członków,
      * którzy dalej mają dostęp do sklepu.
      */
-    private List<AppUser> memberUsers(ChatConversation conversation) {
+    List<AppUser> memberUsers(ChatConversation conversation) {
         if (conversation.getKind() == ChatKind.STORE) {
             return members.findUsersOfStores(List.of(conversation.getStore().getId()));
         }
@@ -1386,11 +1661,11 @@ public class ChatService {
     }
 
     /** Komu wysłać wiadomość na żywo o zmianie w rozmowie. */
-    private Set<UUID> audience(ChatConversation conversation) {
+    Set<UUID> audience(ChatConversation conversation) {
         return new HashSet<>(ids(memberUsers(conversation)));
     }
 
-    private void announce(ChatConversation conversation, Collection<UUID> userIds, String type,
+    void announce(ChatConversation conversation, Collection<UUID> userIds, String type,
             Map<String, ?> fields) {
         Map<String, Object> message = new LinkedHashMap<>();
         message.put("type", type);
@@ -1401,7 +1676,7 @@ public class ChatService {
 
     // ---------------------------------------------------------------- odpowiedzi
 
-    private List<ChatDtos.Conversation> summaries(List<ChatConversation> list, AppUser me, UUID currentStoreId) {
+    List<ChatDtos.Conversation> summaries(List<ChatConversation> list, AppUser me, UUID currentStoreId) {
         if (list.isEmpty()) {
             return List.of();
         }
@@ -1424,7 +1699,8 @@ public class ChatService {
                 ChatMentionRepository.UnreadMentions::getUnread));
         Map<UUID, UUID> logoOf = logos.findActive(ids).stream().collect(Collectors.toMap(
                 ChatLogoRepository.Active::getConversationId, ChatLogoRepository.Active::getId, (a, b) -> a));
-        Map<UUID, ChatConversationRepository.LastMessage> last = conversations.findLastMessages(ids).stream()
+        Map<UUID, ChatConversationRepository.LastMessage> last = conversations.findLastMessages(ids, me.getId())
+                .stream()
                 .collect(Collectors.toMap(ChatConversationRepository.LastMessage::getConversationId,
                         Function.identity()));
         Set<UUID> local = new HashSet<>();
@@ -1435,9 +1711,13 @@ public class ChatService {
         list.stream().filter(conversation -> conversation.getKind() == ChatKind.DIRECT).forEach(conversation ->
                 membersOf.getOrDefault(conversation.getId(), List.of()).stream()
                         .map(ChatMember::getUser).filter(user -> !user.getId().equals(me.getId())).findFirst()
+                        .or(() -> conversation.isSelf() ? Optional.of(me) : Optional.empty())
                         .ifPresent(peer -> peers.put(conversation.getId(), peer)));
         Map<UUID, String> photos = avatarUrls(peers.values().stream().map(AppUser::getId).toList());
+        Map<UUID, ChatConversationState> states = extras.states(me.getId());
+        Map<UUID, ChatDtos.Status> statuses = statuses(list, last, membersOf, me);
         return list.stream().map(conversation -> {
+            ChatConversationState state = states.get(conversation.getId());
             AppUser peerUser = peers.get(conversation.getId());
             ChatDtos.Person peer = peerUser == null ? null
                     : mapper.toPerson(peerUser, photos.get(peerUser.getId()));
@@ -1446,32 +1726,71 @@ public class ChatService {
                     : conversation.getStore() != null && conversation.getStore().getId().equals(currentStoreId);
             ChatConversationRepository.LastMessage lastMessage = last.get(conversation.getId());
             return mapper.toConversation(conversation, peer,
-                    membersOf.getOrDefault(conversation.getId(), List.of()).size(), lastMessage(lastMessage),
+                    membersOf.getOrDefault(conversation.getId(), List.of()).size(),
+                    lastMessage(lastMessage, statuses.get(conversation.getId())),
                     unread.getOrDefault(conversation.getId(), 0L), unreadMentions.getOrDefault(conversation.getId(), 0L),
                     isLocal, canManage(conversation, me), canEdit(conversation, me),
-                    logoUrl(conversation.getId(), logoOf.get(conversation.getId())));
-        }).sorted(Comparator.comparing(ChatDtos.Conversation::lastMessageAt,
-                Comparator.nullsLast(Comparator.reverseOrder()))).toList();
+                    logoUrl(conversation.getId(), logoOf.get(conversation.getId())),
+                    state != null && state.getPinnedAt() != null, archived(state),
+                    state != null && state.isMarkedUnread(), canPost(conversation, me));
+        // Przypięte na górze (też od najświeższej), reszta od najświeższej wiadomości.
+        }).sorted(Comparator.comparing((ChatDtos.Conversation summary) -> !summary.pinned())
+                .thenComparing(ChatDtos.Conversation::lastMessageAt,
+                        Comparator.nullsLast(Comparator.reverseOrder()))).toList();
     }
 
-    private ChatDtos.LastMessage lastMessage(ChatConversationRepository.LastMessage last) {
+    /** Ptaszki przy ostatniej wiadomości rozmowy, tylko gdy jest moja: jedno zapytanie na całą listę. */
+    private Map<UUID, ChatDtos.Status> statuses(List<ChatConversation> list,
+            Map<UUID, ChatConversationRepository.LastMessage> last, Map<UUID, List<ChatMember>> membersOf,
+            AppUser me) {
+        List<ChatConversation> mineLast = list.stream().filter(conversation -> {
+            ChatConversationRepository.LastMessage message = last.get(conversation.getId());
+            return message != null && me.getId().equals(message.getAuthorId()) && message.getRetractedAt() == null;
+        }).toList();
+        if (mineLast.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, List<ChatConversationRepository.Receipt>> receipts = conversations
+                .findReceipts(mineLast.stream().map(ChatConversation::getId).toList()).stream()
+                .collect(Collectors.groupingBy(ChatConversationRepository.Receipt::getConversationId));
+        Map<UUID, ChatDtos.Status> result = new HashMap<>();
+        for (ChatConversation conversation : mineLast) {
+            Set<UUID> others = conversation.getKind() == ChatKind.STORE ? audience(conversation)
+                    : membersOf.getOrDefault(conversation.getId(), List.of()).stream()
+                            .map(member -> member.getUser().getId()).collect(Collectors.toCollection(HashSet::new));
+            others.remove(me.getId());
+            List<ChatConversationRepository.Receipt> all = receipts.getOrDefault(conversation.getId(), List.of());
+            Instant at = last.get(conversation.getId()).getCreatedAt();
+            Set<UUID> read = reads(all, me.getId()).stream().filter(state -> !state.lastReadAt().isBefore(at))
+                    .map(ChatDtos.Read::userId).collect(Collectors.toSet());
+            Set<UUID> delivered = all.stream().filter(receipt -> !receipt.getDeliveredAt().isBefore(at))
+                    .map(ChatConversationRepository.Receipt::getUserId).collect(Collectors.toSet());
+            result.put(conversation.getId(), read.containsAll(others) ? ChatDtos.Status.READ
+                    : delivered.containsAll(others) ? ChatDtos.Status.DELIVERED : ChatDtos.Status.SENT);
+        }
+        return result;
+    }
+
+    private ChatDtos.LastMessage lastMessage(ChatConversationRepository.LastMessage last, ChatDtos.Status status) {
         if (last == null) {
             return null;
         }
         boolean retracted = last.getRetractedAt() != null;
-        String body = retracted ? null : crypto.openText(last.getBody());
+        String body = retracted ? null : ChatFormat.plain(crypto.openText(last.getBody()));
         if (body != null && body.isEmpty() && last.getContactName() != null) {
             body = "Kontakt: " + last.getContactName();
         }
-        if (body != null && body.length() > PREVIEW) {
-            body = body.substring(0, PREVIEW) + "…";
+        if (body != null && last.getPoll()) {
+            body = "Ankieta: " + body;
         }
-        return new ChatDtos.LastMessage(last.getAuthorId(), last.getAuthorName(), body,
-                retracted ? 0 : last.getAttachmentCount(), retracted, last.getCreatedAt(),
-                retracted ? 0 : last.getImageCount(), retracted ? 0 : last.getGifCount());
+        return new ChatDtos.LastMessage(last.getAuthorId(), last.getAuthorName(),
+                body == null ? null : shortened(body), retracted ? 0 : last.getAttachmentCount(), retracted,
+                last.getCreatedAt(), retracted ? 0 : last.getImageCount(), retracted ? 0 : last.getGifCount(),
+                retracted ? 0 : last.getVideoCount(), retracted ? null : last.getVoiceMs(),
+                !retracted && last.getPoll(), status);
     }
 
-    private List<ChatDtos.Message> toMessages(List<ChatMessage> list, AppUser me, boolean moderator,
+    List<ChatDtos.Message> toMessages(List<ChatMessage> list, AppUser me, boolean moderator,
             Map<UUID, String> photos) {
         if (list.isEmpty()) {
             return List.of();
@@ -1487,9 +1806,11 @@ public class ChatService {
                         Collectors.mapping(mapper::toAttachment, Collectors.toList())));
         List<UUID> replyIds = list.stream().map(ChatMessage::getReplyTo).filter(Objects::nonNull)
                 .map(ChatMessage::getId).distinct().toList();
-        Map<UUID, Long> replyFiles = replyIds.isEmpty() ? Map.of()
-                : attachments.findOfMessages(replyIds).stream().collect(Collectors.groupingBy(
-                        ChatAttachmentRepository.Summary::getMessageId, Collectors.counting()));
+        Map<UUID, List<ChatAttachmentRepository.Summary>> replyFiles = replyIds.isEmpty() ? Map.of()
+                : attachments.findOfMessages(replyIds).stream()
+                        .collect(Collectors.groupingBy(ChatAttachmentRepository.Summary::getMessageId));
+        Set<UUID> starred = extras.starred(me.getId(), messageIds);
+        Map<UUID, ChatDtos.Poll> polls = extras.polls(list, me.getId(), this::avatarUrls);
         Map<UUID, List<ChatDtos.Reaction>> reactionsOf = reactionsOf(messageIds, me.getId());
         Map<UUID, String> contactPhotos = avatarUrls(list.stream().map(ChatMessage::getContactUser)
                 .filter(Objects::nonNull).map(AppUser::getId).distinct().toList());
@@ -1502,12 +1823,28 @@ public class ChatService {
                     hidden ? List.of() : files.getOrDefault(message.getId(), List.of()),
                     hidden ? List.of() : mentionsOf.getOrDefault(message.getId(), List.of()),
                     !retracted && mentioningMe.contains(message.getId()),
-                    !retracted && mine(message, me), retracted && canRestore(message, me),
+                    !retracted && !message.isSystem() && mine(message, me), retracted && canRestore(message, me),
                     hidden ? null : reply(message.getReplyTo(), replyFiles),
                     retracted ? List.of() : reactionsOf.getOrDefault(message.getId(), List.of()),
                     hidden || message.getContactUser() == null ? null : mapper.toPerson(message.getContactUser(),
-                            contactPhotos.get(message.getContactUser().getId())));
+                            contactPhotos.get(message.getContactUser().getId())),
+                    starred.contains(message.getId()), hidden ? null : polls.get(message.getId()),
+                    editableUntil(message, me));
         }).toList();
+    }
+
+    /**
+     * Do kiedy autor może zmienić treść; {@code null} = nie może: cudza, cofnięta, systemowa, przekazana dalej,
+     * ankieta, kontakt i wiadomość bez treści (samo zdjęcie, głosówka).
+     */
+    Instant editableUntil(ChatMessage message, AppUser me) {
+        if (!mine(message, me) || message.getRetractedAt() != null || message.isSystem() || message.isForwarded()
+                || message.isPoll() || message.getContactUser() != null
+                || crypto.openText(message.getStoredBody()).isEmpty()) {
+            return null;
+        }
+        Instant until = message.getCreatedAt().plus(EDIT_TIME);
+        return until.isAfter(Instant.now()) ? until : null;
     }
 
     /** Reakcje wiadomości: emotki w kolejności pierwszej reakcji, z liczbą osób i imionami. */
@@ -1526,25 +1863,32 @@ public class ChatService {
         return result;
     }
 
-    private ChatDtos.Reply reply(ChatMessage original, Map<UUID, Long> files) {
+    private ChatDtos.Reply reply(ChatMessage original, Map<UUID, List<ChatAttachmentRepository.Summary>> filesOf) {
         if (original == null) {
             return null;
         }
         boolean retracted = original.getRetractedAt() != null;
-        String body = retracted ? null : crypto.openText(original.getStoredBody());
+        String body = retracted ? null : ChatFormat.plain(crypto.openText(original.getStoredBody()));
         if (body != null && body.isEmpty() && original.getContactUser() != null) {
             body = "Kontakt: " + original.getContactUser().getDisplayName();
         }
-        if (body != null && body.length() > PREVIEW) {
-            body = body.substring(0, PREVIEW) + "…";
+        if (body != null && original.isPoll()) {
+            body = "Ankieta: " + body;
         }
         AppUser author = original.getAuthor();
+        List<ChatAttachmentRepository.Summary> files = retracted ? List.of()
+                : filesOf.getOrDefault(original.getId(), List.of());
+        ChatAttachmentRepository.Summary first = files.isEmpty() ? null : files.getFirst();
+        UUID imageId = files.stream().filter(file -> file.getKind() == ChatAttachmentKind.IMAGE
+                && (file.getExpiresAt() == null || file.getExpiresAt().isAfter(Instant.now())))
+                .map(ChatAttachmentRepository.Summary::getId).findFirst().orElse(null);
         return new ChatDtos.Reply(original.getId(), author == null ? null : author.getId(),
-                author == null ? null : author.getDisplayName(), body,
-                retracted ? 0 : files.getOrDefault(original.getId(), 0L).intValue(), retracted);
+                author == null ? null : author.getDisplayName(), body == null ? null : shortened(body),
+                files.size(), retracted, first == null ? null : first.getKind(),
+                first == null ? null : first.getDurationMs(), imageId);
     }
 
-    private Map<UUID, String> avatarUrls(Collection<UUID> userIds) {
+    Map<UUID, String> avatarUrls(Collection<UUID> userIds) {
         if (userIds.isEmpty()) {
             return Map.of();
         }
@@ -1558,7 +1902,7 @@ public class ChatService {
         return message.getAuthor() == null ? List.of() : List.of(message.getAuthor().getId());
     }
 
-    private static UUID storeId(ChatConversation conversation) {
+    static UUID storeId(ChatConversation conversation) {
         return conversation.getStore() == null ? null : conversation.getStore().getId();
     }
 
@@ -1582,7 +1926,7 @@ public class ChatService {
         return name.isEmpty() ? "plik" : name.length() > 200 ? name.substring(name.length() - 200) : name;
     }
 
-    private AppUser user(UUID userId) {
+    AppUser user(UUID userId) {
         return users.findWithRoleById(userId).orElseThrow(() -> ApiException.notFound("Nie ma takiego konta"));
     }
 }

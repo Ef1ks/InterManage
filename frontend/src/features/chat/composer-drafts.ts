@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from 'react'
+
 /*
  * Niewysłana wiadomość każdej rozmowy (tekst i dołączone pliki). Pole wiadomości znika ze strony po zwinięciu okienka
  * czatu, przejściu do innej rozmowy albo na pełną stronę czatu, a po powrocie ma wrócić z tym, co w nim było.
@@ -36,4 +38,27 @@ export function saveComposerDraft(conversationId: string, draft: ComposerDraft) 
   } catch {
     // Bez zapisu tekst zostaje tylko do odświeżenia strony.
   }
+}
+
+/*
+ * „Szkic: …” na liście rozmów. Lista dostaje szkice dopiero po wyjściu z rozmowy (publishDrafts), a nie po każdym znaku:
+ * przerysowanie listy przy pisaniu dawało lagi, a szkicu otwartej rozmowy i tak się na niej nie pokazuje.
+ */
+let published = texts
+const listeners = new Set<() => void>()
+
+export function publishDrafts() {
+  if (published === texts) return
+  published = texts
+  listeners.forEach((listener) => listener())
+}
+
+export function useComposerDrafts(): Record<string, string> {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    () => published,
+  )
 }

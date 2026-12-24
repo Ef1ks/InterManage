@@ -27,38 +27,100 @@ public final class ChatDtos {
 
     /**
      * Rozmowa na liście. {@code local}: należy do sklepu, w którym jest użytkownik (czat i grupy tego sklepu,
-     * rozmowa z osobą z tego sklepu), reszta stoi niżej, w czatach niezależnych od sklepu.
+     * rozmowa z osobą z tego sklepu), reszta stoi niżej, w czatach niezależnych od sklepu. {@code pinned},
+     * {@code archived} i {@code markedUnread} to układ listy tego konta; {@code adminsOnly}: piszą tylko zarządzający
+     * ({@code canPost} = czy ja mogę); {@code self}: rozmowa z samym sobą (notatki).
      */
     public record Conversation(UUID id, ChatKind kind, UUID storeId, String storeNumber, String storeName, String name,
             Person peer, int memberCount, LastMessage lastMessage, Instant lastMessageAt, long unread,
-            long unreadMentions, boolean local, boolean canManage, boolean canEdit, String logoUrl) {
+            long unreadMentions, boolean local, boolean canManage, boolean canEdit, String logoUrl, boolean pinned,
+            boolean archived, boolean markedUnread, boolean adminsOnly, boolean canPost, boolean self) {
+    }
+
+    /** Ptaszki przy mojej wiadomości: wysłana, doszła do wszystkich, wyświetlona przez wszystkich. */
+    public enum Status {
+        SENT, DELIVERED, READ
     }
 
     /**
      * Podgląd ostatniej wiadomości; cofnięta bez treści. {@code imageCount} i {@code gifCount} (część zdjęć) do podpisu
-     * „Zdjęcie” / „GIF” zamiast „plik” na liście rozmów.
+     * „Zdjęcie” / „GIF” zamiast „plik” na liście rozmów, {@code voiceMs} długość wiadomości głosowej. {@code status}
+     * tylko przy mojej wiadomości.
      */
     public record LastMessage(UUID authorId, String authorName, String preview, int attachmentCount,
-            boolean retracted, Instant createdAt, int imageCount, int gifCount) {
+            boolean retracted, Instant createdAt, int imageCount, int gifCount, int videoCount, Integer voiceMs,
+            boolean poll, Status status) {
     }
 
     /**
      * Załącznik. Zdjęcie ({@code IMAGE}) ma wymiary (miejsce na nie przed wczytaniem) i {@code expiresAt}: po tej
-     * chwili zostaje sama informacja „Zdjęcie wygasło”.
+     * chwili zostaje sama informacja „Zdjęcie wygasło” (film tak samo). Wiadomość głosowa ({@code AUDIO}) ma długość
+     * i kształt fali (liczby 0-100 po przecinku).
      */
     public record Attachment(UUID id, ChatAttachmentKind kind, String fileName, String contentType, long sizeBytes,
-            Integer width, Integer height, Instant expiresAt) {
+            Integer width, Integer height, Instant expiresAt, Integer durationMs, String waveform) {
     }
 
     /**
      * Wiadomość. {@code contact}: wysłana karta osoby (odbiorca może do niej napisać, patrz {@code ChatService.reachable}).
      * Cofnięta: inni dostają {@code body} puste i bez załączników („Wiadomość cofnięta”), moderator
-     * (zarządzający czatem) treść, którą pokazuje na szaro.
+     * (zarządzający czatem) treść, którą pokazuje na szaro. {@code system}: informacja o zmianie w grupie, a nie
+     * wiadomość osoby. {@code editableUntil}: do kiedy mogę zmienić treść (puste = nie mogę).
      */
     public record Message(UUID id, UUID authorId, String authorName, String authorAvatarUrl, String body,
             Instant createdAt, boolean retracted, Instant retractedAt, String retractedByName,
             List<Attachment> attachments, List<Mention> mentions, boolean mentionsMe, boolean canRetract,
-            boolean canRestore, Reply replyTo, UUID clientId, List<Reaction> reactions, Person contact) {
+            boolean canRestore, Reply replyTo, UUID clientId, List<Reaction> reactions, Person contact,
+            Instant editedAt, boolean forwarded, boolean system, boolean starred, Poll poll, Instant editableUntil) {
+    }
+
+    /** Ankieta: pytanie jest treścią wiadomości; {@code voters} = ile osób zagłosowało. */
+    public record Poll(boolean multiple, int voters, List<PollOption> options) {
+    }
+
+    public record PollOption(UUID id, String label, boolean mine, List<Person> votes) {
+    }
+
+    public record PollRequest(@NotBlank(message = "Wpisz pytanie") @Size(max = 300,
+            message = "Pytanie może mieć najwyżej 300 znaków") String question, @NotNull List<String> options,
+            boolean multiple, UUID clientId) {
+    }
+
+    /** Moje odpowiedzi w ankiecie; pusta lista zdejmuje głos. */
+    public record VoteRequest(@NotNull List<UUID> optionIds) {
+    }
+
+    /** {@code mentions}: nowe oznaczenia w zmienionej treści (dotychczasowe zostają). */
+    public record EditRequest(@NotBlank(message = "Wpisz treść wiadomości") String body, List<String> mentions) {
+    }
+
+    public record ForwardRequest(@NotNull List<UUID> messageIds, @NotNull List<UUID> conversationIds) {
+    }
+
+    public record MessagesRequest(@NotNull List<UUID> messageIds) {
+    }
+
+    public record StarRequest(@NotNull List<UUID> messageIds, boolean starred) {
+    }
+
+    /** Wiadomość z gwiazdką razem z rozmową, w której stoi. */
+    public record Starred(UUID conversationId, Message message) {
+    }
+
+    /** {@code hours}: 24, 168 (7 dni) albo 720 (30 dni). */
+    public record PinRequest(int hours) {
+    }
+
+    /** Wiadomość przypięta u góry rozmowy. */
+    public record Pin(UUID messageId, String authorName, String preview, String pinnedByName, Instant pinnedAt,
+            Instant expiresAt) {
+    }
+
+    /** Zmiana układu listy; puste pole = bez zmiany. */
+    public record StateRequest(Boolean pinned, Boolean archived, Boolean markedUnread) {
+    }
+
+    public record PostingRequest(boolean adminsOnly) {
     }
 
     /** Reakcja emotką pod wiadomością: ile osób, czy jest wśród nich bieżące konto i kto (do podpowiedzi). */
@@ -70,16 +132,20 @@ public final class ChatDtos {
 
     /**
      * Wiadomość, na którą ktoś odpowiada: podgląd nad odpowiedzią. Cofnięta bez treści (moderator też widzi tu tylko
-     * „Wiadomość cofnięta”, treść ma w samej wiadomości).
+     * „Wiadomość cofnięta”, treść ma w samej wiadomości). {@code attachmentKind} i {@code durationMs} opisują pierwszy
+     * załącznik, {@code imageId} to jego miniatura (zdjęcie, które nie wygasło).
      */
     public record Reply(UUID id, UUID authorId, String authorName, String preview, int attachmentCount,
-            boolean retracted) {
+            boolean retracted, ChatAttachmentKind attachmentKind, Integer durationMs, UUID imageId) {
     }
 
-    /** Ustawienia czatu konta z wyciszonymi osobami i rozmowami. */
+    /**
+     * Ustawienia czatu konta z wyciszonymi osobami i rozmowami. Rozmowy z archiwum też nie powiadamiają
+     * ({@code archivedConversations}); {@code nextUnmuteAt}: kiedy najbliższe wyciszenie na czas się skończy.
+     */
     public record Settings(boolean readReceipts, ChatUserSettings.Sound sound, ChatUserSettings.Tone tone,
             CustomSound customSound, List<Person> mutedUsers,
-            List<UUID> mutedConversations) {
+            List<UUID> mutedConversations, List<UUID> archivedConversations, Instant nextUnmuteAt) {
     }
 
     /** Własny dźwięk konta; {@code url} zmienia się z każdym plikiem. */
@@ -95,7 +161,8 @@ public final class ChatDtos {
             ChatUserSettings.Tone tone) {
     }
 
-    public record MuteRequest(boolean muted) {
+    /** {@code hours}: na ile godzin (8, 168 = tydzień); puste = na zawsze. */
+    public record MuteRequest(boolean muted, Integer hours) {
     }
 
     /**
@@ -123,10 +190,17 @@ public final class ChatDtos {
     public record Read(UUID userId, Instant lastReadAt) {
     }
 
-    /** Rozmowa z porcją wiadomości (od najstarszej w porcji), członkami, odczytami i tym, kto teraz pisze. */
+    /** Do kiedy wiadomości rozmowy doszły do osoby (szare podwójne ptaszki). */
+    public record Delivery(UUID userId, Instant at) {
+    }
+
+    /**
+     * Rozmowa z porcją wiadomości (od najstarszej w porcji), członkami, odczytami i tym, kto teraz pisze.
+     * {@code pins}: wiadomości przypięte u góry, {@code canPin}: czy mogę przypinać i odpinać.
+     */
     public record Thread(Conversation conversation, List<Person> members, boolean moderator, List<Message> messages,
             boolean hasMore, List<Read> reads, List<Person> typing, List<MentionDepartment> departments,
-            boolean canMentionAll, ChatTheme.Kind theme) {
+            boolean canMentionAll, ChatTheme.Kind theme, List<Delivery> deliveries, List<Pin> pins, boolean canPin) {
     }
 
     /**
@@ -172,10 +246,11 @@ public final class ChatDtos {
 
     /**
      * Panel informacji o rozmowie (jak w WhatsAppie). Grupa i czat sklepu: opis i członkowie; rozmowa dwóch osób:
-     * profil drugiej osoby i wspólne grupy. {@code muted}: wyciszona rozmowa (przy rozmowie dwóch osób: osoba).
+     * profil drugiej osoby i wspólne grupy. {@code muted}: wyciszona rozmowa (przy rozmowie dwóch osób: osoba), do
+     * {@code mutedUntil} (puste = na zawsze).
      */
     public record Info(Conversation conversation, String description, List<Member> members, MediaSummary media,
-            Profile peer, List<CommonGroup> commonGroups, boolean muted, ChatTheme.Kind theme) {
+            Profile peer, List<CommonGroup> commonGroups, boolean muted, ChatTheme.Kind theme, Instant mutedUntil) {
     }
 
     public record Member(UUID id, String name, String avatarUrl, String rankName, boolean online, boolean me) {
@@ -193,8 +268,9 @@ public final class ChatDtos {
     public record CommonGroup(Conversation conversation, List<String> memberNames, int memberCount) {
     }
 
-    /** Wiadomość znaleziona w rozmowie: fragment wokół szukanego tekstu. */
-    public record SearchHit(UUID messageId, UUID authorId, String authorName, String preview, Instant createdAt) {
+    /** Wiadomość znaleziona w rozmowie (albo we wszystkich rozmowach): fragment wokół szukanego tekstu. */
+    public record SearchHit(UUID messageId, UUID authorId, String authorName, String preview, Instant createdAt,
+            UUID conversationId) {
     }
 
     public record ThemeRequest(@NotNull ChatTheme.Kind theme) {

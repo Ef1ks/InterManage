@@ -1,6 +1,16 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 
-import { api, filePart, readStored, writeStored } from './api'
+import { api, ApiError, filePart, readStored, writeStored } from './api'
+import {
+  deletionWorking,
+  taskWorking,
+  type DeleteProposal,
+  type PromoProposal,
+  type ProtocolProposal,
+  type SaleFixProposal,
+  type StockTransferProposal,
+} from './assistant-tasks'
+import { isLiveConnected } from './live'
 import { transferNoteWorking, type AssistantTransferNotes } from './transfer-notes'
 
 // Typy jak w frontend/src/features/assistant (api, code-links, plu-codes, new-articles-api), tylko używane w telefonie.
@@ -45,6 +55,8 @@ export type CodeLink = {
   inMacro: boolean
   failure: string | null
   articleQueued: boolean
+  createdBy?: string | null
+  createdAt?: string
 }
 
 export type CodeProposal = {
@@ -76,6 +88,7 @@ export type PluCode = {
   queuePosition: number | null
   /** Zmiana samej Karty PLU artykułu, który ma już kod PLU (brak w starszym serwerze). */
   textsOnly?: boolean
+  createdAt?: string
 }
 
 export type PluProposal = {
@@ -92,6 +105,10 @@ export type PluProposal = {
   request: PluCode | null
   /** Numer PLU, którego Kartę PLU zmieniają same teksty; pusty = zakładanie kodu. */
   editedPlu?: string | null
+  /** Numer PLU do usunięcia i założenia od nowa; pusty = zwykłe założenie. */
+  replacedPlu?: string | null
+  /** Sekcja wagi: ciasta 2, reszta 1. */
+  section?: string | null
 }
 
 export type NewArticle = {
@@ -101,10 +118,15 @@ export type NewArticle = {
   brand: string | null
   depositCode: number | null
   weighed: boolean
+  /** Wyrób na sztuki z kodem PLU (z kalkulatora cen). */
+  byPiece?: boolean
   status: 'LOADING' | 'LOAD_BY_HAND' | 'CARD' | 'PRICES' | 'FAILED' | 'DONE'
   articleLoaded: boolean
   cardReady: boolean
   error: string | null
+  supplier?: string | null
+  createdBy?: string | null
+  createdAt?: string
 }
 
 export type ArticleProposal = {
@@ -172,8 +194,11 @@ export type LinkArticleDraft = {
   siblings: { itm8: string; name: string; purchasePrice: number | null; salePrice: number | null }[]
 }
 
-/** Raport aplikacji przy odpowiedzi (adres z filtrami); telefon otwiera go w przeglądarce. */
-export type AssistantReport = { path: string; title: string; details: string }
+/**
+ * Raport aplikacji przy odpowiedzi (adres z filtrami). `request`: filtry, z których serwer liczy ten sam raport dla
+ * telefonu; bez nich (starsze rozmowy, starszy serwer) raport otwiera się tylko w przeglądarce.
+ */
+export type AssistantReport = { path: string; title: string; details: string; request?: object | null }
 
 export type AssistantColumn = {
   label: string
@@ -190,6 +215,32 @@ export type AssistantTable = {
   total: AssistantCell[] | null
 }
 
+/** Raport policzony dla telefonu; `rowCount`: ile wierszy ma cały (`table` jest ucięta przy długich). */
+export type AssistantReportView = {
+  title: string
+  details: string
+  path: string
+  table: AssistantTable
+  rowCount: number
+}
+
+/** Pytanie asystenta z odpowiedziami do kliknięcia. */
+export type AssistantChoice = { question: string; options: string[] }
+
+/** Rodzaj pytania; `LABELS`: cenówki z założonymi kodami PLU. */
+export type QuestionKind =
+  | 'CODES'
+  | 'ARTICLES'
+  | 'PLU'
+  | 'PROMOTIONS'
+  | 'SALE_FIX'
+  | 'ARTICLE_DELETE'
+  | 'TRANSFER'
+  | 'TRANSFER_NOTE'
+  | 'PROTOCOL'
+  | 'LABELS'
+  | 'CHOICE'
+
 /** Plik do pytania: zdjęcie po zmniejszeniu albo skan PDF. */
 export type AssistantFile = { uri: string; name: string; type: string }
 
@@ -202,40 +253,26 @@ export type AssistantMessage = {
   documents?: string[]
   /** MM do innego sklepu: szkice, utworzone i lista do wycofania. */
   transferNotes?: AssistantTransferNotes | null
-  /** Pytanie asystenta z odpowiedziami do kliknięcia; w treści odpowiedzi go nie ma. */
-  choice?: { question: string; options: string[] } | null
+  /** W treści odpowiedzi tego pytania nie ma. */
+  choice?: AssistantChoice | null
   articles: AssistantArticle[]
   codeProposals: CodeProposal[]
   articleProposals: ArticleProposal[]
   pluProposals: PluProposal[]
+  promoProposals: PromoProposal[]
+  saleFixProposals: SaleFixProposal[]
+  transferProposals: StockTransferProposal[]
+  deleteProposals: DeleteProposal[]
+  protocolProposals: ProtocolProposal[]
+  /** Pytania, na które osoba odpowiedziała „Nie” albo które już załatwiła. */
+  answered: QuestionKind[]
   /** Serwer sprzed raportów w rozmowie ich nie wysyła. */
   reports?: AssistantReport[]
   tables?: AssistantTable[]
   toolCalls: { name: string; summary: string }[]
+  /** Puste przy szybkim poleceniu: model nie był pytany. */
+  totalTokens?: number | null
   createdAt: string
-}
-
-/**
- * Pytanie z odpowiedziami z ostatniej wiadomości dotyczyło MM (np. „Który artykuł?”), a osoba tymczasem ją utworzyła
- * albo odrzuciła. Gdy ta wiadomość nie ma MM, liczy się MM z poprzedniej odpowiedzi, utworzona już po pytaniu.
- */
-export function choiceSettledByNote(messages: AssistantMessage[]) {
-  const [last, previous] = messages
-    .filter(({ role }) => role === 'ASSISTANT')
-    .slice(-2)
-    .reverse()
-  if (!last) return false
-  const own = last.transferNotes?.notes ?? []
-  const notes = own.length > 0 ? own : (previous?.transferNotes?.notes ?? [])
-  const asked = new Date(last.createdAt).getTime()
-  return (
-    notes.length > 0 &&
-    notes.every(({ status, approvedAt }) =>
-      approvedAt
-        ? status !== 'DRAFT' && new Date(approvedAt).getTime() > asked
-        : own.length > 0 && status === 'CANCELLED',
-    )
-  )
 }
 
 export type AssistantConversationSummary = { id: string; title: string; updatedAt: string }
@@ -245,7 +282,41 @@ type AssistantStatus = {
   configured: boolean
   lastSaleDate: string | null
   conversations: AssistantConversationSummary[]
+  /** Szybkie polecenia dla tej osoby (starszy serwer ich nie wysyła); działają też bez klucza AI. */
+  quickCommands?: QuickCommand[]
 }
+
+/** Szybkie polecenie z kodem: liczy je serwer, bez pytania modelu AI. */
+export type QuickCommand =
+  | 'ARTICLE'
+  | 'SALES'
+  | 'PURCHASES'
+  | 'LINK'
+  | 'PROMO_CODES'
+  | 'PLU'
+  | 'PRICE'
+  | 'PROMOTION'
+  | 'SALE_FIX'
+  | 'BLOCK'
+
+/** Pola zależne od polecenia; `weighed`, `pack`, `move`, `unblock` i `vatPercent` to odpowiedzi na pytanie serwera. */
+export type QuickRequest = {
+  command: QuickCommand
+  code: string
+  target?: string
+  price?: number
+  to?: string
+  weighed?: boolean
+  pack?: number
+  move?: boolean
+  unblock?: boolean
+  vatPercent?: number
+}
+
+/** Bez odpowiedzi do wyboru osoba podaje artykuł w polu `target`. */
+export type QuickQuestion = { text: string; options: { label: string; answer: Partial<QuickRequest> }[] }
+
+type QuickReply = { reply: AssistantReply | null; question: QuickQuestion | null }
 
 type AssistantReply = {
   conversation: AssistantConversationSummary
@@ -255,12 +326,28 @@ type AssistantReply = {
 
 /** Limity jak na serwerze. */
 export const MAX_FILES = 10
-export const MAX_QUESTION = 2000
+export const MAX_QUESTION = 3500
 
 /** Odpowiedź to kilka rund modelu i narzędzi, ze zdjęciami jeszcze odczyt etykiety. */
 const ASK_TIMEOUT_MS = 180_000
-/** Co ile odświeżyć stan zleceń, dopóki komputer sklepu nad nimi pracuje. */
+/**
+ * Co ile odświeżyć stan zleceń, dopóki komputer sklepu nad nimi pracuje. Zmiany przychodzą strumieniem na żywo
+ * (`ASSISTANT_TOPICS`), więc przy działającym strumieniu tylko na zapas.
+ */
 const ACTIVE_REFRESH_MS = 5_000
+const LIVE_REFRESH_MS = 30_000
+/** Tematy na żywo, po których zmienia się coś w rozmowie (jak `use-live-events.ts` w przeglądarce). */
+export const ASSISTANT_TOPICS = new Set([
+  'product-code-links',
+  'plu-codes',
+  'promotion-requests',
+  'sale-fixes',
+  'transfer-notes',
+  'stock-transfers',
+  'store-protocols',
+  'article-deletions',
+  'new-articles',
+])
 
 const path = (storeId: string) => `/stores/${storeId}/assistant`
 const statusKey = (storeId: string) => ['stores', storeId, 'assistant', 'status'] as const
@@ -280,6 +367,11 @@ const hasWork = (message: AssistantMessage) =>
   message.codeProposals.some(({ link }) => link && codeLinkWorking(link)) ||
   message.pluProposals.some(({ request }) => request && pluWorking(request)) ||
   message.articleProposals.some(({ order }) => order && newArticleWorking(order)) ||
+  message.promoProposals.some(({ request }) => taskWorking(request)) ||
+  message.saleFixProposals.some(({ request }) => taskWorking(request)) ||
+  message.transferProposals.some(({ request }) => taskWorking(request)) ||
+  message.protocolProposals.some(({ request }) => taskWorking(request)) ||
+  message.deleteProposals.some(({ request }) => deletionWorking(request)) ||
   !!message.transferNotes?.notes.some(transferNoteWorking)
 
 /** Starszy serwer nie zna wszystkich list; bez nich ekran by się wywrócił. */
@@ -290,6 +382,12 @@ const complete = (message: AssistantMessage): AssistantMessage => ({
   codeProposals: message.codeProposals ?? [],
   articleProposals: message.articleProposals ?? [],
   pluProposals: message.pluProposals ?? [],
+  promoProposals: message.promoProposals ?? [],
+  saleFixProposals: message.saleFixProposals ?? [],
+  transferProposals: message.transferProposals ?? [],
+  deleteProposals: message.deleteProposals ?? [],
+  protocolProposals: message.protocolProposals ?? [],
+  answered: message.answered ?? [],
   toolCalls: message.toolCalls ?? [],
 })
 
@@ -311,7 +409,75 @@ export function useAssistantConversation(storeId: string, id: string | null) {
     enabled: storeId !== '' && id !== null,
     // Stan zleceń mógł się zmienić od ostatniego otwarcia rozmowy.
     staleTime: 30_000,
-    refetchInterval: (query) => (query.state.data?.messages.some(hasWork) ? ACTIVE_REFRESH_MS : false),
+    refetchInterval: (query) =>
+      query.state.data?.messages.some(hasWork) ? (isLiveConnected() ? LIVE_REFRESH_MS : ACTIVE_REFRESH_MS) : false,
+    // Rozmowy usuniętej albo z innego sklepu nie ma po co szukać drugi raz.
+    retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 1,
+  })
+}
+
+/** Raport z odpowiedzi, policzony na serwerze z bieżących danych. */
+export function useReportView(storeId: string, conversationId: string, messageId: string, index: number) {
+  return useQuery({
+    queryKey: ['stores', storeId, 'assistant-report', messageId, index],
+    queryFn: () =>
+      api<AssistantReportView>(
+        `${path(storeId)}/conversations/${conversationId}/messages/${messageId}/reports/${index}`,
+        { timeoutMs: 60_000 },
+      ),
+    enabled: storeId !== '',
+    staleTime: 60_000,
+  })
+}
+
+const codeLinksKey = (storeId: string) => ['stores', storeId, 'product-code-links'] as const
+const newArticlesKey = (storeId: string) => ['stores', storeId, 'new-articles'] as const
+/** Listy całego sklepu pokazują te same zlecenia co kafelki w rozmowie. */
+export const storeListKeys = (storeId: string) => [codeLinksKey(storeId), newArticlesKey(storeId)]
+
+/** Wszystkie zatwierdzone kody sklepu, najpierw czekające. */
+export function useCodeLinks(storeId: string, enabled: boolean) {
+  return useQuery({ queryKey: codeLinksKey(storeId), queryFn: () => proposalApi.codeLinks(storeId), enabled })
+}
+
+/** Wszystkie zakładane kartoteki sklepu, najpierw niedokończone. */
+export function useNewArticles(storeId: string, enabled: boolean) {
+  return useQuery({ queryKey: newArticlesKey(storeId), queryFn: () => proposalApi.newArticles(storeId), enabled })
+}
+
+/** „Nie” na pytanie w rozmowie albo jego cofnięcie (`answered` = false). */
+export const answerQuestion = (
+  storeId: string,
+  conversationId: string,
+  messageId: string,
+  kind: QuestionKind,
+  answered: boolean,
+) =>
+  api<void>(`${path(storeId)}/conversations/${conversationId}/messages/${messageId}/answered`, {
+    method: 'PUT',
+    json: { kind, answered },
+  })
+
+/** Odpowiedź od razu trafia do pamięci rozmowy, więc nowa rozmowa nie miga wczytywaniem. */
+function remember(queryClient: QueryClient, storeId: string, { conversation, question, answer }: AssistantReply) {
+  queryClient.setQueryData<AssistantConversation>(conversationKey(storeId, conversation.id), (current) => ({
+    id: conversation.id,
+    title: conversation.title,
+    messages: [...(current?.messages ?? []), complete(question), complete(answer)],
+  }))
+}
+
+/** Szybkie polecenie; pytanie serwera (`question`) niczego nie zapisuje. */
+export function useQuickCommand(storeId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: QuickRequest & { conversationId: string | null }) =>
+      api<QuickReply>(`${path(storeId)}/quick`, { method: 'POST', json: body }),
+    onSuccess: ({ reply }) => {
+      if (!reply) return
+      remember(queryClient, storeId, reply)
+      void queryClient.invalidateQueries({ queryKey: statusKey(storeId) })
+    },
   })
 }
 
@@ -329,13 +495,7 @@ export function useAskAssistant(storeId: string) {
       files.forEach((file) => form.append('files', filePart(file.uri, file.name, file.type)))
       return api<AssistantReply>(url, { method: 'POST', form, timeoutMs: ASK_TIMEOUT_MS })
     },
-    onSuccess: ({ conversation, question, answer }) => {
-      queryClient.setQueryData<AssistantConversation>(conversationKey(storeId, conversation.id), (current) => ({
-        id: conversation.id,
-        title: conversation.title,
-        messages: [...(current?.messages ?? []), complete(question), complete(answer)],
-      }))
-    },
+    onSuccess: (reply) => remember(queryClient, storeId, reply),
     onSettled: (_reply, error, { conversationId }) => {
       void queryClient.invalidateQueries({ queryKey: statusKey(storeId) })
       // Zerwane połączenie: serwer mógł odpowiedzieć i zapisać rozmowę mimo błędu w telefonie.
@@ -364,6 +524,8 @@ export function useConversationActions(storeId: string) {
 
 /** Żądania pod przyciskami propozycji; po każdym rozmowa odświeża się i pokazuje nowy stan. */
 export const proposalApi = {
+  codeLinks: (storeId: string) => api<CodeLink[]>(`/stores/${storeId}/product-code-links`),
+  newArticles: (storeId: string) => api<NewArticle[]>(`/stores/${storeId}/new-articles`),
   linkCodes: (
     storeId: string,
     codes: {
@@ -394,13 +556,14 @@ export const proposalApi = {
     api<PluCode[]>(`/stores/${storeId}/plu-codes/batch`, {
       method: 'POST',
       json: {
-        items: proposals.map(({ id, itm8, composition, producer, storage, shelfLifeDays }) => ({
+        items: proposals.map(({ id, itm8, composition, producer, storage, shelfLifeDays, replacedPlu }) => ({
           proposalId: id,
           itm8,
           composition,
           producer,
           storage,
           shelfLifeDays,
+          replace: !!replacedPlu,
         })),
       },
     }),

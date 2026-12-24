@@ -44,14 +44,15 @@ export function Button({
 }: {
   title: string
   onPress: () => void
-  variant?: 'primary' | 'secondary' | 'ghost'
+  /** `danger`: czego nie da się cofnąć, np. usunięcie artykułu z Mercalys. */
+  variant?: 'primary' | 'secondary' | 'ghost' | 'danger'
   loading?: boolean
   disabled?: boolean
   icon?: ReactNode
 }) {
   const t = useTheme()
-  const background = variant === 'primary' ? t.primary : variant === 'secondary' ? t.muted : 'transparent'
-  const color = variant === 'primary' ? t.primaryText : t.text
+  const background = { primary: t.primary, secondary: t.muted, ghost: 'transparent', danger: t.danger }[variant]
+  const color = variant === 'primary' || variant === 'danger' ? t.primaryText : t.text
   return (
     <Pressable
       accessibilityRole="button"
@@ -75,7 +76,13 @@ export function Button({
   )
 }
 
-export function Field({ label, ref, ...props }: TextInputProps & { label: string; ref?: Ref<TextInputInstance> }) {
+/** `error`: co jest nie tak z wpisaną wartością, pod polem. */
+export function Field({
+  label,
+  ref,
+  error,
+  ...props
+}: TextInputProps & { label: string; ref?: Ref<TextInputInstance>; error?: string | null }) {
   const t = useTheme()
   return (
     <View style={{ gap: 6 }}>
@@ -84,8 +91,13 @@ export function Field({ label, ref, ...props }: TextInputProps & { label: string
         ref={ref}
         placeholderTextColor={t.mutedText}
         {...props}
-        style={[styles.input, { color: t.text, borderColor: t.border, backgroundColor: t.card }, props.style]}
+        style={[
+          styles.input,
+          { color: t.text, borderColor: error ? t.danger : t.border, backgroundColor: t.card },
+          props.style,
+        ]}
       />
+      {error ? <Text style={{ color: t.danger, fontSize: 13 }}>{error}</Text> : null}
     </View>
   )
 }
@@ -165,13 +177,34 @@ export function ErrorText({ children }: { children: ReactNode }) {
   )
 }
 
+/** Nieudane wczytanie danych: co się nie udało i „Spróbuj ponownie”, żeby nie trzeba było wychodzić z ekranu. */
+export function ErrorState({ children, onRetry, busy }: { children: ReactNode; onRetry: () => void; busy?: boolean }) {
+  return (
+    <Card>
+      <ErrorText>{children}</ErrorText>
+      <Button title="Spróbuj ponownie" variant="secondary" onPress={onRetry} loading={busy} />
+    </Card>
+  )
+}
+
+/** Pusta lista: krótko, co to znaczy, i ewentualnie co dalej. */
+export function EmptyState({ title, children }: { title: string; children?: ReactNode }) {
+  const t = useTheme()
+  return (
+    <Card style={{ gap: 4 }}>
+      <Text style={{ color: t.text, fontSize: 16, fontWeight: '600' }}>{title}</Text>
+      {children ? <Muted style={{ fontSize: 14, lineHeight: 20 }}>{children}</Muted> : null}
+    </Card>
+  )
+}
+
 const styles = StyleSheet.create({
   card: { borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, padding: 16, gap: 12 },
   sectionTitle: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   sectionText: { fontSize: 16, fontWeight: '700' },
   button: { minHeight: 50, borderRadius: 12, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18 },
   buttonRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  buttonText: { fontSize: 16, fontWeight: '600' },
+  buttonText: { fontSize: 16, fontWeight: '600', flexShrink: 1, textAlign: 'center' },
   input: { minHeight: 50, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, fontSize: 16 },
   badge: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3, alignSelf: 'flex-start' },
   tile: { flexGrow: 1, flexBasis: '45%', borderRadius: 12, padding: 12, gap: 2 },

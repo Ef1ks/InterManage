@@ -302,10 +302,7 @@ function PromoTile({
   const { tone, icon: Icon, label } = statusOf(request, prices)
   const { status } = request
   return (
-    <section
-      aria-label={prices ? 'Zmiany cen' : 'Promocje'}
-      className="rounded-xl border bg-background p-4 dark:bg-input/20"
-    >
+    <section aria-label={prices ? 'Zmiany cen' : 'Promocje'} className="rounded-lg bg-chat-in p-4 shadow-xs">
       <div className="flex flex-wrap items-center gap-2">
         <span
           role="status"

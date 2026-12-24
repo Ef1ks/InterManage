@@ -26,8 +26,24 @@ const MONTHS = [
   'grudzień',
 ]
 
-/** Raport z filtrami od asystenta: w telefonie nie ma go w aplikacji, więc otwiera się w przeglądarce. */
-export function ReportCard({ report, storeId }: { report: AssistantReport; storeId: string }) {
+/** Pełny raport z tymi samymi filtrami: wykresy, sortowanie i wydruk są w przeglądarce. */
+export function openReportInBrowser(path: string, storeId: string) {
+  const separator = path.includes('?') ? '&' : '?'
+  Linking.openURL(`${currentServer()}${path}${separator}w_sklepie=${encodeURIComponent(storeId)}`).catch(() =>
+    Alert.alert('Nie udało się otworzyć przeglądarki'),
+  )
+}
+
+/** Raport z filtrami od asystenta; `onOpen` pokazuje go w telefonie, brak = da się go otworzyć tylko w przeglądarce. */
+export function ReportCard({
+  report,
+  storeId,
+  onOpen,
+}: {
+  report: AssistantReport
+  storeId: string
+  onOpen?: () => void
+}) {
   const t = useTheme()
   return (
     <Card>
@@ -35,16 +51,15 @@ export function ReportCard({ report, storeId }: { report: AssistantReport; store
         <Text style={[styles.title, { color: t.text }]}>{report.title}</Text>
         <Muted>{report.details}</Muted>
       </View>
-      <Button
-        title="Otwórz raport w przeglądarce"
-        variant="secondary"
-        onPress={() => {
-          const separator = report.path.includes('?') ? '&' : '?'
-          Linking.openURL(`${currentServer()}${report.path}${separator}w_sklepie=${encodeURIComponent(storeId)}`).catch(
-            () => Alert.alert('Nie udało się otworzyć przeglądarki'),
-          )
-        }}
-      />
+      {onOpen ? (
+        <Button title="Pokaż raport" onPress={onOpen} />
+      ) : (
+        <Button
+          title="Otwórz raport w przeglądarce"
+          variant="secondary"
+          onPress={() => openReportInBrowser(report.path, storeId)}
+        />
+      )}
     </Card>
   )
 }
@@ -98,17 +113,17 @@ export function AnswerTable({ table, canOpen }: { table: AssistantTable; canOpen
   )
 }
 
-function TableRow({ columns, cells }: { columns: AssistantColumn[]; cells: AssistantCell[] }) {
+export function TableRow({ columns, cells }: { columns: AssistantColumn[]; cells: AssistantCell[] }) {
   const t = useTheme()
   return (
     <>
-      <Text style={[styles.name, { color: t.text }]}>{cell(columns[0], cells[0])}</Text>
+      <Text style={[styles.name, { color: t.text }]}>{cellText(columns[0], cells[0])}</Text>
       <View style={styles.values}>
         {columns.slice(1).map((column, index) => {
           const value = cells[index + 1]
           return value == null ? null : (
             <Text key={column.label} style={[styles.value, { color: t.mutedText }]}>
-              {column.label} <Text style={{ color: t.text }}>{cell(column, value)}</Text>
+              {column.label} <Text style={{ color: t.text }}>{cellText(column, value)}</Text>
             </Text>
           )
         })}
@@ -117,7 +132,7 @@ function TableRow({ columns, cells }: { columns: AssistantColumn[]; cells: Assis
   )
 }
 
-function cell({ kind }: AssistantColumn, value: AssistantCell): string {
+export function cellText({ kind }: AssistantColumn, value: AssistantCell): string {
   if (value == null) return ''
   if (typeof value === 'string') {
     if (kind === 'DATE') return date(value)

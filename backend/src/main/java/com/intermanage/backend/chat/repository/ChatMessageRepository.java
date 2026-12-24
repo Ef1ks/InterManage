@@ -15,20 +15,52 @@ import com.intermanage.backend.chat.entity.ChatMessage;
 
 public interface ChatMessageRepository extends JpaRepository<ChatMessage, UUID> {
 
-    /** Wiadomości przed chwilą {@code before}, od najnowszej. */
+    /** Wiadomości przed chwilą {@code before}, od najnowszej, bez usuniętych u konta. */
     @Query("""
             select m from ChatMessage m left join fetch m.author left join fetch m.retractedBy
             left join fetch m.replyTo r left join fetch r.author left join fetch m.contactUser
             where m.conversation.id = :conversationId and m.createdAt < :before
+              and not exists (select 1 from ChatMessageHide h where h.messageId = m.id and h.userId = :userId
+                  and h.removedAt is null)
             order by m.createdAt desc, m.id desc""")
-    List<ChatMessage> findPage(UUID conversationId, Instant before, Limit limit);
+    List<ChatMessage> findPage(UUID conversationId, UUID userId, Instant before, Limit limit);
 
-    /** Ostatnie wiadomości rozmowy (bez cofniętych) do szukania: treść jest zaszyfrowana, więc szuka serwis. */
+    /** Wiadomości z rozmową, autorem, kontaktem i cytowaną (kilka naraz: gwiazdki, przekazanie, zaznaczenie). */
     @Query("""
-            select m from ChatMessage m left join fetch m.author
-            where m.conversation.id = :conversationId and m.retractedAt is null
+            select m from ChatMessage m join fetch m.conversation c left join fetch c.store left join fetch m.author
+            left join fetch m.retractedBy left join fetch m.replyTo r left join fetch r.author
+            left join fetch m.contactUser
+            where m.id in :ids order by m.createdAt, m.id""")
+    List<ChatMessage> findAllWithConversation(Collection<UUID> ids);
+
+    /** Wiadomość do szukania: sama treść (zaszyfrowana) z autorem i rozmową. */
+    interface Searchable {
+        UUID getId();
+
+        UUID getConversationId();
+
+        UUID getAuthorId();
+
+        String getAuthorName();
+
+        String getBody();
+
+        Instant getCreatedAt();
+    }
+
+    /**
+     * Ostatnie wiadomości rozmów (bez cofniętych, systemowych i usuniętych u konta) do szukania: treść jest
+     * zaszyfrowana, więc szuka serwis.
+     */
+    @Query("""
+            select m.id as id, m.conversation.id as conversationId, au.id as authorId, au.displayName as authorName,
+                   m.body as body, m.createdAt as createdAt
+            from ChatMessage m left join m.author au
+            where m.conversation.id in :conversationIds and m.retractedAt is null and m.system = false
+              and not exists (select 1 from ChatMessageHide h where h.messageId = m.id and h.userId = :userId
+                  and h.removedAt is null)
             order by m.createdAt desc, m.id desc""")
-    List<ChatMessage> findSearchable(UUID conversationId, Limit limit);
+    List<Searchable> findSearchable(Collection<UUID> conversationIds, UUID userId, Limit limit);
 
     @Query("""
             select m from ChatMessage m join fetch m.conversation c left join fetch c.store

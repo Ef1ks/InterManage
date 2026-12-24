@@ -6,6 +6,7 @@ import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasSize;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -41,6 +42,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import com.intermanage.backend.assistant.component.AssistantModel;
 import com.intermanage.backend.assistant.component.AssistantPhotoReader;
 import com.intermanage.backend.assistant.component.AssistantReports;
+import com.intermanage.backend.assistant.dto.AssistantReportKind;
+import com.intermanage.backend.assistant.dto.AssistantReportRequest;
+import com.intermanage.backend.assistant.dto.AssistantReportView;
 import com.intermanage.backend.auth.security.JwtService;
 import com.intermanage.backend.dataentry.component.SuggestionModel;
 import com.jayway.jsonpath.JsonPath;
@@ -222,6 +226,18 @@ class AssistantIntegrationTests {
                 .andExpect(jsonPath("$.messages[1].tables[0].rows[0].cells[2]").value(79.98))
                 .andExpect(jsonPath("$.messages[1].tables[0].total[2]").value(159.96));
 
+        // Telefon dostaje ten sam raport jako tabelę, policzoną na nowo; drugiego raportu przy odpowiedzi nie ma.
+        String messageId = JsonPath.read(reply, "$.answer.id");
+        String report = "/conversations/" + conversationId + "/messages/" + messageId + "/reports/";
+        mvc.perform(get(url(report + 0)).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("Topy sprzedażowe"))
+                .andExpect(jsonPath("$.rowCount").value(1))
+                .andExpect(jsonPath("$.table.rows[0].itm8").value(ITM8))
+                .andExpect(jsonPath("$.table.columns[3].label").value("Marża zł"))
+                .andExpect(jsonPath("$.table.rows[0].cells[3]").value(28.08));
+        mvc.perform(get(url(report + 1)).cookie(owner)).andExpect(status().isNotFound());
+
         // Model dostaje podsumowanie z raportu.
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Map<String, Object>> bodies = ArgumentCaptor.forClass(Map.class);
@@ -237,17 +253,17 @@ class AssistantIntegrationTests {
     void everyReportHasAddressAndSummary() {
         UUID store = UUID.fromString(storeId);
         UUID user = jdbc.queryForObject("select id from users where username = 'wlasciciel'", UUID.class);
-        Map<AssistantReports.Kind, String> expected = Map.of(
-                AssistantReports.Kind.PERIOD_SALES, "/raporty/sprzedaz-okresu?okres=wlasny&od=" + day + "&do="
+        Map<AssistantReportKind, String> expected = Map.of(
+                AssistantReportKind.PERIOD_SALES, "/raporty/sprzedaz-okresu?okres=wlasny&od=" + day + "&do="
                         + day.plusDays(1) + "&podzial=tygodnie",
-                AssistantReports.Kind.NEGATIVE_STOCK, "/raporty/ujemne-stany?dostawy=wszystkie",
-                AssistantReports.Kind.SLOW_MOVING, "/raporty/niesprzedajace-sie?okres=wlasny&od=" + day + "&do="
+                AssistantReportKind.NEGATIVE_STOCK, "/raporty/ujemne-stany?dostawy=wszystkie",
+                AssistantReportKind.SLOW_MOVING, "/raporty/niesprzedajace-sie?okres=wlasny&od=" + day + "&do="
                         + day.plusDays(1),
-                AssistantReports.Kind.DELIVERY_CHECK, "/raporty/za-niskie-marze?okres=7&anomalia=drozej",
-                AssistantReports.Kind.PROTOCOLS, "/raporty/protokoly?okres=wlasny&od=" + day + "&do="
+                AssistantReportKind.DELIVERY_CHECK, "/raporty/za-niskie-marze?okres=7&anomalia=drozej",
+                AssistantReportKind.PROTOCOLS, "/raporty/protokoly?okres=wlasny&od=" + day + "&do="
                         + day.plusDays(1) + "&protokol=likwidacje&grupuj=artykul",
-                AssistantReports.Kind.PRICE_OPPORTUNITIES, "/raporty/okazje-cenowe?dni=60",
-                AssistantReports.Kind.DEPARTMENT_GROWTH, "/raporty/dzialy-na-tle-sklepu?okres=wlasny&od=" + day
+                AssistantReportKind.PRICE_OPPORTUNITIES, "/raporty/okazje-cenowe?dni=60",
+                AssistantReportKind.DEPARTMENT_GROWTH, "/raporty/dzialy-na-tle-sklepu?okres=wlasny&od=" + day
                         + "&do=" + day.plusDays(1));
         expected.forEach((kind, path) -> {
             AssistantReports.Opened opened = reports.open(store, user, request(kind));
@@ -255,18 +271,78 @@ class AssistantIntegrationTests {
             assertThat(opened.report().details()).isNotBlank();
             assertThat(opened.summary()).isNotEmpty();
         });
-        assertThat(reports.open(store, user, request(AssistantReports.Kind.PERIOD_SALES)).summary())
+        assertThat(reports.open(store, user, request(AssistantReportKind.PERIOD_SALES)).summary())
                 .containsEntry("saleGross", new BigDecimal("159.96"));
         // Bez listy cadencier i bez takiego dostawcy model dostaje powód, a nie pusty raport.
-        assertThatThrownBy(() -> reports.open(store, user, request(AssistantReports.Kind.ZERO_STOCK)))
+        assertThatThrownBy(() -> reports.open(store, user, request(AssistantReportKind.ZERO_STOCK)))
                 .hasMessageContaining("cadencier");
-        assertThatThrownBy(() -> reports.open(store, user, request(AssistantReports.Kind.SUPPLIER_TURNOVER)))
+        assertThatThrownBy(() -> reports.open(store, user, request(AssistantReportKind.SUPPLIER_TURNOVER)))
                 .hasMessageContaining("nie ma dostawcy");
     }
 
-    private AssistantReports.Request request(AssistantReports.Kind kind) {
-        return new AssistantReports.Request(kind, day, day.plusDays(1), List.of(), null, null, "week", null,
-                "nieznany", "overpaid");
+    /** Każdy raport ma adres, podsumowanie i tabelę do telefonu; bez danych najwyżej zrozumiały powód. */
+    @Test
+    void everyReportHasTableForPhone() {
+        UUID store = UUID.fromString(storeId);
+        UUID user = jdbc.queryForObject("select id from users where username = 'wlasciciel'", UUID.class);
+        Map<AssistantReportKind, String> expected = Map.ofEntries(
+                Map.entry(AssistantReportKind.PERIOD_SUMMARY, "/raporty/podsumowanie?okres=wlasny"),
+                Map.entry(AssistantReportKind.DAILY_SALES, "/raporty/sprzedaz-dzienna?okres=wlasny"),
+                Map.entry(AssistantReportKind.SALES_COMPARISON, "/raporty/porownanie?okres=wlasny"),
+                Map.entry(AssistantReportKind.DELI_COSTS, "/raporty/koszty-garmazu?okres=wlasny"),
+                Map.entry(AssistantReportKind.COUNTER, "/raporty/raport-lady?okres=wlasny"),
+                Map.entry(AssistantReportKind.GRATIS, "/raporty/gratisy?okres=zakres"),
+                Map.entry(AssistantReportKind.LOYALTY, "/raporty/wiernosc?okres=wlasny"),
+                Map.entry(AssistantReportKind.STOCK_GAPS, "/raporty/braki"),
+                Map.entry(AssistantReportKind.MISSING_ASSORTMENT, "/raporty/brakujacy-asortyment"),
+                Map.entry(AssistantReportKind.CURRENT_PROMOTIONS, "/raporty/aktualne-promocje"),
+                Map.entry(AssistantReportKind.PROMOTION_RESULTS, "/raporty/promocje?okres=wlasny"),
+                Map.entry(AssistantReportKind.ARTICLE_MARGINS, "/raporty/marze-artykulow"),
+                Map.entry(AssistantReportKind.SHELF_PRICES, "/raporty/ceny-na-polce"),
+                Map.entry(AssistantReportKind.PURCHASES_OUTSIDE_BASE, "/raporty/zakup-bazowy-poza-baza"),
+                Map.entry(AssistantReportKind.OVERPAYMENTS, "/raporty/przeplacone-artykuly"));
+        expected.forEach((kind, path) -> {
+            AssistantReportRequest request = request(kind);
+            AssistantReports.Opened opened = reports.open(store, user, request);
+            assertThat(opened.report().path()).as(kind.name()).startsWith(path);
+            assertThat(opened.report().details()).as(kind.name()).isNotBlank();
+            assertThat(opened.summary()).as(kind.name()).isNotEmpty();
+            AssistantReportView view = reports.view(store, user, opened.report().request());
+            assertThat(view.table().columns()).as(kind.name()).hasSizeGreaterThan(2);
+            assertThat(view.table().rows()).as(kind.name())
+                    .allSatisfy(row -> assertThat(row.cells()).hasSameSizeAs(view.table().columns()));
+            if (view.table().total() != null) {
+                assertThat(view.table().total()).as(kind.name()).hasSameSizeAs(view.table().columns());
+            }
+        });
+        // Stare raporty też mają tabelę.
+        for (AssistantReportKind kind : List.of(AssistantReportKind.TOP_SALES, AssistantReportKind.PERIOD_SALES,
+                AssistantReportKind.NEGATIVE_STOCK, AssistantReportKind.SLOW_MOVING, AssistantReportKind.DELIVERY_CHECK,
+                AssistantReportKind.PROTOCOLS, AssistantReportKind.PRICE_OPPORTUNITIES,
+                AssistantReportKind.DEPARTMENT_GROWTH)) {
+            assertThat(reports.view(store, user, request(kind)).table().columns()).as(kind.name()).isNotEmpty();
+        }
+        assertThat(reports.open(store, user, request(AssistantReportKind.PERIOD_SUMMARY)).summary())
+                .containsEntry("saleGross", new BigDecimal("159.96"));
+        assertThat(reports.view(store, user, request(AssistantReportKind.DAILY_SALES)).table().total().get(1))
+                .isEqualTo(new BigDecimal("159.96"));
+        // Kartoteka po słowach z nazwy; bez żadnego filtra byłaby to cała baza.
+        AssistantReportRequest list = new AssistantReportRequest(AssistantReportKind.ARTICLE_LIST, null, null, null,
+                null, null, null, null, null, null, null, null, null, "oginski");
+        assertThat(reports.open(store, user, list).report().path())
+                .isEqualTo("/raporty/lista-artykulow?szukaj=oginski");
+        assertThatThrownBy(() -> reports.open(store, user, new AssistantReportRequest(AssistantReportKind.ARTICLE_LIST,
+                null, null, null, null, null, null, null, null, null, null, null, null, null)))
+                .hasMessageContaining("za długa");
+        // Obcy sklep w porównaniu i raport kilku sklepów przy jednym sklepie: powód zamiast pustej tabeli.
+        assertThatThrownBy(() -> reports.open(store, user, new AssistantReportRequest(
+                AssistantReportKind.SALES_COMPARISON, day, day.plusDays(1), null, null, null, null, null, null, null,
+                null, null, "99999", null))).hasMessageContaining("99999");
+    }
+
+    private AssistantReportRequest request(AssistantReportKind kind) {
+        return new AssistantReportRequest(kind, day, day.plusDays(1), List.of(), null, null, "week", null,
+                "nieznany", "overpaid", null, null, null, null);
     }
 
     @Test
@@ -421,6 +497,120 @@ class AssistantIntegrationTests {
         String conversationId = JsonPath.read(reply, "$.conversation.id");
         mvc.perform(get(url("/conversations/" + conversationId)).cookie(onlyAssistant))
                 .andExpect(status().isNotFound());
+    }
+
+    /** Szybkie polecenia liczy serwer: działają bez klucza AI i ani razu nie pytają modelu. */
+    @Test
+    void quickCommandsWorkWithoutModel() throws Exception {
+        when(model.configured()).thenReturn(false);
+        mvc.perform(get(url("")).cookie(owner)).andExpect(jsonPath("$.quickCommands", hasSize(10)));
+
+        String reply = quick(owner, "\"command\":\"ARTICLE\",\"code\":\"5900398023634\"")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.question").doesNotExist())
+                .andExpect(jsonPath("$.reply.conversation.title").value("Sprawdź artykuł: WODKA OGINSKI 0,5L"))
+                .andExpect(jsonPath("$.reply.question.content")
+                        .value("Sprawdź artykuł: WODKA OGINSKI 0,5L (5900398023634)"))
+                .andExpect(jsonPath("$.reply.answer.articles[0].itm8").value(ITM8))
+                .andExpect(jsonPath("$.reply.answer.totalTokens").doesNotExist())
+                .andReturn().getResponse().getContentAsString();
+        assertThat((String) JsonPath.read(reply, "$.reply.answer.content")).contains("39,99 zł", "stan 12");
+        String conversation = "\"conversationId\":\"" + JsonPath.read(reply, "$.reply.conversation.id") + "\"";
+
+        // Sprzedaż do ostatniego wgranego dnia, z tabelą, w tej samej rozmowie; kod może być też ITM8.
+        String sales = quick(owner, "\"command\":\"SALES\",\"code\":\"61462142\"," + conversation)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reply.answer.tables", hasSize(1)))
+                .andReturn().getResponse().getContentAsString();
+        assertThat((String) JsonPath.read(sales, "$.reply.answer.content")).contains("**4**", "159,96 zł", "17,55%");
+
+        quick(owner, "\"command\":\"PURCHASES\",\"code\":\"5900398023634\"," + conversation)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reply.answer.tables", hasSize(0)))
+                .andExpect(jsonPath("$.reply.answer.content")
+                        .value(org.hamcrest.Matchers.containsString("nie było żadnej dostawy")));
+        quick(owner, "\"command\":\"PROMO_CODES\",\"code\":\"5900398023634\"," + conversation)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reply.answer.codeProposals", hasSize(3)));
+        quick(owner, "\"command\":\"BLOCK\",\"code\":\"5900398023634\"," + conversation)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reply.answer.saleFixProposals[0].fix.tillCode").value(1));
+        quick(owner, "\"command\":\"PRICE\",\"code\":\"5900398023634\",\"price\":44.99," + conversation)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reply.answer.promoProposals[0].promotion.price").value(44.99))
+                .andExpect(jsonPath("$.reply.answer.promoProposals[0].promotion.dateTo").doesNotExist());
+        quick(owner, "\"command\":\"PROMOTION\",\"code\":\"5900398023634\",\"price\":34.99,\"to\":\""
+                + LocalDate.now().plusDays(7) + "\"," + conversation)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reply.answer.promoProposals[0].promotion.dateTo")
+                        .value(LocalDate.now().plusDays(7).toString()));
+        mvc.perform(get(url("/conversations/" + JsonPath.read(reply, "$.reply.conversation.id"))).cookie(owner))
+                .andExpect(jsonPath("$.messages", hasSize(14)));
+        verify(model, never()).generate(any());
+    }
+
+    /** Czego nie da się zrobić, to komunikat albo pytanie; w rozmowach nic po tym nie zostaje. */
+    @Test
+    void quickCommandAsksOrRefusesWithoutSaving() throws Exception {
+        quick(owner, "\"command\":\"ARTICLE\",\"code\":\"4006381333931\"").andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("4006381333931")));
+        quick(owner, "\"command\":\"ARTICLE\",\"code\":\" \"").andExpect(status().isBadRequest());
+        quick(owner, "\"command\":\"PRICE\",\"code\":\"5900398023634\"").andExpect(status().isBadRequest());
+        quick(owner, "\"command\":\"PRICE\",\"code\":\"5900398023634\",\"price\":39.99")
+                .andExpect(status().isConflict());
+
+        // Nieznany kod bez podobnych: osoba skanuje artykuł, do którego go dopiąć.
+        quick(owner, "\"command\":\"LINK\",\"code\":\"4006381333931\"").andExpect(status().isOk())
+                .andExpect(jsonPath("$.reply").doesNotExist())
+                .andExpect(jsonPath("$.question.options", hasSize(0)));
+        mvc.perform(get(url("")).cookie(owner)).andExpect(jsonPath("$.conversations", hasSize(0)));
+        quick(owner, "\"command\":\"LINK\",\"code\":\"4006381333931\",\"target\":\"5900398023634\"")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reply.answer.codeProposals[0].itm8").value(ITM8))
+                .andExpect(jsonPath("$.reply.answer.codeProposals[0].ean").value("4006381333931"));
+
+        // Kod innego artykułu: najpierw pytanie o przeniesienie, a bez wskazania artykułu sama odpowiedź, czyj jest.
+        addProduct(storeId, "0000099000001", "5901234123457", "PIWO JASNE 0,5L");
+        quick(owner, "\"command\":\"LINK\",\"code\":\"5901234123457\"").andExpect(status().isOk())
+                .andExpect(jsonPath("$.reply.answer.codeProposals", hasSize(0)))
+                .andExpect(jsonPath("$.reply.answer.content")
+                        .value(org.hamcrest.Matchers.containsString("PIWO JASNE 0,5L")));
+        quick(owner, "\"command\":\"LINK\",\"code\":\"5901234123457\",\"target\":\"" + ITM8 + "\"")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.question.options[0].answer.move").value(true))
+                .andExpect(jsonPath("$.question.options[0].answer.target").value(ITM8));
+        quick(owner, "\"command\":\"LINK\",\"code\":\"5901234123457\",\"target\":\"" + ITM8 + "\",\"move\":true")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reply.answer.codeProposals[0].movedFrom")
+                        .value(org.hamcrest.Matchers.containsString("PIWO JASNE")));
+    }
+
+    /** Polecenia zależą od uprawnień: zmiany cen tylko od Kierownika, bez edycji danych zostają same sprawdzenia. */
+    @Test
+    void quickCommandsFollowPermissions() throws Exception {
+        Cookie onlyAssistant = employee("{\"ASSISTANT\":\"VIEW\"}");
+        mvc.perform(get(url("")).cookie(onlyAssistant)).andExpect(jsonPath("$.quickCommands", hasSize(0)));
+        quick(onlyAssistant, "\"command\":\"ARTICLE\",\"code\":\"5900398023634\"").andExpect(status().isForbidden());
+        quick(employee("{\"SALES\":\"VIEW\"}"), "\"command\":\"ARTICLE\",\"code\":\"5900398023634\"")
+                .andExpect(status().isForbidden());
+
+        Cookie viewer = employee("{\"ASSISTANT\":\"VIEW\",\"SALES\":\"VIEW\"}");
+        mvc.perform(get(url("")).cookie(viewer)).andExpect(jsonPath("$.quickCommands", hasSize(3)));
+        quick(viewer, "\"command\":\"PROMO_CODES\",\"code\":\"5900398023634\"").andExpect(status().isForbidden());
+
+        Cookie clerk = employee("{\"ASSISTANT\":\"VIEW\",\"DATA_ENTRY\":\"EDIT\"}");
+        quick(clerk, "\"command\":\"PRICE\",\"code\":\"5900398023634\",\"price\":44.99")
+                .andExpect(status().isForbidden());
+        quick(clerk, "\"command\":\"PROMO_CODES\",\"code\":\"5900398023634\"").andExpect(status().isOk());
+        // Obcego kodu bez potwierdzenia w danych pracownik nie dopnie.
+        quick(clerk, "\"command\":\"LINK\",\"code\":\"4006381333931\",\"target\":\"5900398023634\"")
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("kierownik")));
+    }
+
+    private org.springframework.test.web.servlet.ResultActions quick(Cookie user, String fields) throws Exception {
+        return mvc.perform(post(url("/quick")).cookie(user).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content("{" + fields + "}"));
     }
 
     /**

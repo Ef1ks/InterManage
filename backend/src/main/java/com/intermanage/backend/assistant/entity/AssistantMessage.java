@@ -73,6 +73,10 @@ public class AssistantMessage {
     @Column(name = "delete_proposals", updatable = false, columnDefinition = "text")
     private String deleteProposals;
 
+    /** Propozycje protokołu (JSON, V323). */
+    @Column(name = "protocol_proposals", updatable = false, columnDefinition = "text")
+    private String protocolProposals;
+
     /** MM: id szkiców i czy otworzyć listę MM (JSON, V316). */
     @Column(name = "transfer_notes", updatable = false, columnDefinition = "text")
     private String transferNotes;
@@ -90,7 +94,7 @@ public class AssistantMessage {
     private String dataTables;
 
     /** Pytania, na które osoba odpowiedziała „Nie” albo które już załatwiła ({@link AssistantQuestionKind}). */
-    @Column(name = "answered", length = 100)
+    @Column(name = "answered", length = 200)
     private String answered;
 
     @Column(name = "total_tokens", updatable = false)
@@ -105,7 +109,8 @@ public class AssistantMessage {
     public AssistantMessage(UUID conversationId, AssistantRole role, String content, String articles,
             String toolCalls, String codeProposals, String articleProposals, String pluProposals,
             String promoProposals, String saleFixProposals, String transferProposals, String deleteProposals,
-            String transferNotes, String choice, String reports, String dataTables, Integer totalTokens) {
+            String protocolProposals, String transferNotes, String choice, String reports, String dataTables,
+            Integer totalTokens) {
         this.conversationId = conversationId;
         this.role = role;
         this.content = content;
@@ -118,6 +123,7 @@ public class AssistantMessage {
         this.saleFixProposals = saleFixProposals;
         this.transferProposals = transferProposals;
         this.deleteProposals = deleteProposals;
+        this.protocolProposals = protocolProposals;
         this.transferNotes = transferNotes;
         this.choice = choice;
         this.reports = reports;
@@ -176,6 +182,10 @@ public class AssistantMessage {
 
     public String getDeleteProposals() {
         return deleteProposals;
+    }
+
+    public String getProtocolProposals() {
+        return protocolProposals;
     }
 
     public String getTransferNotes() {

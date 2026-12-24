@@ -90,19 +90,49 @@ public interface ChatConversationRepository extends JpaRepository<ChatConversati
             from chat_read_states r where r.conversation_id = :conversationId""", nativeQuery = true)
     List<ReadState> findReads(UUID conversationId);
 
+    /** Wiadomości do {@code at} doszły do tych kont (miały otwartą aplikację, gdy wiadomość przyszła). */
+    @Modifying
+    @Query(value = """
+            update chat_read_states set delivered_at = greatest(delivered_at, cast(:at as timestamptz))
+            where conversation_id = :conversationId and user_id in (:userIds)""", nativeQuery = true)
+    int markDelivered(UUID conversationId, Collection<UUID> userIds, Instant at);
+
+    interface Receipt {
+        UUID getConversationId();
+
+        UUID getUserId();
+
+        Instant getLastReadAt();
+
+        Instant getDeliveredAt();
+    }
+
+    /**
+     * Odczyt i dostarczenie po rozmowie i koncie. Dostarczone: do ostatniej chwili, gdy konto miało otwartą aplikację
+     * (wysłanie przy otwartej, obecność) albo przeczytało rozmowę.
+     */
+    @Query(value = """
+            select r.conversation_id as conversationId, r.user_id as userId, r.last_read_at as lastReadAt,
+                   greatest(r.last_read_at, r.delivered_at, p.last_seen_at) as deliveredAt
+            from chat_read_states r left join user_presence p on p.user_id = r.user_id
+            where r.conversation_id in (:conversationIds)""", nativeQuery = true)
+    List<Receipt> findReceipts(Collection<UUID> conversationIds);
+
     interface Unread {
         UUID getConversationId();
 
         long getUnread();
     }
 
-    /** Nieprzeczytane cudze wiadomości (bez cofniętych) od ostatniego odczytu konta. */
+    /** Nieprzeczytane cudze wiadomości (bez cofniętych, systemowych i usuniętych u mnie) od ostatniego odczytu. */
     @Query(value = """
             select m.conversation_id as conversationId, count(*) as unread
             from chat_messages m
             join chat_read_states r on r.conversation_id = m.conversation_id and r.user_id = :userId
             where m.conversation_id in (:conversationIds) and m.retracted_at is null
-              and m.author_id is distinct from :userId and m.created_at > r.last_read_at
+              and not m.system and m.author_id is distinct from :userId and m.created_at > r.last_read_at
+              and not exists (select 1 from chat_message_hides h where h.message_id = m.id
+                  and h.user_id = :userId and h.removed_at is null)
             group by m.conversation_id""", nativeQuery = true)
     List<Unread> countUnread(Collection<UUID> conversationIds, UUID userId);
 
@@ -125,10 +155,18 @@ public interface ChatConversationRepository extends JpaRepository<ChatConversati
 
         int getGifCount();
 
+        int getVideoCount();
+
+        /** Długość wiadomości głosowej; puste = nie głosówka. */
+        Integer getVoiceMs();
+
+        boolean getPoll();
+
         /** Wysłany kontakt: podgląd „Kontakt: …”, gdy wiadomość nie ma treści. */
         String getContactName();
     }
 
+    /** Ostatnia wiadomość rozmowy na listę, bez systemowych i usuniętych u mnie. */
     @Query(value = """
             select distinct on (m.conversation_id) m.conversation_id as conversationId, m.author_id as authorId,
                    u.display_name as authorName, m.body as body, m.created_at as createdAt,
@@ -138,12 +176,19 @@ public interface ChatConversationRepository extends JpaRepository<ChatConversati
                        as imageCount,
                    (select count(*) from chat_attachments a where a.message_id = m.id and a.kind = 'IMAGE'
                        and a.content_type = 'image/gif')::int as gifCount,
+                   (select count(*) from chat_attachments a where a.message_id = m.id and a.kind = 'VIDEO')::int
+                       as videoCount,
+                   (select max(a.duration_ms) from chat_attachments a where a.message_id = m.id and a.kind = 'AUDIO')
+                       as voiceMs,
+                   (m.poll_multiple is not null) as poll,
                    cu.display_name as contactName
             from chat_messages m left join users u on u.id = m.author_id
             left join users cu on cu.id = m.contact_user_id
-            where m.conversation_id in (:conversationIds)
+            where m.conversation_id in (:conversationIds) and not m.system
+              and not exists (select 1 from chat_message_hides h where h.message_id = m.id
+                  and h.user_id = :userId and h.removed_at is null)
             order by m.conversation_id, m.created_at desc, m.id desc""", nativeQuery = true)
-    List<LastMessage> findLastMessages(Collection<UUID> conversationIds);
+    List<LastMessage> findLastMessages(Collection<UUID> conversationIds, UUID userId);
 
     // ---------------------------------------------------------------- obecność
 
