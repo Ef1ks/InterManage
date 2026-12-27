@@ -22,6 +22,7 @@ import {
   SparklesIcon,
   StoreIcon,
   TagIcon,
+  TrashIcon,
   TruckIcon,
 } from '@/components/icons'
 import { Button, ErrorText } from '@/components/ui'
@@ -39,6 +40,7 @@ export const QUICK_ICONS: Record<QuickCommand, CommandIcon> = {
   SALES: ChartIcon,
   PURCHASES: TruckIcon,
   LINK: ScanIcon,
+  DELETE_CODE: TrashIcon,
   PROMO_CODES: PollIcon,
   PLU: ScaleIcon,
   PRICE: TagIcon,
@@ -217,7 +219,7 @@ export function QuickForm({
       </View>
       <CodeField
         storeId={storeId}
-        label={link ? 'Kod z opakowania' : 'EAN albo ITM8'}
+        label={link ? 'Kod z opakowania' : draft.command === 'DELETE_CODE' ? 'Kod EAN do usunięcia' : 'EAN albo ITM8'}
         value={draft.code}
         preview={canLookUp && !link}
         editable={!running}

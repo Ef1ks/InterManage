@@ -123,10 +123,14 @@ export function pendingQuestions(messages: AssistantMessage[]): Map<string, Pend
     if (protocols.length > 0 && open('PROTOCOL')) push({ messageId, kind: 'PROTOCOL', proposals: protocols })
     const codes = fresh(
       message.codeProposals,
-      (proposal) => `code:${proposal.ean}`,
+      (proposal) => (proposal.removal ? `remove:${proposal.itm8}:${proposal.ean}` : `code:${proposal.ean}`),
       (proposal) => !proposal.link,
     )
-    if (codes.length > 0 && open('CODES')) push({ messageId, kind: 'CODES', proposals: codes })
+    // Dopięcie i usunięcie to osobne pytania, także gdy przyszły w jednej odpowiedzi.
+    const [removals, links] = [codes.filter(({ removal }) => removal), codes.filter(({ removal }) => !removal)]
+    for (const proposals of [removals, links]) {
+      if (proposals.length > 0 && open('CODES')) push({ messageId, kind: 'CODES', proposals })
+    }
     const articles = fresh(
       message.articleProposals,
       (proposal) => `article:${proposal.ean ?? `${proposal.name} ${proposal.brand ?? ''}`}`,
@@ -145,6 +149,7 @@ export function pendingQuestions(messages: AssistantMessage[]): Map<string, Pend
       (request) =>
         request.status === 'DONE' &&
         !request.textsOnly &&
+        !request.removePlu &&
         !!request.createdAt &&
         Date.now() - new Date(request.createdAt).getTime() < LABELS_WINDOW_MS,
     )
@@ -188,7 +193,7 @@ const DECLINED: { kind: QuestionKind; label: string; pending: (message: Assistan
   },
   {
     kind: 'CODES',
-    label: 'dopięcie kodów',
+    label: 'zmiany kodów EAN',
     pending: (message) => message.codeProposals.some(({ link }) => !link),
   },
   {

@@ -38,6 +38,7 @@ import com.intermanage.backend.auth.entity.AppUser;
 import com.intermanage.backend.auth.repository.AppUserRepository;
 import com.intermanage.backend.common.component.HeavyQueries;
 import com.intermanage.backend.common.component.PairEan;
+import com.intermanage.backend.common.component.ReportPeriod;
 import com.intermanage.backend.common.component.ReportText;
 import com.intermanage.backend.common.component.StoreTime;
 import com.intermanage.backend.common.exception.ApiException;
@@ -70,7 +71,7 @@ import com.intermanage.backend.store.service.StoreService;
 @Service
 public class PurchasePriceComparisonService {
 
-    public static final int MAX_DAYS = 366;
+    public static final int MAX_DAYS = ReportPeriod.MAX_DAYS;
     public static final int MAX_LIMIT = 200;
     /** Rejony towaru wagowego: kody wagi są w każdym sklepie inne, więc towar łączy się ręcznie. */
     public static final Set<String> WEIGHTED_REGIONS = Set.of("32", "33", "34", "35");
@@ -305,7 +306,7 @@ public class PurchasePriceComparisonService {
             throw ApiException.badRequest("Nieprawidłowy okres");
         }
         if (ChronoUnit.DAYS.between(from, to) + 1 > MAX_DAYS) {
-            throw ApiException.badRequest("Okres może mieć najwyżej " + MAX_DAYS + " dni");
+            throw ApiException.badRequest("Okres może mieć najwyżej 5 lat");
         }
     }
 

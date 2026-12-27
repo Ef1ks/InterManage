@@ -44,7 +44,7 @@ function Orders({ storeId }: { storeId: string }) {
       <View style={{ paddingHorizontal: 20, paddingVertical: 12 }}>
         <Segmented
           options={[
-            { value: 'codes', label: `Kody do dopięcia${count(waitingCodes)}` },
+            { value: 'codes', label: `Kody EAN${count(waitingCodes)}` },
             { value: 'articles', label: `Nowe kartoteki${count(stopped)}` },
           ]}
           value={tab}

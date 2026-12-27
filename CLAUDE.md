@@ -18,6 +18,9 @@ Ten plik ma tylko zasady potrzebne w większości zadań. Szczegóły są w plik
 - Rozwijamy projekt małymi krokami, moduły biznesowe (raporty, importy Excel) dopiero na prośbę.
 - Funkcje projektujemy pod codzienną pracę supermarketu: sprzedaż, stany magazynowe, zamówienia, pracownicy, straty.
 - Przy pracy nad UI korzystamy ze skilli impeccable, emil-design-eng i apple-design. **Przy każdej pracy nad aplikacją mobilną (`mobile/`) najpierw ładujemy skill `vercel-react-native-skills`** i trzymamy się jego reguł; do animacji dochodzi `animate-expo`.
+- **Ustalenia zawsze przez grill me:** gdy ustalamy nową funkcję, zmianę zachowania albo plan, przed kodem ładujemy skill `grilling` (użytkownik wywołuje go też przez `/grill-me`) i dopytujemy rundami, z rekomendowaną odpowiedzią przy każdym pytaniu, aż użytkownik potwierdzi wspólne ustalenia. Fakty sprawdzamy sami w kodzie i dokumentacji, pytamy tylko o decyzje. Nie dotyczy prostych poleceń i poprawek, w których nie ma czego ustalać.
+- **Po każdej zmianie w `frontend/` sprawdzamy wynik w przeglądarce** skillem `agent-browser`, zanim powiemy, że gotowe (kroki: „Sprawdzanie w przeglądarce” w `docs/zasady-frontend.md`).
+- Nowych skilli szukamy skillem `find-skills`; instalujemy dopiero po zgodzie użytkownika.
 - **Commit na `main` to wdrożenie na produkcję.** Zmiany idą najpierw na gałąź `beta`.
 
 ## Uruchomienie
@@ -33,7 +36,7 @@ cd frontend && npm run build && npm run lint
 cd frontend && npm run format -- src/sciezka/Plik.tsx   # Prettier: tylko zmienione pliki, nigdy całe src
 ```
 
-**Dane do sprawdzania:** pytania o dane (czego brakuje, co jest w bazie) sprawdzamy w bazie z `backend/.env` ze zmiennych z końcówką `_PROD` (`DB_URL_PROD`, `DB_USERNAME_PROD`, `DB_PASSWORD_PROD`), nie w lokalnym Dockerze ani w bazie z samego `DB_URL` (`intermanage` to stara kopia). To baza produkcyjna (`intermanage_prod` na 192.168.33.110), więc tylko zapytania do odczytu (`select`, najlepiej w `begin read only`), bez zmian danych i bez uruchamiania na niej migracji. Przykład: `docker exec -e PGPASSWORD=… intermanage-postgres psql -h 192.168.33.110 -U intermanage_prod -d intermanage_prod -c "…"`.
+**Dane do sprawdzania:** pytania o dane (czego brakuje, co jest w bazie) sprawdzamy w bazie z `backend/.env` ze zmiennych z końcówką `_PROD` (`DB_URL_PROD`, `DB_USERNAME_PROD`, `DB_PASSWORD_PROD`), nie w lokalnym Dockerze ani w bazie z samego `DB_URL` (`intermanage_beta` to beta, na niej robimy testy). To baza produkcyjna (`intermanage_prod` na 192.168.33.110), więc tylko zapytania do odczytu (`select`, najlepiej w `begin read only`), bez zmian danych i bez uruchamiania na niej migracji. Przykład: `docker exec -e PGPASSWORD=… intermanage-postgres psql -h 192.168.33.110 -U intermanage_prod -d intermanage_prod -c "…"`.
 
 ## Architektura w skrócie
 

@@ -69,7 +69,7 @@ public class ScaleCodeService {
     /** Najnowsze nieanulowane zlecenie kodu 24 do artykułu (też dopięte, zanim przyjdzie w multikodach). */
     public ProductCodeLink orderedStoreCode(UUID storeId, String itm8) {
         return links.findActiveByItm8(storeId, itm8).stream()
-                .filter(link -> ScaleCode.isStoreCode(link.getEan())).findFirst().orElse(null);
+                .filter(link -> !link.isRemoval() && ScaleCode.isStoreCode(link.getEan())).findFirst().orElse(null);
     }
 
     /**

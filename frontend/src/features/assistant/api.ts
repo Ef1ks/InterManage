@@ -94,6 +94,8 @@ export type AssistantMessage = {
   photos: string[]
   /** Id skanów PDF przy pytaniu. */
   documents: string[]
+  /** Pozostałe pliki przy pytaniu (Excel, Word, CSV…), do pobrania. */
+  files: { id: string; name: string }[]
   articles: AssistantArticle[]
   codeProposals: CodeProposal[]
   articleProposals: ArticleProposal[]
@@ -135,7 +137,17 @@ export type AssistantReply = {
 
 /** Szybkie polecenie z kodem: liczy je serwer, bez pytania modelu AI. */
 export type QuickCommand =
-  'ARTICLE' | 'SALES' | 'PURCHASES' | 'LINK' | 'PROMO_CODES' | 'PLU' | 'PRICE' | 'PROMOTION' | 'SALE_FIX' | 'BLOCK'
+  | 'ARTICLE'
+  | 'SALES'
+  | 'PURCHASES'
+  | 'LINK'
+  | 'DELETE_CODE'
+  | 'PROMO_CODES'
+  | 'PLU'
+  | 'PRICE'
+  | 'PROMOTION'
+  | 'SALE_FIX'
+  | 'BLOCK'
 
 /** Pola zależne od polecenia; `weighed`, `pack`, `move`, `unblock` i `vatPercent` to odpowiedzi na pytanie serwera. */
 export type QuickRequest = {

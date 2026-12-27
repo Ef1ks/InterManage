@@ -31,6 +31,59 @@ export type Release = {
 
 export const CHANGELOG: Release[] = [
   {
+    date: '2026-12-25',
+    changes: [
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Kalendarz',
+        text: 'Przy wyborze daty kalendarz pokazuje po lewej numery tygodni.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Napisz „usuń ten kod EAN” albo użyj szybkiego polecenia. Gdy kod jest priorytetowy, priorytet przejdzie najpierw na inny kod artykułu. Gdy to jedyny kod, a stan wynosi 0, asystent zapyta, czy usunąć cały artykuł.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Asystent usuwa sam kod PLU, bez zakładania nowego, i czyści Kartę PLU: skład, producenta, przechowywanie, termin albo wszystko naraz.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Do pytania można dodać dowolny plik: Excel, Word, CSV, PDF, zdjęcie, a nawet archiwum z kilkoma plikami.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Artykuły',
+        text: 'Artykuł założony dzisiaj działa od razu jak każdy inny, bez czekania na raport kartoteki: PLU, promocje, ceny, cenówki, naprawa karty, przeniesienia stanu i protokoły, z asystenta i ręcznie.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Raporty',
+        text: 'Raporty i asystent liczą okres do 5 lat (dotąd najwyżej rok).',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Promocje',
+        text: '„Ustaw promocje” nie pokazuje już błędu, gdy na liście są same artykuły czekające na raport kartoteki.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja mobilna',
+        topic: 'Asystent AI',
+        text: 'Usuwanie kodów EAN i PLU, czyszczenie Karty PLU i dowolne pliki przy pytaniu, tak jak na komputerze.',
+      },
+    ],
+  },
+  {
     date: '2026-12-24',
     changes: [
       {

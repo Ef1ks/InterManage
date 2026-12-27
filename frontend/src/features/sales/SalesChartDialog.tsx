@@ -318,8 +318,8 @@ function ChartBody({
     from: addDays(lastSaleDate, -(shift + rangeDays - 1)),
     to: addDays(lastSaleDate, -shift),
   }
-  // Pobieramy też okres przed widocznym (i po nim, gdy jest przesunięty), żeby przy przeciąganiu słupki już były;
-  // serwer przyjmuje najwyżej 366 dni, więc rok przeciąga się bez zapasu (dni dociągają się po puszczeniu).
+  // Pobieramy też okres przed widocznym (i po nim, gdy jest przesunięty), żeby przy przeciąganiu słupki już były.
+  // Najwyżej rok naraz, żeby odpowiedź była szybka: rok przeciąga się bez zapasu (dni dociągają się po puszczeniu).
   const spare = Math.min(rangeDays, Math.floor((366 - rangeDays) / 2 / rangeStep) * rangeStep)
   const fetched: DateRange = {
     from: addDays(range.from, -spare),

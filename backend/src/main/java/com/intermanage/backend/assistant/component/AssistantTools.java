@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -60,6 +61,7 @@ import com.intermanage.backend.nomenclature.dto.NomenclatureOption;
 import com.intermanage.backend.plucard.component.PluLabelReader;
 import com.intermanage.backend.plucard.component.PluText;
 import com.intermanage.backend.plucard.dto.ArticlePlu;
+import com.intermanage.backend.plucard.entity.PluCardField;
 import com.intermanage.backend.plucard.service.PluCodeService;
 import com.intermanage.backend.product.dto.ProductCodeLinkResponse;
 import com.intermanage.backend.product.dto.ProductListItem;
@@ -69,6 +71,7 @@ import com.intermanage.backend.product.entity.Product;
 import com.intermanage.backend.product.repository.ProductRepository;
 import com.intermanage.backend.product.service.ProductCatalogService;
 import com.intermanage.backend.product.service.ProductCodeLinkService;
+import com.intermanage.backend.promotion.component.ArticleLookup;
 import com.intermanage.backend.promotion.dto.PromotionDraft;
 import com.intermanage.backend.promotion.service.PromotionRequestService;
 import com.intermanage.backend.salefix.dto.SaleFixDraft;
@@ -280,7 +283,7 @@ public class AssistantTools {
         /** Pliki z tego pytania: zdjęcia (też etykieta, z której Karta PLU dostaje skład) i skany PDF. */
         public void photos(List<AssistantPhotoReader.Photo> current) {
             scans = current == null ? List.of() : List.copyOf(current);
-            photos = scans.stream().filter(photo -> !AssistantPhotos.isPdf(photo)).toList();
+            photos = scans.stream().filter(AssistantPhotos::isImage).toList();
         }
 
         private List<AssistantArticle.Loss> article(String itm8) {
@@ -399,6 +402,7 @@ public class AssistantTools {
     private final AssistantDocumentReader documentReader;
     private final TransferArticles matching;
     private final StoreProtocolService protocols;
+    private final ArticleLookup lookup;
     private final List<Tool> tools;
 
     public AssistantTools(ProductCatalogService catalog, ProductRepository products, SalesReportService salesReports,
@@ -409,7 +413,8 @@ public class AssistantTools {
             ArticleDeletionService articleDeletions, TransferNoteService transferNotes,
             TransferNoteScanService transferScans, TransferSourceService transferSources,
             TransferStores transferStores, AssistantDocumentReader documentReader, TransferArticles matching,
-            StoreProtocolService protocols) {
+            StoreProtocolService protocols, ArticleLookup lookup) {
+        this.lookup = lookup;
         this.protocols = protocols;
         this.documentReader = documentReader;
         this.matching = matching;
@@ -477,6 +482,17 @@ public class AssistantTools {
                                 "pack", number("Opakowanie wybrane przez osobę, gdy narzędzie zwróciło packChoice "
                                         + "(np. 1 = cały 4-pak, 0.25 = pojedyncza sztuka)")), "itm8", "ean"),
                         STORE, this::proposeCodeLink),
+                new Tool("propose_code_delete",
+                        "Pokazuje nad polem tekstu propozycję usunięcia kodów EAN z artykułów (sam kod, artykuł zostaje). "
+                                + "Niczego nie zapisuje. Wszystkie kody w jednym wywołaniu. Gdy kod jest priorytetowy, "
+                                + "priorytet przejdzie na newPriority. Gdy to jedyny kod artykułu (onlyCode) i stan "
+                                + "wynosi 0, narzędzie samo pokazuje pytanie o usunięcie całego artykułu; przy innym "
+                                + "stanie zwraca błąd z podpowiedzią.",
+                        object(Map.of("items", Map.of("type", "array", "description", "Kody do usunięcia", "items",
+                                object(Map.of("ean", string("Kod EAN do usunięcia, same cyfry (też kod wagi 24…)"),
+                                        "article", string("ITM8 albo inny EAN artykułu, gdy kod ma kilka artykułów; "
+                                                + "puste = jedyny artykuł z tym kodem")), "ean"))), "items"),
+                        STORE, this::proposeCodeDelete),
                 new Tool("propose_promo_codes",
                         "Pokazuje nad polem tekstu propozycję dodania artykułowi kodów promocyjnych (multikodów "
                                 + "przeceny) z przyciskiem zatwierdzenia. Niczego nie zapisuje. Kod promocyjny to kod "
@@ -515,9 +531,15 @@ public class AssistantTools {
                                 + "ciasta 2, reszta 1. Zmiana Karty PLU artykułu, który ma już kod PLU („zmień skład”, "
                                 + "„zmień producenta”, „zmień przechowywanie”, „termin przydatności 7 dni”): podaj tylko "
                                 + "pola, które osoba chce zmienić (jedno, kilka albo wszystkie); reszta zostaje bez "
-                                + "zmian, a numer PLU i jednostka (też na sztuki) się nie zmieniają: o wagę nie pytaj. Tekst ze zdjęcia etykiety też zmienia kartę.",
-                        object(Map.of("itm8", string("ITM8 artykułu naszego sklepu (z find_articles) albo EAN"),
+                                + "zmian, a numer PLU i jednostka (też na sztuki) się nie zmieniają: o wagę nie pytaj. Tekst ze zdjęcia etykiety też zmienia kartę. "
+                                + "„Wyczyść Karty PLU”, „usuń skład”: podaj pola w clear. „Usuń PLU” bez nowego: remove = true.",
+                        object(properties("itm8", string("ITM8 artykułu naszego sklepu (z find_articles) albo EAN"),
                                 "replace", bool("Osoba chce usunąć obecny kod PLU i założyć go od nowa"),
+                                "remove", bool("Osoba chce tylko usunąć kod PLU, bez zakładania nowego"),
+                                "clear", Map.of("type", "array", "description", "Pola Karty PLU do wyczyszczenia "
+                                        + "(mają zostać puste): composition = skład, producer = producent, storage = "
+                                        + "przechowywanie, shelf_life = termin, all = wszystkie", "items",
+                                        enumOf("Pole", "composition", "producer", "storage", "shelf_life", "all")),
                                 "composition", string("Nowy skład (pole Zestaw) dokładnie tak, jak podała osoba; "
                                         + "puste = bez zmian"),
                                 "producer", string("Nowy producent; puste = bez zmian"),
@@ -651,7 +673,7 @@ public class AssistantTools {
                                 "itm8"),
                         ARTICLE_STATS, this::articleDetails),
                 new Tool("article_sales",
-                        "Sprzedaż artykułu w okresie (najwyżej " + ReportPeriod.MAX_DAYS + " dni): ilość, sprzedaż "
+                        "Sprzedaż artykułu w okresie (najwyżej 5 lat): ilość, sprzedaż "
                                 + "brutto i netto, koszt zakupu FIFO, marża zł i % od sprzedaży brutto, średnia cena, "
                                 + "straty (likwidacje) w zł i % sprzedaży brutto. group_by dzieli okres na dni, tygodnie albo "
                                 + "miesiące.",
@@ -686,7 +708,7 @@ public class AssistantTools {
                                         + "podaj tylko, gdy osoba o tym napisała")), "kind", "items"),
                         DATA_ENTRY, this::proposeProtocol),
                 new Tool("read_document",
-                        "Odczytuje dokument z plików tego pytania (PDF, zdjęcie): WZ, wydanie dostawcy, faktura, lista "
+                        "Odczytuje dokument z plików tego pytania (PDF, zdjęcie, Excel, Word, CSV): WZ, wydanie dostawcy, faktura, lista "
                                 + "gratisów, kartka z towarami. Zwraca pozycje i artykuły z kartoteki; niczego nie "
                                 + "zakłada ani nie proponuje, z wynikiem robisz to, o co prosi osoba. article = "
                                 + "artykuł pewny, candidates = podobne, gdy pewnego nie ma, quantity = liczba z "
@@ -726,8 +748,8 @@ public class AssistantTools {
                         object(Map.of("query", string("Fragment nazwy albo kod")), "query"),
                         STORE, this::findNomenclature),
                 new Tool("group_sales",
-                        "Sprzedaż całego sklepu albo pozycji nomenklatury w okresie (najwyżej " + ReportPeriod.MAX_DAYS
-                                + " dni): ilość, sprzedaż brutto i netto, koszt FIFO, marża zł i %, straty. Bez "
+                        "Sprzedaż całego sklepu albo pozycji nomenklatury w okresie (najwyżej 5 "
+                                + "lat): ilość, sprzedaż brutto i netto, koszt FIFO, marża zł i %, straty. Bez "
                                 + "nomenclature = cały sklep. group_by jak w article_sales.",
                         object(Map.of("nomenclature", string("Kod rejonu, rodziny albo podrodziny; puste = cały sklep"),
                                 "from", string("Pierwszy dzień, RRRR-MM-DD"),
@@ -877,8 +899,9 @@ public class AssistantTools {
     private List<Map<String, Object>> newArticles(Call call, String query) {
         return codeLinks.newArticles(call.storeId(), query).stream().map(article -> fields("ean", article.articleEan(),
                 "name", article.name(), "brand", article.brand(), "info", "Nowy artykuł: założony w programie sklepu "
-                        + "po ostatnim raporcie kartoteki, ITM8 jeszcze nie znamy. Kody dopina się do niego od razu "
-                        + "przez propose_code_link albo propose_promo_codes, z jego EAN-em zamiast ITM8")).toList();
+                        + "po ostatnim raporcie kartoteki, ITM8 jeszcze nie znamy. Wszystkie zlecenia (kody, PLU, "
+                        + "ceny, promocje, naprawa karty, stany, protokoły) robi się na nim od razu, z jego EAN-em "
+                        + "zamiast ITM8")).toList();
     }
 
     private Found searchRelaxed(UUID storeId, String query) {
@@ -999,10 +1022,18 @@ public class AssistantTools {
         return fields("ean", ean, "assignedTo", owners, "waitingLink",
                 link == null || link.status() == ProductCodeLinkResponse.Status.DONE ? null
                         : fields("itm8", link.itm8(), "name", link.name()),
+                "waitingRemoval", waitingRemoval(call, ean),
                 "newArticle", codeLinks.newArticle(call.storeId(), ean) == null ? null : newArticles(call, ean),
                 "otherStores", elsewhere,
                 "matchingArticles", matches.exact().isEmpty() ? null : matches.exact(),
                 "similarCodes", owners.isEmpty() ? similar(call, ean, matches.near()) : null);
+    }
+
+    /** Artykuł, z którego kod czeka na usunięcie; {@code null} = nie czeka. */
+    private String waitingRemoval(Call call, String ean) {
+        ProductCodeLinkResponse removal = codeLinks.removalsByEans(call.storeId(), List.of(ean)).get(ean);
+        return removal == null || removal.status() == ProductCodeLinkResponse.Status.DONE ? null
+                : removal.name() + " (ITM8 " + removal.itm8() + ")";
     }
 
     /** Podobne kody naszej kartoteki z bliskimi kodami z całej sieci; od najdłuższego wspólnego początku. */
@@ -1088,6 +1119,7 @@ public class AssistantTools {
         boolean noDeposit = call.flag("without_deposit");
         Boolean hasDeposit = product.isNew() ? null : product.depositCode() != null && product.depositCode() > 0;
         List<AssistantCodeProposal> proposals = call.context.proposals;
+        proposals.removeIf(proposal -> proposal.removes() && proposal.ean().equals(ean));
         boolean repeated = proposals.stream()
                 .anyMatch(proposal -> proposal.itm8().equals(product.itm8()) && proposal.ean().equals(ean));
         if (!repeated) {
@@ -1114,6 +1146,74 @@ public class AssistantTools {
                 "articleHasDeposit", hasDeposit, "withoutDeposit", noDeposit,
                 "pack", packs.size() > 1 ? pack : null, "pointedByPerson", manual ? true : null,
                 "movedFrom", movedFrom);
+    }
+
+    private Object proposeCodeDelete(Call call) {
+        JsonNode items = call.args.path("items");
+        if (!items.isArray() || items.isEmpty()) {
+            throw new ToolError("Brak kodów (items)");
+        }
+        List<Map<String, Object>> results = new ArrayList<>();
+        for (JsonNode node : items) {
+            Call item = new Call(node, call.context);
+            try {
+                results.add(codeDelete(call, item.required("ean"), item.text("article")));
+            } catch (ToolError | ApiException e) {
+                results.add(fields("ean", item.text("ean"), "error", e.getMessage()));
+            }
+        }
+        return fields("items", results);
+    }
+
+    private Map<String, Object> codeDelete(Call call, String ean, String article) {
+        ProductCodeLinkService.RemovalPlan plan = codeLinks.removalPlan(call.storeId(), ean, article);
+        ProductCodeLinkService.Target product = plan.article();
+        if (plan.only()) {
+            BigDecimal stock = plan.stock();
+            if (stock != null && stock.signum() != 0) {
+                throw new ToolError("Kod " + plan.ean() + " to jedyny kod artykułu " + product.name() + ", a stan to "
+                        + plainNumber(stock) + ". Artykuł nie może zostać bez kodu, a ze stanem się go nie usuwa: "
+                        + "najpierw przenieś stan na inny artykuł (propose_stock_transfer) albo dopnij mu inny kod");
+            }
+            ArticleDeletionDraft draft = articleDeletions.draft(call.storeId(), product.itm8(), null, List.of());
+            List<AssistantDeleteProposal> deletions = call.context.deletions;
+            deletions.removeIf(other -> other.deletion().itm8().equals(draft.itm8()));
+            limit(deletions.size());
+            deletions.add(new AssistantDeleteProposal(UUID.randomUUID(), draft, null));
+            call.context.calls.add(new AssistantToolCall("propose_code_delete", "Kod " + plan.ean()
+                    + " to jedyny kod artykułu " + product.name() + ": pytanie o usunięcie artykułu"));
+            return fields("shown", true, "ean", plan.ean(), "itm8", product.itm8(), "name", product.name(), "onlyCode",
+                    true, "stock", stock, "info", "To jedyny kod artykułu, więc nad polem tekstu jest pytanie o "
+                            + "usunięcie całego artykułu." + (stock == null ? " Stanu nie znamy: artykułu nie ma "
+                                    + "jeszcze w raporcie kartoteki." : ""),
+                    "warnings", draft.warnings().isEmpty() ? null : draft.warnings());
+        }
+        List<AssistantCodeProposal> proposals = call.context.proposals;
+        // Priorytet nie może przejść na kod, który znika w tej samej odpowiedzi.
+        Set<String> removed = proposals.stream()
+                .filter(other -> other.removes() && other.itm8().equals(product.itm8())
+                        && !other.ean().equals(plan.ean()))
+                .map(other -> digits(other.ean())).collect(Collectors.toSet());
+        List<String> left = plan.others().stream().filter(other -> !removed.contains(other)).toList();
+        if (left.isEmpty()) {
+            throw new ToolError("Po usunięciu tych kodów artykuł " + product.name() + " nie miałby żadnego. Zostaw "
+                    + "jeden kod albo usuń cały artykuł (propose_article_delete)");
+        }
+        String newPriority = plan.priority() ? "0".repeat(Math.max(0, ITM8_LENGTH - left.getFirst().length()))
+                + left.getFirst() : null;
+        proposals.removeIf(other -> other.removes() && other.ean().equals(plan.ean()));
+        limit(proposals.stream().filter(AssistantCodeProposal::removes).count());
+        proposals.add(new AssistantCodeProposal(product.itm8(), product.name(), product.brand(), plan.ean(), null, null,
+                null, null, null, product.isNew() ? true : null, true, newPriority, null));
+        call.context.calls.add(new AssistantToolCall("propose_code_delete", "Propozycja: usunięcie kodu " + plan.ean()
+                + " z artykułu " + product.name()
+                + (newPriority == null ? "" : ", priorytet na " + newPriority)));
+        return fields("shown", true, "ean", plan.ean(), "itm8", product.itm8(), "name", product.name(), "priority",
+                plan.priority(), "newPriority", newPriority);
+    }
+
+    private static String digits(String code) {
+        return code == null ? "" : code.replaceAll("\\D", "").replaceFirst("^0+", "");
     }
 
     private Object proposePromoCodes(Call call) {
@@ -1504,9 +1604,14 @@ public class AssistantTools {
         if (!context.transferNotes.isEmpty()) {
             throw new ToolError("Te pliki są już odczytane, szkic MM powstał");
         }
+        List<AssistantPhotoReader.Photo> pages = context.scans.stream().filter(scan -> scan.text() == null).toList();
+        if (pages.isEmpty()) {
+            throw new ToolError("To nie skan formularza, tylko plik z tekstem: MM zrób przez update_transfer_note z "
+                    + "towarami z jego treści");
+        }
         List<TransferNoteResponse> drafts;
         try {
-            drafts = transferScans.read(call.storeId(), context.scans.stream()
+            drafts = transferScans.read(call.storeId(), pages.stream()
                     .map(scan -> new OrderFormReader.Scan(scan.content(), scan.contentType())).toList(),
                     context.principal);
         } catch (GeminiJsonClient.Unavailable e) {
@@ -1773,8 +1878,7 @@ public class AssistantTools {
      * w Karcie PLU ze zdjęcia, zużycie jako odczyt etykiety).
      */
     private Object proposePluCode(Call call) {
-        Product product = products.findByStoreIdAndItm8(call.storeId(), itm8(call))
-                .orElseThrow(() -> new ToolError("W kartotece nie ma tego artykułu"));
+        Product product = product(call);
         String scale = pluCodes.scaleCode(call.storeId(), product);
         ArticlePlu current = pluCodes.article(call.storeId(), product);
         String plu = current == null || current.pluCode() == null ? "" : current.pluCode();
@@ -1786,13 +1890,34 @@ public class AssistantTools {
         }
         AssistantPhotoReader.Photo photo = labelPhoto(call);
         boolean withPhoto = photo != null;
+        if (call.flag("remove")) {
+            return pluRemoval(call, product, scale, plu);
+        }
         boolean replace = call.flag("replace");
+        Set<PluCardField> clear = clearFields(call);
         String givenComposition = cut(PluText.composition(call.text("composition"), null), 500);
         String givenProducer = cut(PluText.clean(call.text("producer"), PluText.PRODUCER_LENGTH), 100);
         String givenStorage = cut(PluText.clean(call.text("storage"), PluText.STORAGE_LENGTH), 100);
         Integer givenShelfLife = shelfLifeDays(call);
+        // Nowa treść pola wygrywa z jego wyczyszczeniem.
+        if (givenComposition != null) {
+            clear.remove(PluCardField.COMPOSITION);
+        }
+        if (givenProducer != null) {
+            clear.remove(PluCardField.PRODUCER);
+        }
+        if (givenStorage != null) {
+            clear.remove(PluCardField.STORAGE);
+        }
+        if (givenShelfLife != null) {
+            clear.remove(PluCardField.SHELF_LIFE);
+        }
+        if (!clear.isEmpty() && (plu.isEmpty() || scale == null)) {
+            return fields("shown", false, "itm8", product.getItm8(), "name", product.getName(), "info",
+                    "Artykuł nie ma u nas kodu PLU, więc nie ma Karty PLU do wyczyszczenia.");
+        }
         boolean withTexts = givenComposition != null || givenProducer != null || givenStorage != null
-                || givenShelfLife != null;
+                || givenShelfLife != null || !clear.isEmpty();
         if (replace && (plu.isEmpty() || scale == null)) {
             return fields("shown", false, "itm8", product.getItm8(), "name", product.getName(), "info",
                     "Nie ma czego usuwać: artykuł nie ma u nas kodu PLU na kodzie 24. Gdy osoba chce go założyć, "
@@ -1803,7 +1928,7 @@ public class AssistantTools {
             return fields("shown", false, "itm8", product.getItm8(), "name", product.getName(), "pluCode", plu,
                     "scaleCode", scale, "info", "Artykuł ma już kod PLU " + plu + ". Nowy nie jest potrzebny; gdy osoba chce go usunąć "
                             + "i założyć od nowa (np. zła sekcja wagi), wywołaj z replace = true. Skład, producenta, "
-                            + "przechowywanie albo termin zmienisz, podając je w composition, producer, storage, "
+                            + "przechowywanie albo termin zmienisz (albo wyczyścisz przez clear), podając je w composition, producer, storage, "
                             + "shelf_life_days (albo zdjęciem etykiety razem z prośbą).");
         }
         String unit = product.getUnit() == null ? "" : product.getUnit().strip().toLowerCase(Locale.ROOT);
@@ -1854,14 +1979,18 @@ public class AssistantTools {
             producer = givenProducer != null ? givenProducer : producer;
             storage = givenStorage != null ? givenStorage : storage;
             shelfLife = givenShelfLife != null ? givenShelfLife : shelfLife;
-            if (edit && composition == null && producer == null && storage == null && shelfLife == null) {
+            composition = clear.contains(PluCardField.COMPOSITION) ? null : composition;
+            producer = clear.contains(PluCardField.PRODUCER) ? null : producer;
+            storage = clear.contains(PluCardField.STORAGE) ? null : storage;
+            shelfLife = clear.contains(PluCardField.SHELF_LIFE) ? null : shelfLife;
+            if (edit && clear.isEmpty() && composition == null && producer == null && storage == null && shelfLife == null) {
                 return fields("shown", false, "itm8", product.getItm8(), "name", product.getName(), "pluCode", plu,
                         "info", note != null ? note : "Nie ma nic do zmiany na Karcie PLU: podaj nowy skład, "
                                 + "producenta, przechowywanie albo termin.");
             }
             proposal = new AssistantPluProposal(UUID.randomUUID(), product.getItm8(), product.getName(),
                     product.getBrand(), scale, composition, producer, storage, shelfLife, null,
-                    replace ? plu : null, pluCodes.section(product), edit ? plu : null);
+                    replace ? plu : null, pluCodes.section(product), edit ? plu : null, Set.copyOf(clear), null);
             proposals.add(proposal);
             call.context.calls.add(new AssistantToolCall("propose_plu_code", (edit
                     ? "Propozycja: zmiana Karty PLU " + plu + " artykułu " + product.getName()
@@ -1875,7 +2004,42 @@ public class AssistantTools {
         return fields("shown", true, "itm8", product.getItm8(), "name", product.getName(), "scaleCode",
                 scale == null ? "wolny kod 24 dopnie się najpierw" : scale, "compositionFromPhoto",
                 proposal.composition() != null && withPhoto, "scaleSection", proposal.section(), "deletesPlu",
-                proposal.replacedPlu(), "editsPluCard", proposal.editedPlu(), "info", note);
+                proposal.replacedPlu(), "editsPluCard", proposal.editedPlu(), "clears",
+                proposal.clear().isEmpty() ? null : proposal.clear(), "info", note);
+    }
+
+    /** Samo usunięcie kodu PLU: kod 24 i jednostka artykułu zostają. */
+    private Object pluRemoval(Call call, Product product, String scale, String plu) {
+        if (plu.isEmpty() || scale == null) {
+            return fields("shown", false, "itm8", product.getItm8(), "name", product.getName(), "info",
+                    "Nie ma czego usuwać: artykuł nie ma u nas kodu PLU.");
+        }
+        List<AssistantPluProposal> proposals = call.context.pluCodes;
+        proposals.removeIf(other -> other.itm8().equals(product.getItm8()));
+        limit(proposals.size());
+        proposals.add(new AssistantPluProposal(UUID.randomUUID(), product.getItm8(), product.getName(),
+                product.getBrand(), scale, null, null, null, null, null, null, pluCodes.section(product), null,
+                Set.of(), plu));
+        call.context.calls.add(new AssistantToolCall("propose_plu_code",
+                "Propozycja: usunięcie kodu PLU " + plu + " artykułu " + product.getName()));
+        return fields("shown", true, "itm8", product.getItm8(), "name", product.getName(), "removesPlu", plu,
+                "info", "Po usunięciu waga nie wydrukuje etykiety tego artykułu, dopóki nie dostanie nowego kodu PLU.");
+    }
+
+    private static Set<PluCardField> clearFields(Call call) {
+        Set<PluCardField> result = EnumSet.noneOf(PluCardField.class);
+        for (JsonNode field : call.args.path("clear")) {
+            switch (field.asString("").toLowerCase(Locale.ROOT)) {
+                case "composition" -> result.add(PluCardField.COMPOSITION);
+                case "producer" -> result.add(PluCardField.PRODUCER);
+                case "storage" -> result.add(PluCardField.STORAGE);
+                case "shelf_life" -> result.add(PluCardField.SHELF_LIFE);
+                case "all" -> result.addAll(EnumSet.allOf(PluCardField.class));
+                default -> throw new ToolError("Pola do wyczyszczenia (clear): composition, producer, storage, "
+                        + "shelf_life, all");
+            }
+        }
+        return result;
     }
 
     /** Termin przydatności podany przez osobę; poza 1-999 = błąd dla modelu. */
@@ -1916,11 +2080,19 @@ public class AssistantTools {
             throw new ToolError("W pytaniu jest " + photos.size() + " zdjęć: podaj w photo numer zdjęcia z etykietą tego "
                     + "artykułu albo without_photo = true, gdy żadne go nie pokazuje");
         }
-        int index = number.isNumber() ? number.asInt() : 1;
-        if (index < 1 || index > photos.size()) {
-            throw new ToolError("Nie ma zdjęcia " + index + ", w pytaniu jest ich " + photos.size());
+        if (!number.isNumber()) {
+            return photos.getFirst();
         }
-        return photos.get(index - 1);
+        // Numery z rozmowy liczą wszystkie pliki pytania, też PDF i Excel.
+        int index = number.asInt();
+        if (index < 1 || index > call.context.scans.size()) {
+            throw new ToolError("Nie ma zdjęcia " + index + ", w pytaniu jest plików: " + call.context.scans.size());
+        }
+        AssistantPhotoReader.Photo chosen = call.context.scans.get(index - 1);
+        if (!photos.contains(chosen)) {
+            throw new ToolError("Plik " + index + " to nie zdjęcie etykiety");
+        }
+        return chosen;
     }
 
     /** Pusty tekst = brak. */
@@ -1975,6 +2147,18 @@ public class AssistantTools {
     private Object articleDetails(Call call) {
         StoreSummary other = otherStore(call);
         UUID storeId = other == null ? call.storeId() : other.id();
+        Product created = other == null ? pending(call) : null;
+        if (created != null) {
+            call.context.calls.add(new AssistantToolCall("article_details", "Karta artykułu " + created.getName()));
+            Map<String, Object> result = new LinkedHashMap<>(fields("ean", created.getEan(), "name", created.getName(),
+                    "brand", created.getBrand(), "unit", created.getUnit(), "salePriceGross", created.getSalePrice(),
+                    "purchasePriceNet", created.getPurchasePrice(), "vatPercent", created.vatPercent(), "supplier",
+                    created.getSupplier(), "nomenclature", created.getNomenclature(), "info", "Nowy artykuł, założony "
+                            + "po ostatnim raporcie kartoteki: ITM8, stanu i sprzedaży jeszcze nie znamy. Zlecenia "
+                            + "przyjmują jego EAN zamiast ITM8."));
+            result.putAll(pluFields(pluCodes.article(call.storeId(), created)));
+            return result;
+        }
         String itm8 = itm8(storeId, call.required("itm8"));
         SalesArticleResponse article = salesReports.article(storeId, itm8);
         AssistantArticles.Facts facts = articles.facts(storeId, article);
@@ -2043,7 +2227,8 @@ public class AssistantTools {
         }
         breakdown(history, groupBy).ifPresent(rows -> {
             result.put("breakdown", rows);
-            breakdownTable(call, "Sprzedaż: " + name(call, itm8), groupBy, rows, history);
+            result.put("breakdownBy", grouping(history, groupBy));
+            breakdownTable(call, "Sprzedaż: " + name(call, itm8), grouping(history, groupBy), rows, history);
         });
         return result;
     }
@@ -2144,8 +2329,9 @@ public class AssistantTools {
         result.put("to", to);
         breakdown(history, call.text("group_by")).ifPresent(rows -> {
             result.put("breakdown", rows);
+            result.put("breakdownBy", grouping(history, call.text("group_by")));
             breakdownTable(call, code == null ? "Sprzedaż sklepu" : "Sprzedaż: " + nomenclatureName(call, code),
-                    call.text("group_by"), rows, history);
+                    grouping(history, call.text("group_by")), rows, history);
         });
         return result;
     }
@@ -2313,8 +2499,7 @@ public class AssistantTools {
             throw new ToolError("Data to jest wcześniejsza niż from");
         }
         if (from.plusDays(ReportPeriod.MAX_DAYS).isBefore(to.plusDays(1))) {
-            throw new ToolError("Okres może mieć najwyżej " + ReportPeriod.MAX_DAYS
-                    + " dni; podziel pytanie na krótsze okresy");
+            throw new ToolError("Okres może mieć najwyżej 5 lat; podziel pytanie na krótsze okresy");
         }
     }
 
@@ -2336,7 +2521,24 @@ public class AssistantTools {
      * daje dokładnie jeden artykuł (np. EAN).
      */
     private String itm8(Call call) {
+        if (pending(call) != null) {
+            throw new ToolError("Artykuł założono po ostatnim raporcie kartoteki: sprzedaży i dostaw nie ma jeszcze w "
+                    + "danych, będą po następnym raporcie");
+        }
         return itm8(call.storeId(), call.required("itm8"));
+    }
+
+    /** Artykuł zlecenia, także potwierdzony po ostatnim raporcie kartoteki. */
+    private Product product(Call call) {
+        Product created = pending(call);
+        return created != null ? created : products.findByStoreIdAndItm8(call.storeId(), itm8(call))
+                .orElseThrow(() -> new ToolError("W kartotece nie ma tego artykułu"));
+    }
+
+    /** Artykuł czekający na raport kartoteki, podany jego EAN-em; {@code null} = zwykły. */
+    private Product pending(Call call) {
+        String code = call.required("itm8");
+        return codeLinks.newArticle(call.storeId(), code) == null ? null : lookup.find(call.storeId(), code).product();
     }
 
     private String itm8(UUID storeId, String value) {
@@ -2379,9 +2581,20 @@ public class AssistantTools {
         return result;
     }
 
-    private static java.util.Optional<List<Map<String, Object>>> breakdown(SalesHistoryResponse history,
-            String groupBy) {
+    /** Długi okres dzieli się grubiej, niż prosił model (dni → tygodnie → miesiące), zamiast obcinać wiersze. */
+    private static String grouping(SalesHistoryResponse history, String groupBy) {
         if (groupBy == null || "none".equals(groupBy)) {
+            return null;
+        }
+        int days = history.days().size();
+        String wanted = "day".equals(groupBy) && days > ROWS_LIMIT ? "week" : groupBy;
+        return "week".equals(wanted) && days > (ROWS_LIMIT - 1) * 7 ? "month" : wanted;
+    }
+
+    private static java.util.Optional<List<Map<String, Object>>> breakdown(SalesHistoryResponse history,
+            String asked) {
+        String groupBy = grouping(history, asked);
+        if (groupBy == null) {
             return java.util.Optional.empty();
         }
         Map<LocalDate, SalesFigures> sums = new LinkedHashMap<>();
@@ -2428,6 +2641,11 @@ public class AssistantTools {
 
     private static Map<String, Object> object(Map<String, Object> properties, String... required) {
         return Map.of("type", "object", "properties", properties, "required", List.of(required));
+    }
+
+    /** Parametry, których jest więcej, niż przyjmuje {@code Map.of}. */
+    private static Map<String, Object> properties(Object... nameAndSchema) {
+        return fields(nameAndSchema);
     }
 
     private static Map<String, Object> string(String description) {

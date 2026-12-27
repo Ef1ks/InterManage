@@ -12,6 +12,18 @@ Menu, powiadomienia, okna i inne gotowe mechanizmy: `docs/moduly/frontend.md`.
   - **Paleta retilo** (tokeny w `index.css`, jasny / ciemny): tło widoku `background` (#F8F9FA / #111315), powierzchnia `card` (karty, tabele, menu), `muted` do hoverów i tła pól, `muted-foreground` tekst pomocniczy, `faint-foreground` wyciszony (placeholdery, metadane), `primary` główne przyciski (czarny / jasny, `hover:bg-primary-hover`), stany `success`, `warning`, `info`, `destructive`. Czerwień marki (`bg-brand`, `text-brand`, `brand-hover`) tylko dla znaku firmowego, aktywnych wskaźników i liczników powiadomień, nigdy dla przycisków (czerwony = błąd lub usuwanie).
   - Wszystkie żądania idą przez `lib/api.ts`, który obsługuje CSRF i zamienia ProblemDetail na `ApiError`. Błędy pól mapujemy przez `applyServerErrors`.
 
+## Sprawdzanie w przeglądarce
+
+Po każdej zmianie w `frontend/`, przed zgłoszeniem, że gotowe:
+
+1. Ładujemy skill `agent-browser` i `agent-browser skills get core`; każde polecenie z własną `--session`.
+2. **Testy robimy na becie:** `DB_URL` w `backend/.env` wskazuje bazę `intermanage_beta`, Docker nie jest potrzebny. Gdy backend na :8080 działa i ma potrzebny kod, wystarczy Vite; inaczej uruchamiamy własny na innym porcie (`API_PROXY_TARGET` dla Vite) z wyłączonymi mailami i automatami, jak na serwerze bety: `MAIL_HOST= MAIL_INBOX_ENABLED=false KSEF_SYNC_ENABLED=false INTAKE_AUTOMATION_ENABLED=false PRODUCT_FILE_MACRO_ENABLED=false PRICE_CONTROL_MACRO_ENABLED=false CAD_PRIORITY_MACRO_ENABLED=false MEA_CODES_MACRO_ENABLED=false DAILY_DATA_UPDATE_ENABLED=false ADMIN_ALERTS_ENABLED=false`. Przed pierwszym zapisem sprawdzamy, że `DB_URL` nadal kończy się na `intermanage_beta`.
+   **Produkcja (https://intermanage.pl) jest do sprawdzania:** wolno otworzyć ekran i obejrzeć dane, bez zapisywania, usuwania, wysyłania i uruchamiania makr. Niewdrożonej zmiany tam nie widać.
+3. Otwieramy zmieniony ekran i przechodzimy zmienioną ścieżkę tak jak pracownik: kliknięcia, formularz, zapis, błąd walidacji, pusta lista.
+4. Sprawdzamy `console`, `errors` i nieudane żądania (`network requests`), a na zrzutach ekranu wygląd: szeroki ekran i telefon, jasny i ciemny motyw.
+5. Znalezione błędy naprawiamy i sprawdzamy jeszcze raz. Na końcu zamykamy sesję i zatrzymujemy tylko serwery, które sami uruchomiliśmy.
+6. W odpowiedzi piszemy, co zostało sprawdzone. Jeśli czegoś nie dało się sprawdzić, mówimy to wprost.
+
 ## Wspólne zachowania
 
 - **Statystyki przy każdym artykule:** wiersz z artykułem (nazwa, ITM8) dostaje `features/sales/ArticleStatsButton`: ikonka otwiera okno `SalesChartDialog` w bieżącym sklepie (kartoteka, wykres, dostawy, protokoły), z własnym stanem, bez podpinania okna na stronie, i zagnieżdża się w oknie, z którego ją otwarto. Widzi ją `SALES:VIEW`, `INVENTORY:VIEW` albo `DATA_ENTRY:VIEW` (`useCanSeeArticleStats`, w API `Access.ARTICLE_STATS`). `foreign`: artykuł z innego sklepu (MM, formularz dostawcy), wtedy lokalny ITM8 `99…` nie ma przycisku, bo u nas to inny towar. `skipTab`: wiersz z polem ilości, Tab ma chodzić po polach. Krótki ITM8 (plik bazy) jest dopełniany do 13 cyfr, ale gdy wiersz ma artykuł z kartoteki, podajemy jego ITM8.

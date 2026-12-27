@@ -4,12 +4,15 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import com.intermanage.backend.agent.component.PendingLabelsMacro;
 import com.intermanage.backend.common.component.MacroSteps;
 import com.intermanage.backend.importguide.component.ReportSaveMacro;
+import com.intermanage.backend.plucard.entity.PluCardField;
+import com.intermanage.backend.product.component.PendingProduct;
 
 /**
  * Karta PLU jednego artykułu wagowego w Mercalys, składana przez serwer. Karta artykułu po EAN-ie (jednostka miary inna
@@ -90,11 +93,19 @@ public final class PluCardMacro {
      * dodatkowym kodzie pokazuje kod priorytetowy; puste = karta po {@code ean}. Pusty {@code labelFormat} = format
      * etykiety zostaje. {@code replace}: kod PLU, który już jest, makro usuwa i zakłada od nowa, a teksty Karty PLU
      * przenosi (chyba że są nowe). {@code textsOnly}: kod PLU już jest i zmieniają się tylko teksty i termin Karty
-     * PLU; jednostka karty i wiersza, typ PLU i numer zostają, a wiersz bez kodu PLU zatrzymuje makro.
+     * PLU; jednostka karty i wiersza, typ PLU i numer zostają, a wiersz bez kodu PLU zatrzymuje makro. {@code clear}:
+     * pola Karty PLU do wyczyszczenia. {@code remove}: makro tylko usuwa kod PLU.
      */
     public record Card(String ean, String name, String composition, String producer, String storage,
             Integer shelfLifeDays, String section, String labelFormat, String cardEan, String itm8,
-            boolean replace, boolean textsOnly) {
+            boolean replace, boolean textsOnly, Set<PluCardField> clear, boolean remove) {
+
+        public Card(String ean, String name, String composition, String producer, String storage,
+                Integer shelfLifeDays, String section, String labelFormat, String cardEan, String itm8,
+                boolean replace, boolean textsOnly) {
+            this(ean, name, composition, producer, storage, shelfLifeDays, section, labelFormat, cardEan, itm8,
+                    replace, textsOnly, Set.of(), false);
+        }
 
         public Card(String ean, String name, String composition, String producer, String storage,
                 Integer shelfLifeDays, String section, String labelFormat, String cardEan, String itm8,
@@ -141,7 +152,8 @@ public final class PluCardMacro {
             // Pusta karta: ITM8 tego artykułu nie uda wczytanego następnego.
             out.add(web("WEBVALUE", ITM8_FIELD, "^0*$", PAGE_TIMEOUT_MS));
             // Okna o takim numerze nigdy nie ma: sam wpis do podsumowania i przejście do linii niżej.
-            out.add("WEBIFSEEN|ahk_id 1|brak|" + done + "|0|" + OUTCOME + card.ean() + ": " + PLU);
+            out.add("WEBIFSEEN|ahk_id 1|brak|" + done + "|0|" + OUTCOME + card.ean() + ": "
+                    + (card.remove() ? "" : PLU));
             out.add("LABEL|" + done);
         }
         out.add(MacroSteps.END);
@@ -184,7 +196,10 @@ public final class PluCardMacro {
         String open = card.cardEan() == null ? ean : card.cardEan();
         // Karta po dodatkowym kodzie: sprawdzana po ITM8 artykułu, a nie po EAN-ie w polu.
         String cardCheck = card.itm8() == null ? web("WEBVALUE", EAN_FIELD, eanValue)
-                : web("WEBVALUE", ITM8_FIELD, "^0*" + card.itm8().strip().replaceFirst("^0+", "") + "$");
+                : web("WEBVALUE", identity(card), "^0*" + card.itm8().strip().replaceFirst("^0+", "") + "$");
+        if (card.remove()) {
+            return remove(card, open, cardCheck, eanValue, suffix);
+        }
         if (card.textsOnly()) {
             return textsOnly(card, open, cardCheck, eanValue);
         }
@@ -282,14 +297,50 @@ public final class PluCardMacro {
         out.add("WEBDIALOG|" + DIALOG + "|" + KEEP_TEXT + "|Non|" + AFTER_CONFIRM_MS);
         out.addAll(openRow(ean, eanValue));
         out.add(web("WEBVALUE", PLU_FIELD, "^0*%" + OLD_PLU + "%$"));
-        out.add(web("WEBCLICK", DELETE_PLU));
-        out.add(web("WEBWAIT", DIALOG, "Oui", DELETE_QUESTION, PAGE_TIMEOUT_MS));
-        out.add(web("WEBCLICK", DIALOG, "Oui"));
-        out.add("SLEEP|" + AFTER_CONFIRM_MS);
-        out.add(web("WEBVALUE", PLU_FIELD, "^0?$", PAGE_TIMEOUT_MS));
+        out.addAll(clickDelete());
         // Wiersz jeszcze raz: nowy kod zaczyna od wczytanych szczegółów.
         out.addAll(openRow(ean, eanValue));
         return out;
+    }
+
+    private static List<String> clickDelete() {
+        return List.of(
+                web("WEBCLICK", DELETE_PLU),
+                web("WEBWAIT", DIALOG, "Oui", DELETE_QUESTION, PAGE_TIMEOUT_MS),
+                web("WEBCLICK", DIALOG, "Oui"),
+                "SLEEP|" + AFTER_CONFIRM_MS,
+                web("WEBVALUE", PLU_FIELD, "^0?$", PAGE_TIMEOUT_MS));
+    }
+
+    /**
+     * Samo usunięcie kodu PLU: karta artykułu, „Kod EAN13”, wiersz, „Usuń PLU”, Powrót, ZER. Kod wagi i jednostka
+     * zostają. Wiersz bez kodu PLU (usunięty już ręcznie) to też koniec z powodzeniem.
+     */
+    private static List<String> remove(Card card, String open, String cardCheck, String eanValue, String suffix) {
+        String gone = "bez-plu" + suffix;
+        List<String> out = new ArrayList<>(List.of(
+                "# Usunięcie kodu PLU (bez nowego)",
+                web("WEBKEY", EAN_FIELD, "^a" + open + "{Enter}"),
+                web("WEBVALUE", ITM8_FIELD, "^0*[1-9]\\d*$", PAGE_TIMEOUT_MS),
+                cardCheck,
+                web("WEBWAIT", EAN_CODES, "", PAGE_TIMEOUT_MS),
+                web("WEBCLICK", EAN_CODES)));
+        out.addAll(openRow(card.ean(), eanValue));
+        out.add(web("WEBIFVALUE", PLU_FIELD, "^0*[1-9]\\d{0,3}$", gone, 1000));
+        out.addAll(clickDelete());
+        out.addAll(List.of(
+                "LABEL|" + gone,
+                web("WEBCLICK", BACK),
+                "WEBDIALOG|" + DIALOG + "|" + KEEP_TEXT + "|Non|" + AFTER_CONFIRM_MS,
+                web("WEBWAIT", RESET, "", PAGE_TIMEOUT_MS),
+                web("WEBCLICK", RESET),
+                web("WEBVALUE", EAN_FIELD, "^$", PAGE_TIMEOUT_MS)));
+        return out;
+    }
+
+    /** Pole, po którym poznaje się kartę: artykuł sprzed raportu kartoteki nie ma u nas ITM8, więc jego EAN. */
+    private static String identity(Card card) {
+        return PendingProduct.isPending(card.itm8(), card.cardEan()) ? EAN_FIELD : ITM8_FIELD;
     }
 
     /** Nowy kod PLU z sekcji wagi, Karta PLU, tekst dowolny i format etykiety; kończy na karcie artykułu. */
@@ -320,7 +371,7 @@ public final class PluCardMacro {
                 web("WEBCLICK", BACK),
                 web("WEBWAIT", LABEL_FORMAT, "", PAGE_TIMEOUT_MS),
                 card.itm8() == null ? web("WEBVALUE", EAN_FIELD, "^" + ean + "$", PAGE_TIMEOUT_MS)
-                        : web("WEBVALUE", ITM8_FIELD, "^0*" + card.itm8().strip().replaceFirst("^0+", "") + "$",
+                        : web("WEBVALUE", identity(card), "^0*" + card.itm8().strip().replaceFirst("^0+", "") + "$",
                                 PAGE_TIMEOUT_MS)));
         if (card.labelFormat() != null && !card.labelFormat().isBlank()) {
             out.addAll(List.of(
@@ -375,12 +426,14 @@ public final class PluCardMacro {
         out.add(web("WEBCLICK", PLU_CARD));
         out.add(web("WEBWAIT", COMPOSITION, "", PAGE_TIMEOUT_MS));
         out.add(web("WEBVALUE", PLU_CARD_EAN, eanValue, PAGE_TIMEOUT_MS));
-        set(out, COMPOSITION, card.composition(), copyOld, OLD_COMPOSITION);
-        set(out, PRODUCER, card.producer(), copyOld, OLD_PRODUCER);
-        set(out, STORAGE, card.storage(), copyOld, OLD_STORAGE);
+        set(out, COMPOSITION, card.composition(), copyOld, OLD_COMPOSITION, card.clear().contains(PluCardField.COMPOSITION));
+        set(out, PRODUCER, card.producer(), copyOld, OLD_PRODUCER, card.clear().contains(PluCardField.PRODUCER));
+        set(out, STORAGE, card.storage(), copyOld, OLD_STORAGE, card.clear().contains(PluCardField.STORAGE));
         if (card.shelfLifeDays() != null) {
             out.add(web("WEBKEY", SHELF_LIFE, "^a" + card.shelfLifeDays()));
             out.add(web("WEBVALUE", SHELF_LIFE, "^" + card.shelfLifeDays() + "$"));
+        } else if (card.clear().contains(PluCardField.SHELF_LIFE)) {
+            out.addAll(cleared(SHELF_LIFE));
         } else if (copyOld) {
             out.add(web("WEBSET", SHELF_LIFE, "%" + OLD_SHELF_LIFE + "%", PAGE_TIMEOUT_MS));
         }
@@ -394,10 +447,18 @@ public final class PluCardMacro {
         return out;
     }
 
-    /** Nowy tekst, a bez niego ({@code copyOld}) odczytany ze starej Karty PLU. */
-    private static void set(List<String> out, String field, String text, boolean copyOld, String oldText) {
+    /** Puste pole; Mercalys w polu z liczbą może pokazać zero. */
+    private static List<String> cleared(String field) {
+        return List.of(web("WEBSET", field, "", PAGE_TIMEOUT_MS), web("WEBVALUE", field, "^\\s*0*\\s*$"));
+    }
+
+    /** Nowy tekst, puste pole ({@code clear}) albo tekst odczytany ze starej Karty PLU ({@code copyOld}). */
+    private static void set(List<String> out, String field, String text, boolean copyOld, String oldText,
+            boolean clear) {
         if (text != null && !text.isBlank()) {
             out.add(web("WEBSET", field, text.replace("|", " "), PAGE_TIMEOUT_MS));
+        } else if (clear) {
+            out.addAll(cleared(field));
         } else if (copyOld) {
             out.add(web("WEBSET", field, "%" + oldText + "%", PAGE_TIMEOUT_MS));
         }

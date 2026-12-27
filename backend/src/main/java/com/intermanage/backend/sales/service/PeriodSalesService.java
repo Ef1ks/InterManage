@@ -90,7 +90,7 @@ public class PeriodSalesService {
      * Najdłuższy okres: 5 lat (z latami przestępnymi), także w {@code features/sales/periods.ts}. Pełne miesiące
      * liczą się z sum miesięcznych, więc dłuższy okres to niewiele więcej wierszy.
      */
-    public static final int MAX_DAYS = 1827;
+    public static final int MAX_DAYS = ReportPeriod.MAX_DAYS;
     /** Najwięcej sklepów złączonych w jednym raporcie, razem z bieżącym. */
     public static final int MAX_JOINED_STORES = 10;
     private static final String UNASSIGNED = "";

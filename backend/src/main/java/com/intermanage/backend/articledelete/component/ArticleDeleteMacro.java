@@ -7,6 +7,7 @@ import java.util.regex.Pattern;
 
 import com.intermanage.backend.common.component.MacroSteps;
 import com.intermanage.backend.importguide.component.ReportSaveMacro;
+import com.intermanage.backend.product.component.PendingProduct;
 
 /**
  * Usunięcie artykułów w Mercalys (makro {@code ARTICLE_DELETE}): Karta Artykułu (ar-e001) po EAN-ie z Enterem, „Usuń” na
@@ -96,7 +97,9 @@ public final class ArticleDeleteMacro {
                 "LABEL|" + noAlert,
                 web("WEBIFVALUE", CARD_NAME, "\\S", absent, EMPTY_CARD_MS),
                 // Karta innego artykułu: błąd, zanim cokolwiek zniknie.
-                web("WEBVALUE", CARD_ITM8, "^0*" + card + "$", LOAD_TIMEOUT_MS),
+                // Artykuł sprzed raportu kartoteki nie ma u nas ITM8: karta musi pokazać jego EAN.
+                web("WEBVALUE", PendingProduct.isPending(item.itm8(), item.ean()) ? CARD_EAN : CARD_ITM8,
+                        "^0*" + card + "$", LOAD_TIMEOUT_MS),
                 web("WEBCLICK", DELETE),
                 "WEBALERT|" + DIALOG + "|" + DELETE_QUESTION + "|Oui|" + LOAD_TIMEOUT_MS,
                 "SLEEP|" + AFTER_CONFIRM_MS,

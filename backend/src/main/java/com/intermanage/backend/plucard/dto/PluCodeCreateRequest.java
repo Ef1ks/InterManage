@@ -1,5 +1,8 @@
 package com.intermanage.backend.plucard.dto;
 
+import com.intermanage.backend.plucard.entity.PluCardField;
+
+import java.util.Set;
 import java.util.UUID;
 
 import jakarta.validation.constraints.Max;
@@ -11,7 +14,8 @@ import jakarta.validation.constraints.Size;
  * „Tak, załóż” pod propozycją kodu PLU z asystenta: artykuł i teksty Karty PLU z odczytu etykiety (puste = pole
  * w Mercalys bez zmian; serwis czyści je jak w Karcie PLU ze zdjęcia). {@code shelfLifeDays}: termin spożycia z
  * rodzaju towaru (ser 4, wędlina 10), puste = bez zmian. {@code replace}: kod PLU, który już jest,
- * usunąć i założyć od nowa (puste = nie).
+ * usunąć i założyć od nowa (puste = nie). {@code remove}: tylko usunąć kod PLU, bez nowego. {@code clear}: pola Karty
+ * PLU do wyczyszczenia.
  */
 public record PluCodeCreateRequest(
         UUID proposalId,
@@ -21,5 +25,12 @@ public record PluCodeCreateRequest(
         @Size(max = 500, message = "Przechowywanie jest za długie") String storage,
         @Min(value = 1, message = "Termin spożycia to 1-999 dni")
         @Max(value = 999, message = "Termin spożycia to 1-999 dni") Integer shelfLifeDays,
-        Boolean replace) {
+        Boolean replace,
+        Boolean remove,
+        Set<PluCardField> clear) {
+
+    public PluCodeCreateRequest(UUID proposalId, String itm8, String composition, String producer, String storage,
+            Integer shelfLifeDays, Boolean replace) {
+        this(proposalId, itm8, composition, producer, storage, shelfLifeDays, replace, null, null);
+    }
 }

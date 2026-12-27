@@ -42,12 +42,16 @@ import com.intermanage.backend.plucard.component.PluText;
 import com.intermanage.backend.plucard.dto.ArticlePlu;
 import com.intermanage.backend.plucard.dto.PluCodeCreateRequest;
 import com.intermanage.backend.plucard.dto.PluCodeResponse;
+import com.intermanage.backend.plucard.entity.PluCardField;
 import com.intermanage.backend.plucard.entity.PluCodeRequest;
 import com.intermanage.backend.plucard.mapper.PluCodeMapper;
 import com.intermanage.backend.plucard.repository.PluCodeRequestRepository;
+import com.intermanage.backend.product.component.PendingProduct;
 import com.intermanage.backend.product.entity.Product;
 import com.intermanage.backend.product.entity.ProductCodeLink;
+import com.intermanage.backend.product.entity.ProductDraft;
 import com.intermanage.backend.product.repository.ProductCodeLinkRepository;
+import com.intermanage.backend.product.repository.ProductDraftRepository;
 import com.intermanage.backend.product.repository.ProductImportRepository;
 import com.intermanage.backend.product.repository.ProductRepository;
 import com.intermanage.backend.product.service.ProductCodeLinkMacroService;
@@ -89,12 +93,17 @@ public class PluCodeService {
     private final TransactionTemplate transaction;
     private final PluSections sections;
     private final StoreFileQueueService fileQueue;
+    private final ProductDraftRepository drafts;
+    private final ProductCodeLinkService codeLinks;
 
     public PluCodeService(PluCodeRequestRepository requests, ProductRepository products,
             ProductImportRepository imports, ScaleCodeService scaleCodes, ProductCodeLinkRepository links,
             ProductCodeLinkMacroService codeLinkMacros, AgentMacroService macros, AgentMacroJobRepository jobs,
             PendingLabelsMacroService pendingLabels, AppUserRepository users, PluCodeMapper mapper, LiveEvents live,
-            TransactionTemplate transaction, PluSections sections, StoreFileQueueService fileQueue) {
+            TransactionTemplate transaction, PluSections sections, StoreFileQueueService fileQueue,
+            ProductDraftRepository drafts, ProductCodeLinkService codeLinks) {
+        this.drafts = drafts;
+        this.codeLinks = codeLinks;
         this.requests = requests;
         this.products = products;
         this.imports = imports;
@@ -171,14 +180,23 @@ public class PluCodeService {
             }
         }
         String scale = scaleCode(storeId, product);
-        boolean replace = Boolean.TRUE.equals(body.replace());
+        boolean remove = Boolean.TRUE.equals(body.remove());
+        Set<PluCardField> clear = body.clear() == null ? Set.of() : body.clear();
+        if (remove && (scale == null || article(storeId, product).pluCode() == null)) {
+            throw ApiException.conflict("Artykuł " + product.getName() + " nie ma kodu PLU do usunięcia");
+        }
+        if (!clear.isEmpty() && (scale == null || article(storeId, product).pluCode() == null)) {
+            throw ApiException.conflict("Artykuł " + product.getName() + " nie ma kodu PLU, więc nie ma Karty PLU "
+                    + "do wyczyszczenia");
+        }
+        boolean replace = !remove && Boolean.TRUE.equals(body.replace());
         if (replace && scale == null) {
             throw ApiException.conflict("Artykuł " + product.getName() + " nie ma kodu 24 z kodem PLU do usunięcia");
         }
         // Artykuł ma już kod PLU: zmieniają się tylko teksty i termin Karty PLU, bez jednostki i typu (wyrób na sztuki
         // ma PLU typu 1, którego makro na wagę by nie zostawiło).
-        boolean textsOnly = !replace && scale != null && article(storeId, product).pluCode() != null;
-        if (textsOnly && blank(body.composition()) == null && blank(body.producer()) == null
+        boolean textsOnly = !remove && !replace && scale != null && article(storeId, product).pluCode() != null;
+        if (textsOnly && clear.isEmpty() && blank(body.composition()) == null && blank(body.producer()) == null
                 && blank(body.storage()) == null && body.shelfLifeDays() == null) {
             // Makro niczego by nie zmieniło; tak samo wygląda „od nowa” zatwierdzone w programie, który go nie zna.
             throw ApiException.conflict("Artykuł " + product.getName() + " ma już kod PLU. Usunięcie i założenie od "
@@ -198,7 +216,7 @@ public class PluCodeService {
                 blank(PluText.composition(body.composition(), null)),
                 blank(PluText.clean(body.producer(), PluText.PRODUCER_LENGTH)),
                 blank(PluText.clean(body.storage(), PluText.STORAGE_LENGTH)), body.shelfLifeDays(),
-                replace, textsOnly, users.getReferenceById(userId)));
+                replace, textsOnly, remove, remove ? Set.of() : clear, users.getReferenceById(userId)));
     }
 
     /** Zlecenia kodów PLU sklepu po kolei: to samo nie pójdzie do dwóch makr. */
@@ -297,9 +315,10 @@ public class PluCodeService {
             return;
         }
         boolean textsOnly = cards.stream().allMatch(PluCardMacro.Card::textsOnly);
+        boolean remove = cards.stream().allMatch(PluCardMacro.Card::remove);
         String title = cards.size() == 1
-                ? (textsOnly ? "Karta PLU · " : "Kod PLU · ") + cards.getFirst().name()
-                : (textsOnly ? "Karty PLU (" : "Kody PLU (") + cards.size() + ")";
+                ? (remove ? "Usunięcie PLU · " : textsOnly ? "Karta PLU · " : "Kod PLU · ") + cards.getFirst().name()
+                : (remove ? "Usunięcie PLU (" : textsOnly ? "Karty PLU (" : "Kody PLU (") + cards.size() + ")";
         AgentMacroApi.Job job = macros.pluCards(storeId, title, PluCardMacro.buildAll(cards), cards.size(),
                 sent.getFirst().getCreatedBy().getId());
         sent.forEach(request -> request.sent(job.id()));
@@ -313,7 +332,7 @@ public class PluCodeService {
         return new PluCardMacro.Card(request.getScaleEan(), product.getName(), request.getComposition(),
                 request.getProducer(), request.getStorage(), request.getShelfLifeDays(), section.number(),
                 section.labelFormat(), extraCode ? cardEan : null, extraCode ? product.getItm8() : null,
-                request.isReplacePlu(), request.isTextsOnly());
+                request.isReplacePlu(), request.isTextsOnly(), request.getClearFields(), request.isRemovePlu());
     }
 
     /** Kody 24 rozliczone po makrze dopięcia: grupy, które na nie czekały, mogą ruszyć z makrem Karty PLU. */
@@ -374,7 +393,7 @@ public class PluCodeService {
                 } else if (finished.contains(PluCardMacro.step(request.getScaleEan()))) {
                     request.done(null);
                 } else if (event.status() == AgentMacroStatus.DONE && sent.size() == 1) {
-                    request.done(pluCode(macros.peek(event.storeId(), event.jobId())));
+                    request.done(request.isRemovePlu() ? null : pluCode(macros.peek(event.storeId(), event.jobId())));
                 } else {
                     request.failed(unfinished(event.status()));
                 }
@@ -514,7 +533,7 @@ public class PluCodeService {
         transaction.executeWithoutResult(status -> {
             List<LabelFile.Line> labels = new LinkedHashSet<>(ids).stream().map(id -> {
                 PluCodeRequest request = active(storeId, id);
-                if (request.isTextsOnly() || !status(request, job(request)).equals("DONE")) {
+                if (request.isTextsOnly() || request.isRemovePlu() || !status(request, job(request)).equals("DONE")) {
                     throw ApiException.conflict("Kod PLU artykułu " + request.getName() + " nie jest jeszcze założony");
                 }
                 return new LabelFile.Line(request.getScaleEan(), 1);
@@ -546,7 +565,10 @@ public class PluCodeService {
 
     /** Kod PLU jednego artykułu z kodem 24 z kartoteki; {@code null} = nie ma go w kartotece. */
     public ArticlePlu article(UUID storeId, Product product) {
-        ArticlePlu plu = forArticles(storeId, List.of(product.getItm8())).get(product.getItm8());
+        ArticlePlu plu = product.isPending()
+                ? transaction.execute(status -> plu(product, requests.findActiveByItm8s(storeId,
+                        List.of(product.getItm8()))))
+                : forArticles(storeId, List.of(product.getItm8())).get(product.getItm8());
         String scale = scaleCode(storeId, product);
         return plu == null || scale == null ? plu
                 : new ArticlePlu(plu.pluCode(), scale, plu.state(), plu.failure());
@@ -577,6 +599,13 @@ public class PluCodeService {
         String code = reported.isEmpty() ? null : reported;
         for (PluCodeRequest request : ordered) {
             PluCodeResponse made = response(request);
+            if (request.isRemovePlu() && made.status().equals("DONE")) {
+                // Numer z raportu sprzed usunięcia już nie obowiązuje.
+                if (!reportedAfter(product, request)) {
+                    code = null;
+                }
+                break;
+            }
             if (made.pluCode() != null) {
                 code = code == null || !reportedAfter(product, request) ? made.pluCode() : code;
                 break;
@@ -585,7 +614,8 @@ public class PluCodeService {
         if (latest != null && !latest.status().equals("DONE")) {
             return new ArticlePlu(code, latest.scaleEan(), latest.status(), latest.failure());
         }
-        String state = code != null || latest != null ? "DONE" : product.getPlu() == null ? "UNKNOWN" : "NONE";
+        String state = code == null && ordered.stream().findFirst().map(PluCodeRequest::isRemovePlu).orElse(false) ? "NONE"
+                : code != null || latest != null ? "DONE" : product.getPlu() == null ? "UNKNOWN" : "NONE";
         return new ArticlePlu(code, latest == null ? null : latest.scaleEan(), state, null);
     }
 
@@ -611,6 +641,9 @@ public class PluCodeService {
 
     /** Numer PLU zapisany przy zleceniu, a tuż po makrze i przy starszych zleceniach z wyniku makra. */
     private static String pluCode(PluCodeRequest request, AgentMacroApi.Job job) {
+        if (request.isRemovePlu()) {
+            return null;
+        }
         if (request.getPluCode() != null || job == null) {
             return request.getPluCode();
         }
@@ -654,12 +687,25 @@ public class PluCodeService {
         return request.getMacroJobId() == null ? null : macros.peek(request.getStoreId(), request.getMacroJobId());
     }
 
-    /** Artykuł z najnowszego raportu kartoteki. */
+    /** Artykuł z najnowszego raportu kartoteki albo potwierdzony po nim (wtedy {@code itm8} to jego EAN). */
     private Product article(UUID storeId, String itm8) {
         String code = itm8.strip();
         String padded = code.length() < ITM8_LENGTH ? "0".repeat(ITM8_LENGTH - code.length()) + code : code;
-        Product product = products.findByStoreIdAndItm8(storeId, padded)
-                .orElseThrow(() -> ApiException.notFound("W kartotece nie ma artykułu " + code));
+        Product product = products.findByStoreIdAndItm8(storeId, padded).orElse(null);
+        if (product == null) {
+            ProductDraft draft = drafts.findPendingByEans(storeId, List.of(padded.replaceFirst("^0+", ""))).stream()
+                    .findFirst().orElse(null);
+            if (draft != null) {
+                return PendingProduct.of(draft);
+            }
+            // Zlecenie sprzed raportu, w którym artykuł dostał ITM8.
+            List<ProductCodeLinkService.CodeOwner> owners = codeLinks.owners(storeId, padded);
+            product = owners.size() != 1 ? null
+                    : products.findByStoreIdAndItm8(storeId, owners.getFirst().itm8()).orElse(null);
+        }
+        if (product == null) {
+            throw ApiException.notFound("W kartotece nie ma artykułu " + code);
+        }
         UUID newest = imports.findNewestReportIds(storeId, Limit.of(1)).stream().findFirst().orElse(null);
         if (newest == null || product.getLastSeenImport() == null
                 || !newest.equals(product.getLastSeenImport().getId())) {

@@ -96,7 +96,7 @@ export function CodeLinksButton({
     <>
       <Button variant="ghost" className={className} onClick={() => setOpen(true)}>
         <BarcodeIcon data-icon="inline-start" />
-        <span className={cn(iconOnly && 'sr-only')}>Kody do dopięcia</span>
+        <span className={cn(iconOnly && 'sr-only')}>Zmiany kodów EAN</span>
         {waiting > 0 && (
           <span className="rounded-full bg-amber-200 px-1.5 text-xs font-medium text-amber-950 tabular-nums dark:bg-amber-900/70 dark:text-amber-100">
             {waiting}

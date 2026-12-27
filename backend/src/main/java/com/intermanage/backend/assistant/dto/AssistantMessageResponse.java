@@ -8,7 +8,7 @@ import java.util.UUID;
 import com.intermanage.backend.assistant.entity.AssistantRole;
 
 /**
- * Wiadomość rozmowy; przy pytaniu id zdjęć i skanów PDF ({@code documents}), przy odpowiedzi artykuły, o które pytano, propozycje dopięcia kodu
+ * Wiadomość rozmowy; przy pytaniu id zdjęć, skanów PDF ({@code documents}) i inne pliki ({@code files}), przy odpowiedzi artykuły, o które pytano, propozycje dopięcia kodu
  * i założenia kartoteki, propozycje kodu PLU, promocji, naprawy karty, przeniesienia stanu i protokołu, pytanie z odpowiedziami do kliknięcia, raporty
  * i tabele oraz sprawdzone dane.
  * {@code answered}: pytania, na które osoba odpowiedziała „Nie” albo które już załatwiła.
@@ -19,6 +19,7 @@ public record AssistantMessageResponse(
         String content,
         List<UUID> photos,
         List<UUID> documents,
+        List<AssistantFile> files,
         List<AssistantArticle> articles,
         List<AssistantCodeProposal> codeProposals,
         List<AssistantArticleProposal> articleProposals,

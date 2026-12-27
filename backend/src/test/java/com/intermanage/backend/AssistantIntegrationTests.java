@@ -485,7 +485,7 @@ class AssistantIntegrationTests {
         verify(model, atLeastOnce()).generate(bodies.capture());
         JsonNode tools = json.valueToTree(bodies.getValue()).path("tools").path(0).path("functionDeclarations");
         assertThat(tools.findValuesAsString("name")).containsExactlyInAnyOrder("find_articles", "find_nomenclature",
-                "find_in_other_stores", "check_code", "propose_code_link", "propose_promo_codes",
+                "find_in_other_stores", "check_code", "propose_code_link", "propose_code_delete", "propose_promo_codes",
                 "propose_new_article", "propose_plu_code", "propose_promotions", "propose_price_changes",
                 "propose_sale_fix", "propose_stock_transfer", "propose_article_delete", "ask_choice",
                 "read_document");
@@ -503,7 +503,7 @@ class AssistantIntegrationTests {
     @Test
     void quickCommandsWorkWithoutModel() throws Exception {
         when(model.configured()).thenReturn(false);
-        mvc.perform(get(url("")).cookie(owner)).andExpect(jsonPath("$.quickCommands", hasSize(10)));
+        mvc.perform(get(url("")).cookie(owner)).andExpect(jsonPath("$.quickCommands", hasSize(11)));
 
         String reply = quick(owner, "\"command\":\"ARTICLE\",\"code\":\"5900398023634\"")
                 .andExpect(status().isOk())
@@ -749,8 +749,8 @@ class AssistantIntegrationTests {
         assertThat(next.path(1).path("parts").path(0).path("text").asString())
                 .contains("[Pokazana propozycja: kod 5900398100038");
 
-        // Plik, który nie jest zdjęciem, i pytanie bez treści.
-        mvc.perform(multipart(url("/ask")).file(new MockMultipartFile("files", "a.png", "image/png", "abc".getBytes()))
+        // Plik, którego nie da się odczytać, i pytanie bez treści.
+        mvc.perform(multipart(url("/ask")).file(new MockMultipartFile("files", "a.exe", "image/png", new byte[] {77, 90, 0, 3}))
                         .cookie(owner).with(csrf())).andExpect(status().isBadRequest());
     }
 
@@ -881,6 +881,79 @@ class AssistantIntegrationTests {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$[0].newArticle").value(true))
                 .andExpect(jsonPath("$[0].status").value("WAITING"));
+    }
+
+    /** „Usuń kod”: zwykły znika, przy priorytetowym widać nowy priorytet, a jedyny kod kończy się pytaniem o artykuł. */
+    @Test
+    void codeRemovalDependsOnOtherCodesAndStock() throws Exception {
+        multicode(storeId, ITM8, "5900398100038");
+        quick(owner, "\"command\":\"DELETE_CODE\",\"code\":\"5900398100038\"").andExpect(status().isOk())
+                .andExpect(jsonPath("$.reply.answer.codeProposals", hasSize(1)))
+                .andExpect(jsonPath("$.reply.answer.codeProposals[0].removal").value(true))
+                .andExpect(jsonPath("$.reply.answer.codeProposals[0].itm8").value(ITM8))
+                .andExpect(jsonPath("$.reply.answer.codeProposals[0].newPriority").doesNotExist());
+        quick(owner, "\"command\":\"DELETE_CODE\",\"code\":\"5900398023634\"").andExpect(status().isOk())
+                .andExpect(jsonPath("$.reply.answer.codeProposals[0].newPriority").value("5900398100038"));
+
+        // Jedyny kod: przy stanie 0 pytanie o cały artykuł, ze stanem odmowa.
+        addProduct(storeId, "0000099000001", "5901234123457", "PIWO JASNE 0,5L");
+        quick(owner, "\"command\":\"DELETE_CODE\",\"code\":\"5901234123457\"").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("3")));
+        jdbc.update("update products set stock = 0 where store_id = ?::uuid and itm8 = '0000099000001'", storeId);
+        quick(owner, "\"command\":\"DELETE_CODE\",\"code\":\"5901234123457\"").andExpect(status().isOk())
+                .andExpect(jsonPath("$.reply.answer.codeProposals", hasSize(0)))
+                .andExpect(jsonPath("$.reply.answer.deleteProposals[0].deletion.itm8").value("0000099000001"));
+        mvc.perform(post(links("/batch")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"codes\":[{\"itm8\":\"0000099000001\",\"ean\":\"5901234123457\",\"removal\":true}]}"))
+                .andExpect(status().isConflict());
+        quick(owner, "\"command\":\"DELETE_CODE\",\"code\":\"4006381333931\"").andExpect(status().is4xxClientError());
+    }
+
+    /** Artykuł potwierdzony, ale jeszcze bez raportu kartoteki: te same polecenia i przecena co na zwykłym. */
+    @Test
+    void pendingArticleWorksLikeCatalogOne() throws Exception {
+        String ean = "5902768673111";
+        jdbc.update("""
+                insert into product_drafts (id, store_id, ean, name, brand, file_name, created_at)
+                values (gen_random_uuid(), ?::uuid, ?, 'POMIDOR NOWY 500G', 'ESP', 'nowy.txt', now())""",
+                storeId, ean);
+        String code = "\"code\":\"" + ean + "\"";
+        quick(owner, "\"command\":\"ARTICLE\"," + code).andExpect(status().isOk());
+        quick(owner, "\"command\":\"PROMO_CODES\"," + code).andExpect(status().isOk());
+        quick(owner, "\"command\":\"PRICE\",\"price\":4.99," + code).andExpect(status().isOk())
+                .andExpect(jsonPath("$.reply.answer.promoProposals[0].promotion.itm8").value(ean));
+        quick(owner, "\"command\":\"PROMOTION\",\"price\":3.99,\"to\":\"" + LocalDate.now().plusDays(3) + "\"," + code)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.reply.answer.promoProposals", hasSize(1)));
+        quick(owner, "\"command\":\"BLOCK\"," + code).andExpect(status().isOk())
+                .andExpect(jsonPath("$.reply.answer.saleFixProposals[0].fix.tillCode").value(1));
+        quick(owner, "\"command\":\"PLU\",\"weighed\":true," + code).andExpect(status().isOk())
+                .andExpect(jsonPath("$.reply.answer.pluProposals[0].itm8").value(ean));
+        quick(owner, "\"command\":\"DELETE_CODE\"," + code).andExpect(status().isOk())
+                .andExpect(jsonPath("$.reply.answer.deleteProposals[0].deletion.itm8").value(ean));
+        quick(owner, "\"command\":\"SALES\"," + code).andExpect(status().isConflict());
+        mvc.perform(post("/api/stores/" + storeId + "/price-markdowns").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"itm8\":\"" + ean + "\",\"newPrice\":2.99,"
+                                + "\"validFrom\":\"" + LocalDate.now() + "\",\"validTo\":\"" + LocalDate.now().plusDays(2)
+                                + "\"}"))
+                .andExpect(status().is2xxSuccessful())
+                .andExpect(jsonPath("$[0].name").value("POMIDOR NOWY 500G"));
+    }
+
+    /** Excel, Word i CSV idą do odczytu jako tekst, w rozmowie zostają z nazwą, a pobiera się je jako załącznik. */
+    @Test
+    void anyFileGoesWithQuestion() throws Exception {
+        when(model.generate(any())).thenReturn(response("{\"role\":\"model\",\"parts\":[{\"text\":\"Mam listę.\"}]}"));
+        String reply = mvc.perform(multipart(url("/ask")).file(new MockMultipartFile("files", "zamówienie.csv",
+                        "text/csv", "EAN;Ilość\n5900398023634;12".getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+                        .param("question", "Co tu jest?").cookie(owner).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.question.photos", hasSize(0)))
+                .andExpect(jsonPath("$.question.files[0].name").value("zamówienie.csv"))
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        String id = JsonPath.read(reply, "$.question.files[0].id");
+        mvc.perform(get(url("/photos/" + id)).cookie(owner)).andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("Content-Disposition", org.hamcrest.Matchers.startsWith("attachment")));
     }
 
     /**

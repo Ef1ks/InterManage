@@ -193,12 +193,12 @@ class SalesReportIntegrationTests {
         mvc.perform(get(reportsUrl(storeId) + "/articles/0000099999999").cookie(owner))
                 .andExpect(status().isNotFound());
 
-        // Zły kod nomenklatury, odwrócone daty i okres dłuższy niż rok.
+        // Zły kod nomenklatury, odwrócone daty i okres dłuższy niż 5 lat.
         compare(owner, storeId, "1").andExpect(status().isBadRequest());
         mvc.perform(get(reportsUrl(storeId) + "/sales-comparison?previousFrom=2026-09-30&previousTo=2026-09-29"
                         + "&currentFrom=2026-10-01&currentTo=2026-10-02").cookie(owner))
                 .andExpect(status().isBadRequest());
-        mvc.perform(get(reportsUrl(storeId) + "/sales-comparison?previousFrom=2024-01-01&previousTo=2025-01-01"
+        mvc.perform(get(reportsUrl(storeId) + "/sales-comparison?previousFrom=2019-01-01&previousTo=2025-01-01"
                         + "&currentFrom=2026-10-01&currentTo=2026-10-02").cookie(owner))
                 .andExpect(status().isBadRequest());
     }

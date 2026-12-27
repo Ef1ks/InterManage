@@ -15,6 +15,7 @@ import com.intermanage.backend.assistant.dto.AssistantCodeProposal;
 import com.intermanage.backend.assistant.dto.AssistantConversationResponse;
 import com.intermanage.backend.assistant.dto.AssistantConversationSummary;
 import com.intermanage.backend.assistant.dto.AssistantDeleteProposal;
+import com.intermanage.backend.assistant.dto.AssistantFile;
 import com.intermanage.backend.assistant.dto.AssistantMessageResponse;
 import com.intermanage.backend.assistant.dto.AssistantPluProposal;
 import com.intermanage.backend.assistant.dto.AssistantPromoProposal;
@@ -49,6 +50,7 @@ public interface AssistantMapper {
     @Mapping(target = "toolCalls", source = "toolCalls")
     @Mapping(target = "photos", source = "photos")
     @Mapping(target = "documents", source = "documents")
+    @Mapping(target = "files", source = "files")
     @Mapping(target = "codeProposals", source = "codeProposals")
     @Mapping(target = "articleProposals", source = "articleProposals")
     @Mapping(target = "pluProposals", source = "pluProposals")
@@ -63,7 +65,7 @@ public interface AssistantMapper {
     @Mapping(target = "reports", source = "reports")
     @Mapping(target = "tables", source = "tables")
     AssistantMessageResponse toMessage(AssistantMessage message, List<UUID> photos, List<UUID> documents,
-            List<AssistantArticle> articles,
+            List<AssistantFile> files, List<AssistantArticle> articles,
             List<AssistantCodeProposal> codeProposals, List<AssistantArticleProposal> articleProposals,
             List<AssistantPluProposal> pluProposals, List<AssistantPromoProposal> promoProposals,
             List<AssistantSaleFixProposal> saleFixProposals, List<AssistantTransferProposal> transferProposals,

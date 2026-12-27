@@ -30,6 +30,9 @@ import com.intermanage.backend.importguide.component.ReportSaveMacro;
  * a gdy to kod priorytetowy, priorytet dostaje inny kod artykułu albo, gdy innego nie ma, nowy losowy EAN z jednostką przenoszonego.
  * Potem wiersz kodu, Usuń, „Czy usunąć wpis?” = Tak, Powrót i ZER. Pusta karta = kod jest już wolny.
  *
+ * <p>Samo usunięcie kodu ({@link Removal}) to te same kroki bez dopinania: priorytet przechodzi na inny kod artykułu,
+ * a kod, który jest w Mercalys jedyny, zostaje z powodem (nowego losowego kodu makro wtedy nie tworzy).
+ *
  * <p>Na końcu oczekujące etykiety i wysłanie cen na kasy (jak {@link PendingLabelsMacro}), żeby kasa czytała nowy kod
  * od razu. Wynik każdego kodu to linia w podsumowaniu ({@link #outcomes}).
  */
@@ -95,8 +98,13 @@ public final class ProductCodeLinkMacro {
     private static final String LINKED = "Dopięto ";
     private static final String SKIPPED = "Pominięto ";
     private static final String NO_ARTICLE = "Brak artykułu ";
+    private static final String REMOVED = "Usunięto ";
     private static final Pattern OUTCOME_LINE = Pattern.compile(
-            "^(" + LINKED.strip() + "|" + SKIPPED.strip() + "|" + NO_ARTICLE.strip() + ") (\\d+)(?:: (.+))?$",
+            "^(" + LINKED.strip() + "|" + SKIPPED.strip() + "|" + NO_ARTICLE.strip() + "|" + REMOVED.strip()
+                    + ") (\\d+)(?:: (.+))?$",
+            Pattern.MULTILINE);
+    private static final String NEW_PRIORITY = "Nowy priorytet zamiast ";
+    private static final Pattern PRIORITY_LINE = Pattern.compile("^" + NEW_PRIORITY + "(\\d+): (\\d+)$",
             Pattern.MULTILINE);
 
     /**
@@ -125,13 +133,22 @@ public final class ProductCodeLinkMacro {
 
     /**
      * Artykuł, z którego makro najpierw usuwa kod: {@code otherCodes} to jego inne kody (kandydaci na priorytetowy),
-     * {@code spareEan} nowy kod, gdy żadnego z nich w Mercalys nie ma.
+     * {@code spareEan} nowy kod, gdy żadnego z nich w Mercalys nie ma ({@code null} = wtedy kod zostaje).
+     * {@code itm8} świeżo założonego artykułu to jego EAN ({@code newArticle}), więc kartę sprawdza się po EAN-ie.
      */
-    public record Release(String itm8, String name, List<String> otherCodes, String spareEan) {
+    public record Release(String itm8, String name, List<String> otherCodes, String spareEan, boolean newArticle) {
+
+        public Release(String itm8, String name, List<String> otherCodes, String spareEan) {
+            this(itm8, name, otherCodes, spareEan, false);
+        }
+    }
+
+    /** Samo usunięcie kodu z artykułu. */
+    public record Removal(String ean, Release release) {
     }
 
     public enum Outcome {
-        LINKED, SKIPPED, NO_ARTICLE
+        LINKED, SKIPPED, NO_ARTICLE, REMOVED
     }
 
     /** Wynik kodu z podsumowania makra; {@code reason} tylko przy pominiętym. */
@@ -147,10 +164,23 @@ public final class ProductCodeLinkMacro {
 
     /** {@code sendPrices}: etykiety i kasy na końcu; bez nich, gdy zaraz po tym makrze idzie makro PLU, które je robi. */
     public static String build(List<Item> items, boolean sendPrices) {
+        return build(items, List.of(), sendPrices);
+    }
+
+    /** Najpierw kody do usunięcia ({@code removals}), potem do dopięcia. */
+    public static String build(List<Item> items, List<Removal> removals, boolean sendPrices) {
         List<String> out = new ArrayList<>();
-        out.add("# " + TITLE + ": " + items.stream().mapToInt(item -> item.codes().size()).sum());
+        if (!removals.isEmpty()) {
+            out.add("# Usunięcie kodów: " + removals.size());
+        }
+        if (!items.isEmpty()) {
+            out.add("# " + TITLE + ": " + items.stream().mapToInt(item -> item.codes().size()).sum());
+        }
         out.add(ReportSaveMacro.OPEN_LINE);
         out.addAll(openCard());
+        for (Removal removal : removals) {
+            out.addAll(steps(removal));
+        }
         for (int index = 0; index < items.size(); index++) {
             out.addAll(steps(items.get(index), index + 1, items.size()));
         }
@@ -270,6 +300,19 @@ public final class ProductCodeLinkMacro {
         return out;
     }
 
+    private static List<String> steps(Removal removal) {
+        String ean = key(removal.ean());
+        String card = key(removal.release().itm8());
+        String end = "koniec-usun-" + ean;
+        List<String> out = new ArrayList<>();
+        out.add(MacroSteps.step("usunięcie kodu " + ean));
+        out.addAll(release(removal.release(), ean, card, end));
+        // Kodu nie ma już przy artykule: usunięty teraz albo wcześniej ręcznie.
+        out.add(jump(end, REMOVED + ean));
+        out.add("LABEL|" + end);
+        return out;
+    }
+
     /** ZER. po artykule (na pustej karcie jest wyłączony). */
     private static List<String> clearCard(String empty) {
         return List.of(
@@ -306,7 +349,9 @@ public final class ProductCodeLinkMacro {
         String failed = "stary-koniec-" + id;
         List<String> codes = List.of(ean);
         List<String> out = new ArrayList<>();
-        out.add("# Kod " + ean + " przeniesiony z: " + release.name() + " (ITM8 " + from + ")");
+        String cardOf = release.newArticle() ? CARD_EAN : CARD_ITM8;
+        out.add("# Kod " + ean + (release.spareEan() == null ? " do usunięcia z: " : " przeniesiony z: ")
+                + release.name() + (release.newArticle() ? " (nowy, EAN " : " (ITM8 ") + from + ")");
         out.add(web("WEBWAIT", CARD_EAN, "", PAGE_TIMEOUT_MS));
         out.add(web("WEBKEY", CARD_EAN, "^a" + ean + "{Enter}"));
         out.add(web("WEBIFVALUE", CARD_NAME, "\\S", history, LOAD_TIMEOUT_MS));
@@ -322,7 +367,7 @@ public final class ProductCodeLinkMacro {
         out.addAll(saveCard(noCn));
         out.add("LABEL|" + ready);
         out.add(web("WEBIFVALUE", CARD_NAME, "\\S", free, ROW_TIMEOUT_MS));
-        out.add(web("WEBIFVALUE", CARD_ITM8, "^0*" + from + "$", foreign, ROW_TIMEOUT_MS));
+        out.add(web("WEBIFVALUE", cardOf, "^0*" + from + "$", foreign, ROW_TIMEOUT_MS));
         out.add(web("WEBCLICK", EAN_CODES));
         out.add(web("WEBWAIT", EAN_DETAIL, "", PAGE_TIMEOUT_MS));
         out.add(web("WEBIFDBLROW", GRID, ean, gone, LOAD_TIMEOUT_MS));
@@ -339,17 +384,24 @@ public final class ProductCodeLinkMacro {
             out.add(web("WEBIFDBLROW", GRID, other, next, 500));
             out.add(web("WEBVALUE", EAN_DETAIL, "^0*" + other + "$", PAGE_TIMEOUT_MS));
             out.addAll(makePriority(notSaved));
-            out.add(jump(delete, ""));
+            out.add(jump(delete, NEW_PRIORITY + ean + ": " + other));
             out.add("LABEL|" + next);
         }
-        String noHistory = "stary-nowy-" + id;
-        out.add(web("WEBKEY", EAN_DETAIL, "^a" + release.spareEan() + "{Tab}"));
-        out.add(dialog("WEBDIALOG", CHECK_DIGIT_QUESTION, "Oui", AFTER_CONFIRM_MS));
-        out.add("IFDIALOG|" + DIALOG + "|" + HISTORY_QUESTION + "|Non|" + noHistory + "|500");
-        out.add("LABEL|" + noHistory);
-        out.add(web("WEBKEY", EAN_UNIT, "^a%" + UNIT_VAR + "%{Tab}"));
-        out.add(web("WEBVALUE", EAN_UNIT, "^\\s*0*%" + UNIT_VAR + "%\\s*$", LOAD_TIMEOUT_MS));
-        out.addAll(makePriority(notSaved));
+        if (release.spareEan() == null) {
+            String only = "stary-jedyny-" + id;
+            out.addAll(notes(only, SKIPPED, codes, "to jedyny kod artykułu " + release.name()
+                    + " w Mercalys, a artykuł nie może zostać bez kodu"));
+            out.add(jump(leave, ""));
+        } else {
+            String noHistory = "stary-nowy-" + id;
+            out.add(web("WEBKEY", EAN_DETAIL, "^a" + release.spareEan() + "{Tab}"));
+            out.add(dialog("WEBDIALOG", CHECK_DIGIT_QUESTION, "Oui", AFTER_CONFIRM_MS));
+            out.add("IFDIALOG|" + DIALOG + "|" + HISTORY_QUESTION + "|Non|" + noHistory + "|500");
+            out.add("LABEL|" + noHistory);
+            out.add(web("WEBKEY", EAN_UNIT, "^a%" + UNIT_VAR + "%{Tab}"));
+            out.add(web("WEBVALUE", EAN_UNIT, "^\\s*0*%" + UNIT_VAR + "%\\s*$", LOAD_TIMEOUT_MS));
+            out.addAll(makePriority(notSaved));
+        }
 
         out.add("LABEL|" + delete);
         out.add(web("WEBWAIT", EAN_DETAIL, "", PAGE_TIMEOUT_MS));
@@ -549,10 +601,21 @@ public final class ProductCodeLinkMacro {
             Outcome outcome = switch (matcher.group(1)) {
                 case "Dopięto" -> Outcome.LINKED;
                 case "Brak artykułu" -> Outcome.NO_ARTICLE;
+                case "Usunięto" -> Outcome.REMOVED;
                 default -> Outcome.SKIPPED;
             };
             result.put(matcher.group(2), new Result(outcome, matcher.group(3) == null ? null
                     : matcher.group(3).strip()));
+        }
+        return result;
+    }
+
+    /** Kody, którym makro odebrało priorytet: usunięty kod → nowy priorytetowy (bez zer wiodących). */
+    public static Map<String, String> newPriorities(String message) {
+        Map<String, String> result = new LinkedHashMap<>();
+        Matcher matcher = PRIORITY_LINE.matcher(message == null ? "" : message.replace("\r", ""));
+        while (matcher.find()) {
+            result.put(matcher.group(1), matcher.group(2));
         }
         return result;
     }

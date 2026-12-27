@@ -39,8 +39,7 @@ import com.intermanage.backend.product.entity.Product;
 import com.intermanage.backend.product.entity.ProductCode;
 import com.intermanage.backend.product.repository.ProductCodeRepository;
 import com.intermanage.backend.product.repository.ProductRepository;
-import com.intermanage.backend.promotion.dto.PromotionSetupArticle;
-import com.intermanage.backend.promotion.service.PromotionSetupService;
+import com.intermanage.backend.promotion.component.ArticleLookup;
 import com.intermanage.backend.salefix.component.SaleFixMacro;
 import com.intermanage.backend.salefix.dto.SaleFixCreateRequest;
 import com.intermanage.backend.salefix.dto.SaleFixDraft;
@@ -89,7 +88,7 @@ public class SaleFixService {
 
     private final SaleFixRepository fixes;
     private final SaleFixLineRepository lines;
-    private final PromotionSetupService articles;
+    private final ArticleLookup articles;
     private final ProductRepository products;
     private final ProductCodeRepository codes;
     private final NomenclatureRepository nomenclatures;
@@ -101,7 +100,7 @@ public class SaleFixService {
     private final LiveEvents live;
     private final TransactionTemplate transaction;
 
-    public SaleFixService(SaleFixRepository fixes, SaleFixLineRepository lines, PromotionSetupService articles,
+    public SaleFixService(SaleFixRepository fixes, SaleFixLineRepository lines, ArticleLookup articles,
             ProductRepository products, ProductCodeRepository codes, NomenclatureRepository nomenclatures, SalesReportService sales,
             PluCodeService pluCodes, AgentMacroService macros, AppUserRepository users, SaleFixMapper mapper,
             LiveEvents live, TransactionTemplate transaction) {
@@ -507,20 +506,9 @@ public class SaleFixService {
                 .orElseThrow(() -> ApiException.notFound("Nie ma takiego zlecenia naprawy kart"));
     }
 
-    /** Artykuł po ITM8 albo dowolnym jego EAN-ie (jak przy promocjach); krótki ITM8 ma pierwszeństwo. */
+    /** Artykuł po ITM8 albo dowolnym jego EAN-ie, też czekający na raport kartoteki. */
     private Product product(UUID storeId, String code) {
-        String digits = SaleFixMacro.key(code);
-        List<PromotionSetupArticle> found = digits.isEmpty() ? List.of()
-                : articles.articles(storeId, List.of(digits)).stream()
-                        .filter(article -> article.itm8() != null && !article.draft()).toList();
-        Product product = found.stream().filter(one -> SaleFixMacro.key(one.itm8()).equals(digits)).findFirst()
-                .or(() -> found.stream().findFirst())
-                .flatMap(one -> products.findByStoreIdAndItm8(storeId, one.itm8()))
-                .orElseThrow(() -> ApiException.notFound("W kartotece nie ma artykułu z kodem " + code));
-        if (product.getEan() == null || product.getEan().isBlank()) {
-            throw ApiException.conflict("Artykuł " + product.getName() + " nie ma w kartotece EAN-u");
-        }
-        return product;
+        return articles.find(storeId, code).product();
     }
 
     private static Integer integer(Short value) {

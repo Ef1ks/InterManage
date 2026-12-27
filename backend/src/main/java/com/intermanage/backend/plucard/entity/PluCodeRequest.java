@@ -1,7 +1,10 @@
 package com.intermanage.backend.plucard.entity;
 
 import java.time.Instant;
+import java.util.Arrays;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import org.hibernate.annotations.UuidGenerator;
 
@@ -67,6 +70,14 @@ public class PluCodeRequest {
     @Column(name = "texts_only", nullable = false, updatable = false)
     private boolean textsOnly;
 
+    /** Samo usunięcie kodu PLU, bez nowego (V325). */
+    @Column(name = "remove_plu", nullable = false, updatable = false)
+    private boolean removePlu;
+
+    /** Pola Karty PLU do wyczyszczenia, po przecinku; puste = żadne (V325). */
+    @Column(name = "clear_fields", length = 100, updatable = false)
+    private String clearFields;
+
     @Column(name = "macro_job_id")
     private UUID macroJobId;
 
@@ -98,7 +109,10 @@ public class PluCodeRequest {
 
     public PluCodeRequest(UUID storeId, UUID batchId, UUID proposalId, String itm8, String name, String scaleEan,
             UUID codeLinkId, String composition, String producer, String storage, Integer shelfLifeDays,
-            boolean replacePlu, boolean textsOnly, AppUser createdBy) {
+            boolean replacePlu, boolean textsOnly, boolean removePlu, Set<PluCardField> clear, AppUser createdBy) {
+        this.removePlu = removePlu;
+        this.clearFields = clear.isEmpty() ? null
+                : clear.stream().sorted().map(PluCardField::name).collect(Collectors.joining(","));
         this.storeId = storeId;
         this.batchId = batchId;
         this.proposalId = proposalId;
@@ -213,6 +227,15 @@ public class PluCodeRequest {
 
     public boolean isTextsOnly() {
         return textsOnly;
+    }
+
+    public boolean isRemovePlu() {
+        return removePlu;
+    }
+
+    public Set<PluCardField> getClearFields() {
+        return clearFields == null ? Set.of()
+                : Arrays.stream(clearFields.split(",")).map(PluCardField::valueOf).collect(Collectors.toSet());
     }
 
     public UUID getMacroJobId() {

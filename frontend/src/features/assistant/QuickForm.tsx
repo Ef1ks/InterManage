@@ -119,7 +119,9 @@ export function QuickForm({
           <div className="min-w-48 flex-1">
             <TextField
               ref={codeInput}
-              label={link ? 'Kod z opakowania' : 'EAN albo ITM8'}
+              label={
+                link ? 'Kod z opakowania' : draft.command === 'DELETE_CODE' ? 'Kod EAN do usunięcia' : 'EAN albo ITM8'
+              }
               inputMode="numeric"
               autoComplete="off"
               className="[&_input]:bg-card"

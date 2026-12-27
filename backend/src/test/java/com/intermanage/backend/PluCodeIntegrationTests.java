@@ -389,6 +389,38 @@ class PluCodeIntegrationTests {
         assertThat(other).isNotEqualTo(id);
     }
 
+    /** „Usuń PLU” bez nowego i „wyczyść Kartę PLU”: obie zmiany z rozmowy do makra. */
+    @Test
+    void pluIsRemovedOrItsCardCleared() throws Exception {
+        create("{\"itm8\":\"" + HAM + "\",\"remove\":true}").andExpect(status().isConflict());
+        jdbc.update("update products set plu = '205' where store_id = ?::uuid and itm8 = ?", storeId, HAM);
+        when(model.generate(any())).thenReturn(response("""
+                {"role":"model","parts":[{"functionCall":{"name":"propose_plu_code",
+                  "args":{"itm8":"99045866","clear":["COMPOSITION","SHELF_LIFE"]}}}]}"""),
+                response("{\"role\":\"model\",\"parts\":[{\"text\":\"Pokazuję.\"}]}"));
+        ask("Wyczyść skład i termin szynki")
+                .andExpect(jsonPath("$.answer.pluProposals[0].editedPlu").value("205"))
+                .andExpect(jsonPath("$.answer.pluProposals[0].clear", hasSize(2)));
+        String cleared = JsonPath.read(create("{\"itm8\":\"" + HAM + "\",\"clear\":[\"COMPOSITION\",\"SHELF_LIFE\"]}")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.textsOnly").value(true))
+                .andReturn().getResponse().getContentAsString(), "$.id");
+        assertThat(macro(macroJob(cleared))).contains("txtZ15_Composition_TxtBox", "txtZ10_DateLimiteConso_TxtBox")
+                .doesNotContain("txtZ16_Fabricant", "txtZ17_MsgConservation", "btnB7_SupprimerPLU");
+        jdbc.update("update agent_macro_jobs set status = 'DONE', finished_at = now() where store_id = ?::uuid", storeId);
+        jdbc.update("update plu_code_requests set cancelled_at = now() where id = ?::uuid", cleared);
+
+        when(model.generate(any())).thenReturn(response("""
+                {"role":"model","parts":[{"functionCall":{"name":"propose_plu_code",
+                  "args":{"itm8":"99045866","remove":true}}}]}"""),
+                response("{\"role\":\"model\",\"parts\":[{\"text\":\"Pokazuję.\"}]}"));
+        ask("Usuń PLU szynki").andExpect(jsonPath("$.answer.pluProposals[0].removedPlu").value("205"));
+        String removed = JsonPath.read(create("{\"itm8\":\"" + HAM + "\",\"remove\":true}")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.removePlu").value(true))
+                .andReturn().getResponse().getContentAsString(), "$.id");
+        assertThat(macro(macroJob(removed))).contains("btnB7_SupprimerPLU_LnkBouton")
+                .doesNotContain("lstZ11_SectionPLUCode", "btnB6_FichePLU");
+    }
+
     @Test
     void failedLinkOfScaleCodeStopsPluUntilRetry() throws Exception {
         String id = JsonPath.read(create("{\"itm8\":\"" + CURD + "\"}").andExpect(status().isOk())

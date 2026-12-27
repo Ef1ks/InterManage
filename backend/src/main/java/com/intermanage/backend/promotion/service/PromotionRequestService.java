@@ -42,6 +42,7 @@ import com.intermanage.backend.document.repository.DocumentLineRepository;
 import com.intermanage.backend.nomenclature.service.NomenclatureMarginService;
 import com.intermanage.backend.produce.component.RegularPriceMacro;
 import com.intermanage.backend.product.repository.ProductRepository;
+import com.intermanage.backend.promotion.component.ArticleLookup;
 import com.intermanage.backend.promotion.component.PromoEntryMacro;
 import com.intermanage.backend.promotion.dto.PromotionCreateRequest;
 import com.intermanage.backend.promotion.dto.PromotionDraft;
@@ -77,7 +78,7 @@ public class PromotionRequestService {
 
     private final PromotionRequestRepository requests;
     private final PromotionRequestLineRepository lines;
-    private final PromotionSetupService articles;
+    private final ArticleLookup articles;
     private final ProductRepository products;
     private final AgentMacroService macros;
     private final AgentMacroJobRepository jobs;
@@ -92,7 +93,7 @@ public class PromotionRequestService {
     private final DocumentLineRepository documentLines;
 
     public PromotionRequestService(PromotionRequestRepository requests, PromotionRequestLineRepository lines,
-            PromotionSetupService articles, ProductRepository products, AgentMacroService macros,
+            ArticleLookup articles, ProductRepository products, AgentMacroService macros,
             AgentMacroJobRepository jobs, StoreFileQueueService fileQueue, StoreRankCheck ranks,
             AppUserRepository users, PromotionRequestMapper mapper, LiveEvents live, TransactionTemplate transaction,
             NomenclatureMarginService requiredMargins, SupplierMarginService supplierMargins,
@@ -539,27 +540,19 @@ public class PromotionRequestService {
     }
 
     private PromotionSetupArticle article(UUID storeId, String code) {
-        String digits = key(code.strip());
-        List<PromotionSetupArticle> found = digits.isEmpty() ? List.of()
-                : articles.articles(storeId, List.of(digits)).stream()
-                        .filter(article -> article.itm8() != null && !article.draft()).toList();
-        if (found.isEmpty()) {
-            throw ApiException.notFound("W kartotece nie ma artykułu z kodem " + code);
-        }
-        // Krótki ITM8 bywa też czyimś EAN-em: wygrywa artykuł z tym ITM8.
-        PromotionSetupArticle article = found.stream().filter(one -> key(one.itm8()).equals(digits)).findFirst()
-                .orElse(found.getFirst());
-        if (article.ean() == null || article.ean().isBlank()) {
-            throw ApiException.conflict("Artykuł " + article.name() + " nie ma w kartotece EAN-u");
-        }
-        return article;
+        return articles.price(storeId, code.strip());
     }
 
     private Map<String, PromotionSetupArticle> catalog(UUID storeId, List<PromotionRequestLine> found) {
         List<String> codes = found.stream().flatMap(line -> Stream.of(key(line.getItm8()), key(line.getEan())))
                 .distinct().toList();
-        return articles.articles(storeId, codes).stream().filter(article -> article.itm8() != null)
-                .collect(Collectors.toMap(article -> key(article.itm8()), Function.identity(), (a, b) -> a));
+        Map<String, PromotionSetupArticle> result = new java.util.HashMap<>();
+        // Zlecenie sprzed raportu ma w ITM8 EAN artykułu: znajdzie go też, gdy ITM8 jest już znany.
+        articles.prices(storeId, codes).forEach(article -> {
+            result.putIfAbsent(key(article.itm8()), article);
+            result.putIfAbsent(key(article.code()), article);
+        });
+        return result;
     }
 
     private static BigDecimal positive(BigDecimal value) {

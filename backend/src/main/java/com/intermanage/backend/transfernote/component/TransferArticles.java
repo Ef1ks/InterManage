@@ -17,13 +17,15 @@ import com.intermanage.backend.deliorder.entity.OrderCategory;
 import com.intermanage.backend.deliorder.entity.OrderCategoryProduct;
 import com.intermanage.backend.deliorder.entity.OrderSection;
 import com.intermanage.backend.deliorder.repository.OrderSectionRepository;
+import com.intermanage.backend.product.component.PendingProduct;
 import com.intermanage.backend.product.entity.Product;
 import com.intermanage.backend.product.entity.ProductCode;
 import com.intermanage.backend.product.repository.ProductCodeRepository;
+import com.intermanage.backend.product.repository.ProductDraftRepository;
 import com.intermanage.backend.product.repository.ProductRepository;
 import com.intermanage.backend.product.repository.ProductSearch;
+import com.intermanage.backend.promotion.component.ArticleLookup;
 import com.intermanage.backend.promotion.dto.PromotionSetupArticle;
-import com.intermanage.backend.promotion.service.PromotionSetupService;
 
 /** Artykuły do MM: po kodzie, po nazwie z kartki, z ceną ostatniego zakupu. Wołać w transakcji. */
 @Component
@@ -49,10 +51,12 @@ public class TransferArticles {
     private final ProductRepository products;
     private final ProductCodeRepository codes;
     private final OrderSectionRepository sections;
-    private final PromotionSetupService prices;
+    private final ArticleLookup prices;
+    private final ProductDraftRepository drafts;
 
     public TransferArticles(ProductRepository products, ProductCodeRepository codes, OrderSectionRepository sections,
-            PromotionSetupService prices) {
+            ArticleLookup prices, ProductDraftRepository drafts) {
+        this.drafts = drafts;
         this.products = products;
         this.codes = codes;
         this.sections = sections;
@@ -61,19 +65,9 @@ public class TransferArticles {
 
     /** Artykuł po EAN-ie (też z multikodów) albo ITM8; krótki ITM8 ma pierwszeństwo. */
     public Article byCode(UUID storeId, String code) {
-        String digits = key(code);
-        List<PromotionSetupArticle> found = digits.isEmpty() ? List.of()
-                : prices.articles(storeId, List.of(digits)).stream()
-                        .filter(article -> article.itm8() != null && !article.draft()).toList();
-        PromotionSetupArticle match = found.stream().filter(one -> key(one.itm8()).equals(digits)).findFirst()
-                .or(() -> found.stream().findFirst())
-                .orElseThrow(() -> ApiException.notFound("W kartotece nie ma artykułu z kodem " + code));
-        Product product = products.findByStoreIdAndItm8(storeId, match.itm8())
-                .orElseThrow(() -> ApiException.notFound("W kartotece nie ma artykułu z kodem " + code));
-        if (product.getEan() == null || product.getEan().isBlank()) {
-            throw ApiException.conflict("Artykuł " + product.getName() + " nie ma w kartotece EAN-u");
-        }
-        return article(product, unit(product, codes.findCurrentByItm8s(storeId, List.of(product.getItm8()))), match);
+        ArticleLookup.Found found = prices.find(storeId, code);
+        Product product = found.product();
+        return article(product, unit(product, codes.findCurrentByItm8s(storeId, List.of(product.getItm8()))), found.prices());
     }
 
     /** Ceny znanych artykułów jednym zapytaniem; klucz: ITM8. */
@@ -82,7 +76,7 @@ public class TransferArticles {
         known.forEach(product -> byItm8.put(product.getItm8(), product));
         Map<String, PromotionSetupArticle> found = new LinkedHashMap<>();
         if (!byItm8.isEmpty()) {
-            prices.articles(storeId, byItm8.values().stream().map(Product::getEan).filter(ean -> !key(ean).isEmpty())
+            prices.prices(storeId, byItm8.values().stream().map(Product::getEan).filter(ean -> !key(ean).isEmpty())
                     .map(TransferArticles::key).distinct().toList()).stream()
                     .filter(article -> article.itm8() != null)
                     .forEach(article -> found.put(article.itm8(), article));
@@ -149,13 +143,13 @@ public class TransferArticles {
                 return new Match(coded, List.of());
             }
         }
-        Map<UUID, Product> similar = new LinkedHashMap<>();
-        Map<UUID, Product> same = new LinkedHashMap<>();
+        Map<String, Product> similar = new LinkedHashMap<>();
+        Map<String, Product> same = new LinkedHashMap<>();
         for (String name : names) {
             for (Product product : similar(storeId, name, List.of())) {
-                similar.putIfAbsent(product.getId(), product);
+                similar.putIfAbsent(product.getItm8(), product);
                 if (NameSimilarity.same(name, product.getName())) {
-                    same.putIfAbsent(product.getId(), product);
+                    same.putIfAbsent(product.getItm8(), product);
                 }
             }
         }
@@ -163,23 +157,26 @@ public class TransferArticles {
             return new Match(same.values().iterator().next(), List.of());
         }
         if (coded != null) {
-            similar.putIfAbsent(coded.getId(), coded);
+            similar.putIfAbsent(coded.getItm8(), coded);
         }
         return new Match(null, similar.values().stream().limit(MATCH_CANDIDATES).toList());
     }
 
     /** Artykuły podobne do nazwy z kartki, najlepszy pierwszy; {@code form} ma pierwszeństwo przy remisie. */
     public List<Product> similar(UUID storeId, String read, Collection<Product> form) {
-        Map<UUID, Product> pool = new LinkedHashMap<>();
-        form.forEach(product -> pool.putIfAbsent(product.getId(), product));
+        Map<String, Product> pool = new LinkedHashMap<>();
+        form.forEach(product -> pool.putIfAbsent(product.getItm8(), product));
+        // Artykuły potwierdzone po ostatnim raporcie kartoteki: jest ich garstka, o trafieniu decyduje nazwa.
+        drafts.findPending(storeId).stream().filter(draft -> draft.getName() != null).map(PendingProduct::of)
+                .forEach(product -> pool.putIfAbsent(product.getItm8(), product));
         List<String> words = NameSimilarity.words(read).stream().filter(word -> word.length() >= MIN_WORD_LENGTH
                         && Character.isLetter(word.charAt(0)))
                 .map(word -> word.substring(0, Math.min(STEM_LENGTH, word.length()))).distinct().toList();
         if (words.size() > 1) {
-            search(storeId, words).forEach(product -> pool.putIfAbsent(product.getId(), product));
+            search(storeId, words).forEach(product -> pool.putIfAbsent(product.getItm8(), product));
         }
         words.forEach(word -> search(storeId, List.of(word))
-                .forEach(product -> pool.putIfAbsent(product.getId(), product)));
+                .forEach(product -> pool.putIfAbsent(product.getItm8(), product)));
         record Scored(Product product, double score) {
         }
         return new ArrayList<>(pool.values()).stream()

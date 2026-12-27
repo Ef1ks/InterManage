@@ -24,6 +24,16 @@ export function addDays(value: string, days: number): string {
   return toIsoDate(date)
 }
 
+/** Numer tygodnia ISO 8601 (jak w polskich kalendarzach): tydzień należy do roku, w którym wypada jego czwartek. */
+export function isoWeek(value: string): number {
+  const thursday = parseIsoDate(value)
+  thursday.setDate(thursday.getDate() + 3 - ((thursday.getDay() + 6) % 7))
+  const firstDay = new Date(thursday.getFullYear(), 0, 1)
+  // Zaokrąglenie wyrównuje godzinę różnicy przy zmianie czasu.
+  const dayOfYear = Math.round((thursday.getTime() - firstDay.getTime()) / 86_400_000)
+  return Math.floor(dayOfYear / 7) + 1
+}
+
 const longDate = new Intl.DateTimeFormat('pl-PL', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' })
 const shortDate = new Intl.DateTimeFormat('pl-PL', { weekday: 'short', day: 'numeric', month: 'short' })
 

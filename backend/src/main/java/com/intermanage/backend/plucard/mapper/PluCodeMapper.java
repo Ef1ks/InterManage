@@ -16,6 +16,7 @@ public interface PluCodeMapper {
     @Mapping(target = "withPluCard", expression = "java(request.getComposition() != null "
             + "|| request.getProducer() != null || request.getStorage() != null)")
     @Mapping(target = "textsOnly", source = "request.textsOnly")
+    @Mapping(target = "removePlu", source = "request.removePlu")
     @Mapping(target = "failure", source = "failure")
     @Mapping(target = "status", source = "status")
     @Mapping(target = "pluCode", source = "pluCode")

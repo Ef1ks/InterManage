@@ -5,7 +5,12 @@ import java.util.List;
 /** Odczyt zdjęć produktów wysłanych do asystenta: co to za towar i jakie ma kody. Testy podstawiają własny odczyt. */
 public interface AssistantPhotoReader {
 
-    record Photo(byte[] content, String contentType) {
+    /** {@code text}: treść Excela, Worda albo pliku tekstowego, którą model dostaje zamiast pliku; pusta = obraz, PDF. */
+    record Photo(byte[] content, String contentType, String name, String text) {
+
+        public Photo(byte[] content, String contentType) {
+            this(content, contentType, null, null);
+        }
     }
 
     /** Odczyt jednego zdjęcia; czego nie widać, jest puste. {@code barcodes}: cyfry spod kodów kreskowych. */

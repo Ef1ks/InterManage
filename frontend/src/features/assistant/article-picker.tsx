@@ -43,6 +43,8 @@ export function ArticlePicker({
         addedProductIds={NO_PRODUCTS}
         placeholder="Szukaj w kartotece: nazwa, marka, EAN"
         onAdd={({ itm8, ean, name, brand }) => onPick({ itm8, ean, name, brand })}
+        // Artykuł sprzed raportu kartoteki nie jest w wyszukiwarce: serwer znajdzie go po EAN-ie.
+        onCode={(code) => onPick({ itm8: code, ean: code, name: `EAN ${code}`, brand: null })}
       />
     </div>
   )

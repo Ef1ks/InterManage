@@ -29,6 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.intermanage.backend.common.component.StoreTime;
 import com.intermanage.backend.auth.entity.AppUser;
 import com.intermanage.backend.auth.repository.AppUserRepository;
+import com.intermanage.backend.common.component.ReportPeriod;
 import com.intermanage.backend.common.component.XlsxWriter;
 import com.intermanage.backend.common.component.XlsxWriter.Cell;
 import com.intermanage.backend.common.component.XlsxWriter.Column;
@@ -76,7 +77,7 @@ import com.intermanage.backend.supplier.repository.SupplierRepository;
 public class DeliveryReportService {
 
     /** Najdłuższy okres raportu w dniach. */
-    static final int MAX_DAYS = 366;
+    static final int MAX_DAYS = ReportPeriod.MAX_DAYS;
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd.MM.yyyy");
     private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(StoreTime.ZONE);
     private static final String WITHOUT_NOMENCLATURE = "Bez nomenklatury";
@@ -772,7 +773,7 @@ public class DeliveryReportService {
             throw ApiException.badRequest("Koniec okresu jest przed jego początkiem");
         }
         if (ChronoUnit.DAYS.between(from, to) + 1 > MAX_DAYS) {
-            throw ApiException.badRequest("Raport obejmuje najwyżej " + MAX_DAYS + " dni");
+            throw ApiException.badRequest("Raport obejmuje najwyżej 5 lat");
         }
     }
 

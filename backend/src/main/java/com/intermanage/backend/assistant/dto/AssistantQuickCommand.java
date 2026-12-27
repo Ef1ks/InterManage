@@ -13,6 +13,8 @@ public enum AssistantQuickCommand {
     PURCHASES,
     /** Kod z opakowania się nie czyta: do którego artykułu należy i dopięcie. */
     LINK,
+    /** Usunięcie kodu EAN z artykułu; jedyny kod to pytanie o usunięcie artykułu. */
+    DELETE_CODE,
     /** Kody przeceny 30, 50 i 70%. */
     PROMO_CODES,
     /** Kod PLU wagi. */

@@ -9,7 +9,7 @@ export type PromoPricePlan = {
   items: PromoPriceAdd['items']
   /** Artykuły w promocji z cadencier, pominięte celowo. */
   cadencier: number
-  /** Artykuły w promocji bez ITM8, EAN-u, ceny sugerowanej albo stawki VAT. */
+  /** Artykuły w promocji bez EAN-u, ceny sugerowanej albo stawki VAT. */
   incomplete: number
 }
 
@@ -29,15 +29,17 @@ export function planPromoPrices(rows: DataEntryRow[], pricing: Pricing): PromoPr
       continue
     }
     const price = suggestedPrice(row, pricing)
+    // Założony, ale jeszcze bez raportu kartoteki: zamiast ITM8 idzie EAN na 13 cyfr.
+    const itm8 = row.itm8 || (row.known && /^\d{8,13}$/.test(row.ean) ? row.ean.padStart(13, '0') : null)
     const vatCode = mercalysVatCode(row.vatPercent)
-    if (row.eanFallback || !/^\d{1,14}$/.test(row.ean) || !row.itm8 || price === null || price <= 0 || !vatCode) {
+    if (row.eanFallback || !/^\d{1,14}$/.test(row.ean) || !itm8 || price === null || price <= 0 || !vatCode) {
       incomplete += 1
       continue
     }
     if (!items.has(row.ean)) {
       items.set(row.ean, {
         ean: row.ean,
-        itm8: row.itm8,
+        itm8,
         name: row.name,
         salePrice: price,
         vatCode,
