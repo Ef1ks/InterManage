@@ -23,16 +23,20 @@ import { MediaViewer, type GalleryItem } from '@/components/chat-media'
 import { MuteSheet } from '@/components/chat-thread-parts'
 import { ConversationIcon } from '@/components/ConversationIcon'
 import {
+  CameraIcon,
   CheckIcon,
   ChevronRightIcon,
   FileIcon,
+  ImageIcon,
   LogOutIcon,
   PencilIcon,
   PhoneIcon,
   PlayIcon,
   SearchIcon,
+  TrashIcon,
   UserPlusIcon,
 } from '@/components/icons'
+import { OptionSheet, type SheetOption } from '@/components/OptionSheet'
 import { showError, showSnack, SnackHost } from '@/components/Snackbar'
 import { ErrorText, Loading } from '@/components/ui'
 import { ApiError, imageSource } from '@/lib/api'
@@ -157,6 +161,7 @@ function MainView({
       },
     )
   const [picking, setPicking] = useState(false)
+  const [logoOpen, setLogoOpen] = useState(false)
   const logoBusy = picking || setLogo.isPending || removeLogo.isPending
 
   const fail = (error: unknown) =>
@@ -178,7 +183,7 @@ function MainView({
     pickLogo(source)
       .then((uri) => {
         if (uri === null) {
-          Alert.alert('Brak zgody', 'Zezwól aplikacji na zdjęcia albo aparat w ustawieniach telefonu.')
+          Alert.alert('Brak zgody', 'Zezwól aplikacji na aparat w ustawieniach telefonu.')
           return
         }
         if (!uri) return
@@ -191,32 +196,42 @@ function MainView({
       .finally(() => setPicking(false))
   }
 
-  const changeLogo = () =>
-    Alert.alert('Logo', undefined, [
-      { text: 'Z galerii', onPress: () => upload('library') },
-      { text: 'Zrób zdjęcie', onPress: () => upload('camera') },
-      ...(conversation.logoUrl
-        ? [
-            {
-              text: 'Usuń logo',
-              style: 'destructive' as const,
-              onPress: () =>
-                removeLogo.mutate(conversation.id, {
-                  onSuccess: (change) => offerRestore(change.previousLogoId, 'Logo usunięte'),
-                  onError: fail,
-                }),
-            },
-          ]
-        : []),
-      { text: 'Anuluj', style: 'cancel' as const },
-    ])
+  const logoOptions: SheetOption[] = [
+    {
+      label: 'Zrób zdjęcie',
+      icon: (color) => <CameraIcon color={color} size={20} />,
+      opens: true,
+      onPress: () => upload('camera'),
+    },
+    {
+      label: 'Zdjęcie z galerii',
+      icon: (color) => <ImageIcon color={color} size={20} />,
+      opens: true,
+      onPress: () => upload('library'),
+    },
+    ...(conversation.logoUrl
+      ? [
+          {
+            label: 'Usuń logo',
+            icon: (color: string) => <TrashIcon color={color} size={20} />,
+            danger: true,
+            onPress: () =>
+              removeLogo.mutate(conversation.id, {
+                onSuccess: (change) => offerRestore(change.previousLogoId, 'Logo usunięte'),
+                onError: fail,
+              }),
+          },
+        ]
+      : []),
+  ]
 
   return (
     <ScrollView style={{ backgroundColor: t.background }} contentContainerStyle={{ paddingBottom: bottom + 24 }}>
+      <OptionSheet visible={logoOpen} title="Logo grupy" options={logoOptions} onClose={() => setLogoOpen(false)} />
       <View style={styles.hero}>
         <Pressable
           disabled={!conversation.canEdit || logoBusy}
-          onPress={changeLogo}
+          onPress={() => setLogoOpen(true)}
           accessibilityRole="button"
           accessibilityLabel={conversation.canEdit ? 'Zmień logo' : undefined}
           style={({ pressed }) => ({ opacity: pressed ? 0.8 : 1 })}

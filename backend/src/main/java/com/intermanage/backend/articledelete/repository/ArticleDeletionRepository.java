@@ -1,5 +1,6 @@
 package com.intermanage.backend.articledelete.repository;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -12,4 +13,7 @@ public interface ArticleDeletionRepository extends JpaRepository<ArticleDeletion
     Optional<ArticleDeletion> findByIdAndStoreId(UUID id, UUID storeId);
 
     Optional<ArticleDeletion> findByMacroJobId(UUID macroJobId);
+
+    /** Zlecenia bez makra, które czekają na przeniesienie stanu. */
+    List<ArticleDeletion> findByStoreIdAndMacroJobIdIsNullAndFailureIsNullAndCancelledAtIsNull(UUID storeId);
 }

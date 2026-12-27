@@ -5,8 +5,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasSize;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -23,7 +25,13 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -47,6 +55,7 @@ import com.intermanage.backend.assistant.dto.AssistantReportRequest;
 import com.intermanage.backend.assistant.dto.AssistantReportView;
 import com.intermanage.backend.auth.security.JwtService;
 import com.intermanage.backend.dataentry.component.SuggestionModel;
+import com.intermanage.backend.push.service.PushService;
 import com.jayway.jsonpath.JsonPath;
 
 import jakarta.servlet.http.Cookie;
@@ -92,6 +101,9 @@ class AssistantIntegrationTests {
 
     @MockitoBean
     SuggestionModel suggestionModel;
+
+    @MockitoBean
+    PushService push;
 
     private Cookie owner;
     private String storeId;
@@ -371,6 +383,68 @@ class AssistantIntegrationTests {
                         .content("{\"question\":\"Halo?\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.answer.content").value("Jestem."));
+    }
+
+    /** Telefon ze zgaszonym ekranem: pytanie z numerem trwa dalej, wynik czeka, a ponowienie nie pyta drugi raz. */
+    @Test
+    void questionWithNumberSurvivesLostConnection() throws Exception {
+        String requestId = UUID.randomUUID().toString();
+        String body = "{\"question\":\"Halo?\",\"requestId\":\"" + requestId + "\"}";
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        when(model.generate(any())).thenAnswer(call -> {
+            started.countDown();
+            release.await(30, TimeUnit.SECONDS);
+            return response("""
+                    {"role":"model","parts":[{"text":"Jestem."}]}""");
+        });
+        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            Callable<String> ask = () -> mvc.perform(post(url("/ask")).cookie(owner).with(csrf())
+                            .contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            Future<String> first = pool.submit(ask);
+            try {
+                assertThat(started.await(30, TimeUnit.SECONDS)).isTrue();
+                mvc.perform(get(url("/questions")).cookie(owner))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$", hasSize(1)))
+                        .andExpect(jsonPath("$[0].requestId").value(requestId))
+                        .andExpect(jsonPath("$[0].question").value("Halo?"))
+                        .andExpect(jsonPath("$[0].status").value("RUNNING"));
+            } finally {
+                release.countDown();
+            }
+            String conversationId = JsonPath.read(first.get(30, TimeUnit.SECONDS), "$.conversation.id");
+            assertThat((String) JsonPath.read(ask.call(), "$.conversation.id")).isEqualTo(conversationId);
+            mvc.perform(get(url("/questions")).cookie(owner))
+                    .andExpect(jsonPath("$[0].status").value("DONE"))
+                    .andExpect(jsonPath("$[0].conversationId").value(conversationId));
+            mvc.perform(get(url("/conversations/" + conversationId)).cookie(owner))
+                    .andExpect(jsonPath("$.messages", hasSize(2)));
+            // Jedno powiadomienie, choć pytanie przyszło dwa razy.
+            verify(push, times(1)).notify(any(), eq("Asystent odpowiedział"), eq("Halo?"), eq(Map.of("url",
+                    "/assistant", "storeId", storeId, "assistantConversationId", conversationId)));
+        }
+
+        // Nieudane pytanie ma powód i da się je ponowić z tym samym numerem.
+        String failed = UUID.randomUUID().toString();
+        String failedBody = "{\"question\":\"Halo?\",\"requestId\":\"" + failed + "\"}";
+        org.mockito.Mockito.reset(model);
+        when(model.configured()).thenReturn(true);
+        when(model.generate(any())).thenThrow(new IllegalStateException("brak sieci"));
+        mvc.perform(post(url("/ask")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content(failedBody)).andExpect(status().isServiceUnavailable());
+        mvc.perform(get(url("/questions")).cookie(owner))
+                .andExpect(jsonPath("$[?(@.requestId=='" + failed + "')].status").value("FAILED"))
+                .andExpect(jsonPath("$[?(@.requestId=='" + failed + "')].error").isNotEmpty());
+        verify(push, times(1)).notify(any(), eq("Asystent nie odpowiedział"), any(),
+                eq(Map.of("url", "/assistant", "storeId", storeId)));
+        org.mockito.Mockito.reset(model);
+        when(model.configured()).thenReturn(true);
+        when(model.generate(any())).thenReturn(response("""
+                {"role":"model","parts":[{"text":"Jestem."}]}"""));
+        mvc.perform(post(url("/ask")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content(failedBody)).andExpect(status().isOk());
     }
 
     /** Karta: marka, 3 ostatni dostawcy, ostatnia gazetka i promocja z kasy, % strat okresu; warzywa bez kartonu. */

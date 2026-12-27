@@ -1495,11 +1495,11 @@ class DataEntryIntegrationTests {
                         .contentType(MediaType.APPLICATION_JSON).content("{\"rows\":[]}"))
                 .andExpect(status().isBadRequest());
 
-        // Plik PROTO1 (likwidacje): ilości ze znakiem, 0 pominięte, w nazwie znacznik protokołu (makro protokołu szuka
+        // Plik PROTO1 (likwidacje): ilości ze znakiem, ten sam artykuł zsumowany, 0 pominięte, w nazwie znacznik protokołu (makro protokołu szuka
         // po nim pliku w historii Mercalys) i login.
         String lines = """
-                {"lines":[{"ean":"5900000000012","quantity":2},{"ean":"5900000000036","quantity":-0.5},
-                 {"ean":"5900000000043","quantity":0}]}""";
+                {"lines":[{"ean":"5900000000012","quantity":3},{"ean":"5900000000036","quantity":-0.5},
+                 {"ean":"05900000000012","quantity":-1},{"ean":"5900000000043","quantity":0}]}""";
         byte[] file = mvc.perform(post(url("/protocols/LIQUIDATION")).cookie(owner).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content(lines))
                 .andExpect(status().isOk())

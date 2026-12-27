@@ -12,6 +12,7 @@ import {
 
 import { api, ApiError } from './api'
 import { addDays, withoutLeadingZeros } from './format'
+import { onLiveMessage } from './live'
 import type {
   ArticleDelivery,
   ArticleProtocol,
@@ -23,6 +24,7 @@ import type {
   SalesArticle,
   SalesHistory,
   SalesReportsOverview,
+  TodayPanel,
 } from './types'
 
 const reports = (storeId: string) => `/stores/${storeId}/reports`
@@ -81,6 +83,24 @@ export function useReportsOverview(storeId: string) {
   return useQuery({
     queryKey: ['stores', storeId, 'reports'],
     queryFn: () => api<SalesReportsOverview>(reports(storeId)),
+  })
+}
+
+/** Karta „Dzisiaj”: sprzedaż w trakcie dnia; po każdym pobraniu w sklepie odświeża ją wiadomość na żywo. */
+export function useTodayPanel(storeId: string) {
+  const queryClient = useQueryClient()
+  useEffect(
+    () =>
+      onLiveMessage((message) => {
+        if (message.topic === 'market-reports' || message.topic === 'today-sales') {
+          void queryClient.invalidateQueries({ queryKey: ['stores', storeId, 'today'] })
+        }
+      }),
+    [queryClient, storeId],
+  )
+  return useQuery({
+    queryKey: ['stores', storeId, 'today'],
+    queryFn: () => api<TodayPanel>(`${reports(storeId)}/today`),
   })
 }
 

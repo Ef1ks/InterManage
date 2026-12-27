@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.intermanage.backend.common.component.ProtoFile;
+import com.intermanage.backend.common.component.SameArticles;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.dataentry.component.LabelFile;
 import com.intermanage.backend.dataentry.component.OrderFile;
@@ -41,9 +42,10 @@ public class DataEntryProtocolService {
         if (settings.find(storeId).isHidden(kind)) {
             throw ApiException.badRequest("Protokół „" + kind.label() + "” jest wyłączony w ustawieniach sklepu");
         }
-        List<ProtoFile.Line> lines = request.lines().stream()
+        List<ProtoFile.Line> lines = SameArticles.merge(request.lines().stream()
                 .map(line -> new ProtoFile.Line(line.ean(), line.quantity()))
-                .toList();
+                .toList(), ProtoFile.Line::ean,
+                (first, next) -> new ProtoFile.Line(first.ean(), first.quantity().add(next.quantity())));
         byte[] content = ProtoFile.content(lines, true);
         if (content.length == 0) {
             throw ApiException.badRequest("Brak pozycji z EAN-em i ilością różną od 0");

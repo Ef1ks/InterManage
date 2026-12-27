@@ -33,6 +33,8 @@ export type DeletionRequest = {
   }[]
   computer: string | null
   queuePosition: number | null
+  /** Makro ruszy samo po przeniesieniu stanu z tego artykułu. */
+  waitsForTransfer: boolean
 }
 
 /** `link`: dokąd po usunięciu idą kody EAN; bez niego samo usunięcie. */
@@ -168,7 +170,7 @@ const TONES = {
   done: 'bg-emerald-200 text-emerald-950 dark:bg-emerald-900/70 dark:text-emerald-100',
 }
 
-function statusOf({ status, queuePosition }: DeletionRequest): {
+function statusOf({ status, queuePosition, waitsForTransfer }: DeletionRequest): {
   tone: keyof typeof TONES
   icon: LucideIcon
   label: string
@@ -186,8 +188,11 @@ function statusOf({ status, queuePosition }: DeletionRequest): {
       return {
         tone: 'waiting',
         icon: ClockIcon,
-        label:
-          queuePosition && queuePosition > 1 ? `Czeka na komputer (${queuePosition}. w kolejce)` : 'Czeka na komputer',
+        label: waitsForTransfer
+          ? 'Czeka na przeniesienie stanu'
+          : queuePosition && queuePosition > 1
+            ? `Czeka na komputer (${queuePosition}. w kolejce)`
+            : 'Czeka na komputer',
       }
   }
 }

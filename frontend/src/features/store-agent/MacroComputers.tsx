@@ -14,6 +14,8 @@ const AUTO = 'auto'
 const KIND_LABELS: Record<AgentMacroJob['kind'], string> = {
   PRICE_CONTROL: 'Zmiany cen z folderu (samo)',
   PENDING_LABELS: 'Oczekujące etykiety i ceny na kasy',
+  MARKET_REPORTS: 'Raporty z Marketu (komputer z programem kasowym)',
+  SALES_TODAY: 'Sprzedaż za dziś z Mercalys',
   PRODUCT_FILES: 'Wczytanie nowych artykułów (samo)',
   SUPPLIER_ORIGIN: 'Przywrócenie dostawców z bazy po błędzie (samo)',
   CORRECTION: 'Korekty bonów',

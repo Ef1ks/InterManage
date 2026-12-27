@@ -1353,7 +1353,7 @@ class AgentMacroIntegrationTests {
         String features = "/api/stores/" + storeId + "/agents/features";
         mvc.perform(get(features).cookie(employee("{\"DATA_ENTRY\":\"VIEW\"}"))).andExpect(status().isForbidden());
         mvc.perform(get(features).cookie(employee("{\"DATA_ENTRY\":\"EDIT\"}"))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(18));
+                .andExpect(jsonPath("$.length()").value(20));
 
         automatic("PRICE_FILES", false);
         automatic("PRICE_CONTROL_FILES", false);
@@ -1578,21 +1578,38 @@ class AgentMacroIntegrationTests {
         pendingLabels.dispatch(store, now.plus(Duration.ofMinutes(16)));
         assertThat(labelJobs()).hasSize(2);
 
-        // Makro skończone: następne dopiero po godzinie od poprzedniego.
+        // Makro skończone: następne o minucie sklepu, najwcześniej pół godziny po poprzednim.
         String second = labelJobs().getLast();
         jdbc.update("update agent_macro_jobs set status = 'DONE', finished_at = now() where id = ?::uuid", second);
         poll(biuro, "1.01");
-        pendingLabels.dispatch(store, now.plus(Duration.ofMinutes(40)));
+        pendingLabels.dispatch(store, now.plus(Duration.ofMinutes(25)));
         assertThat(labelJobs()).hasSize(2);
-        pendingLabels.dispatch(store, now.plus(Duration.ofMinutes(80)));
+        pendingLabels.dispatch(store, now.plus(Duration.ofMinutes(91)));
         assertThat(labelJobs()).hasSize(3);
         mvc.perform(get(base() + "/pending-labels").cookie(owner))
                 .andExpect(jsonPath("$.enabled").value(true))
                 .andExpect(jsonPath("$.running").value(true))
                 .andExpect(jsonPath("$.nextAt").exists());
 
-        // „Wywołaj teraz”: od razu, drugi raz w trakcie 409, a harmonogram automatu dalej od jego ostatniego makra.
         String third = labelJobs().getLast();
+        // Komputer dostaje prawdziwe numery z nomenklatury sklepu, w bazie zostaje samo makro.
+        String nomenclatureImport = jdbc.queryForObject("""
+                insert into nomenclature_imports (store_id, file_name, total_rows, created_count, updated_count,
+                    missing_count)
+                values (?::uuid, 'nomenklatury.pdf', 4, 4, 0, 0) returning id::text""", String.class, storeId);
+        for (String code : List.of("01", "0139", "013901", "013902")) {
+            jdbc.update("""
+                    insert into nomenclatures (store_id, code, level, parent_id, name, last_import_id)
+                    values (?::uuid, ?, ?, (select id from nomenclatures where store_id = ?::uuid and code = ?), ?,
+                        ?::uuid)""", storeId, code,
+                    code.length() == 2 ? "REGION" : code.length() == 4 ? "FAMILY" : "SUBFAMILY", storeId,
+                    code.substring(0, code.length() - 2), "Pozycja " + code, nomenclatureImport);
+        }
+        String sent = JsonPath.read(agentPost(biuro, "/macro-jobs/" + third + "/start", "")
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.macro");
+        assertThat(sent).endsWith("\r\n#NOMENKLATURA|013901-02\r\n");
+
+        // „Wywołaj teraz”: od razu, drugi raz w trakcie 409, a harmonogram automatu dalej od jego ostatniego makra.
         jdbc.update("update agent_macro_jobs set status = 'DONE', finished_at = now() where id = ?::uuid", third);
         poll(biuro, "1.01");
         String manual = JsonPath.read(mvc.perform(post(base() + "/pending-labels").cookie(owner).with(csrf()))
@@ -1603,7 +1620,7 @@ class AgentMacroIntegrationTests {
         jdbc.update("update agent_macro_jobs set status = 'DONE', finished_at = now(), "
                 + "created_at = now() + interval '30 minutes' where id = ?::uuid", manual);
         poll(biuro, "1.01");
-        pendingLabels.dispatch(store, now.plus(Duration.ofMinutes(70)));
+        pendingLabels.dispatch(store, now.plus(Duration.ofMinutes(91)));
         assertThat(labelJobs()).hasSize(5);
     }
 
@@ -1611,7 +1628,7 @@ class AgentMacroIntegrationTests {
     @Test
     void successfulManualPendingLabelsResetsFailureCount() throws Exception {
         Instant now = Instant.now();
-        Instant later = now.plus(Duration.ofMinutes(75));
+        Instant later = now.plus(Duration.ofMinutes(91));
         org.junit.jupiter.api.Assumptions.assumeTrue(now.atZone(com.intermanage.backend.common.component.StoreTime.ZONE)
                 .toLocalDate().equals(later.atZone(com.intermanage.backend.common.component.StoreTime.ZONE)
                         .toLocalDate()), "test przez północ");
@@ -2148,6 +2165,64 @@ class AgentMacroIntegrationTests {
     private String agentId(String name) {
         return jdbc.queryForObject("select id from store_agents where store_id = ?::uuid and name = ?", String.class,
                 storeId, name);
+    }
+
+    /** Kilka zadań jednej osoby czeka w kolejce na jeden komputer, choć drugi jest wolny. */
+    @Test
+    void tasksOfOnePersonStayOnOneComputer() throws Exception {
+        String kasa = addAgent("Kasa");
+        String biuro = addAgent("Biuro");
+        poll(kasa, 900, false, true);
+        poll(biuro, 300, false, true);
+        String first = JsonPath.read(transfer(owner, "").andExpect(jsonPath("$.computer").value("Kasa"))
+                .andReturn().getResponse().getContentAsString(), "$.id");
+        String second = JsonPath.read(transfer(owner, "").andExpect(jsonPath("$.status").value("QUEUED"))
+                .andExpect(jsonPath("$.waitReason").value(org.hamcrest.Matchers.containsString("tym samym komputerze")))
+                .andReturn().getResponse().getContentAsString(), "$.id");
+        // Komputer wybrany przy zleceniu i zadanie innej osoby nie czekają.
+        String chosen = JsonPath.read(transfer(owner, ",\"agentId\":\"" + agentId("Biuro") + "\"")
+                .andExpect(jsonPath("$.computer").value("Biuro")).andReturn().getResponse().getContentAsString(),
+                "$.id");
+        cancel(chosen);
+        String other = JsonPath.read(transfer(employee("{\"DATA_ENTRY\":\"EDIT\"}"), "")
+                .andExpect(jsonPath("$.computer").value("Biuro")).andReturn().getResponse().getContentAsString(),
+                "$.id");
+        cancel(other);
+        poll(biuro, 300, false, true).andExpect(jsonPath("$.offer").doesNotExist());
+
+        // Preferowane jest już Biuro, ale kolejka osoby zostaje na Kasie.
+        mvc.perform(put("/api/stores/" + storeId + "/agents/" + agentId("Biuro") + "/preferred").cookie(owner)
+                .with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"preferred\":true}"))
+                .andExpect(status().isOk());
+        agentPost(kasa, "/macro-jobs/" + first + "/start", "").andExpect(status().isOk());
+        agentPost(kasa, "/macro-jobs/" + first + "/finish", "{\"ok\":true}").andExpect(status().isNoContent());
+        mvc.perform(get(base() + "/" + second).cookie(owner)).andExpect(jsonPath("$.status").value("OFFERED"))
+                .andExpect(jsonPath("$.computer").value("Kasa"));
+
+        // Komputer odmówił: zadanie nie utyka, bierze je drugi.
+        agentPost(kasa, "/macro-jobs/" + second + "/decline", "{}").andExpect(status().isNoContent());
+        mvc.perform(get(base() + "/" + second).cookie(owner)).andExpect(jsonPath("$.computer").value("Biuro"));
+    }
+
+    /** Przeniesienie za każdym razem innych artykułów (ten sam artykuł czeka z innego powodu). */
+    private org.springframework.test.web.servlet.ResultActions transfer(Cookie user, String agent) throws Exception {
+        int pair = transfers++;
+        return mvc.perform(post(base() + "/stock-transfer").cookie(user).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"items\":[{\"ean\":\"" + ean(2 * pair) + "\",\"quantity\":-1},{\"ean\":\""
+                        + ean(2 * pair + 1) + "\",\"quantity\":1}]" + agent + "}"))
+                .andExpect(status().isOk());
+    }
+
+    private int transfers;
+
+    private static String ean(int number) {
+        String digits = "59012340%04d".formatted(number);
+        int sum = 0;
+        for (int i = 0; i < 12; i++) {
+            sum += (digits.charAt(i) - '0') * (i % 2 == 0 ? 1 : 3);
+        }
+        return digits + (10 - sum % 10) % 10;
     }
 
     @Test

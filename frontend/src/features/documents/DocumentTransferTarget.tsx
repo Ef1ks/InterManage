@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { ArrowRightLeftIcon, CheckCircle2Icon, StoreIcon } from 'lucide-react'
-import { Link } from 'react-router'
 import { toast } from 'sonner'
 
 import { Form, FormActions } from '@/components/form'
@@ -8,11 +7,11 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useCan } from '@/features/auth/api'
+import { useTransferTargets } from '@/features/assistant/transfer-notes-api'
 import { useTransferTarget } from '@/features/documents/api'
-import { useStorePartners } from '@/features/store-settings/api'
 import { storeLabel } from '@/features/stores/current-store'
 import { ApiError } from '@/lib/api'
-import type { Document, DocumentSummary, StoreSummary, TransferTarget } from '@/lib/types'
+import type { Document, DocumentSummary, TransferTarget } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { LoadingPanel } from '@/components/LoadingPanel'
 
@@ -42,7 +41,7 @@ export function TransferTargetBadge({ document }: { document: DocumentSummary })
 }
 
 /**
- * Ruch międzymagazynowy dla sklepu zaprzyjaźnionego: sklep docelowy widzi go w Dokumentach jako dokument do
+ * Ruch międzymagazynowy dla sklepu z tym samym NIP-em: sklep docelowy widzi go w Dokumentach jako dokument do
  * wprowadzenia u siebie. Cofnięcie niczego nie kasuje - toast pozwala od razu przywrócić.
  */
 export function DocumentTransferTargetSection({ storeId, document }: { storeId: string; document: Document }) {
@@ -108,9 +107,7 @@ export function DocumentTransferTargetSection({ storeId, document }: { storeId: 
             <h3 id="transfer-target" className="font-semibold">
               Dla którego sklepu jest ten dokument?
             </h3>
-            <p className="text-muted-foreground">
-              Wskaż sklep zaprzyjaźniony, a zobaczy ten dokument w Dokumentach jako do wprowadzenia u siebie.
-            </p>
+            <p className="text-muted-foreground">Wskaż sklep, a zobaczy tę MM w Dokumentach i kliknie „Przyjmij MM”.</p>
           </div>
           <Button onClick={() => setOpen(true)}>
             <StoreIcon />
@@ -131,7 +128,7 @@ export function DocumentTransferTargetSection({ storeId, document }: { storeId: 
                   onSuccess: (saved) => {
                     toast.success(
                       saved.transferTarget
-                        ? `${storeLabel(saved.transferTarget.store)} zobaczy dokument do wprowadzenia`
+                        ? `${storeLabel(saved.transferTarget.store)} zobaczy MM do przyjęcia`
                         : 'Zapisano',
                     )
                     setOpen(false)
@@ -160,8 +157,8 @@ function statusLine(target: TransferTarget) {
 
 function waitingFor(target: TransferTarget) {
   return target.enteredAt
-    ? 'Sklep wprowadził dokument, czeka na przypięcie jego dokumentu przyjęcia'
-    : 'Czeka, aż sklep wprowadzi go u siebie i przypnie dokument przyjęcia'
+    ? 'Sklep przyjął MM, dokument przyjęcia pojawi się po raporcie dokumentów'
+    : 'Czeka, aż sklep przyjmie MM'
 }
 
 type DialogBodyProps = {
@@ -173,13 +170,11 @@ type DialogBodyProps = {
 }
 
 /**
- * Wybór sklepu zaprzyjaźnionego. Podpowiada sklep, do którego jadą zamówienia garmażu przypięte do dokumentu.
+ * Wybór sklepu z tym samym NIP-em (z innym potrzebna jest faktura). Podpowiada sklep, do którego jadą zamówienia garmażu przypięte do dokumentu.
  */
 function TargetDialogBody({ storeId, document, saving, onSubmit, onCancel }: DialogBodyProps) {
-  const { data, isPending } = useStorePartners(storeId)
-  const partners: StoreSummary[] = (data?.partners ?? [])
-    .filter((partner) => partner.acceptedAt)
-    .map((partner) => partner.store)
+  const { data, isPending } = useTransferTargets(storeId, true)
+  const partners = data?.stores ?? []
   const suggested = partners.find((store) => document.deliOrders.some((order) => order.storeNumber === store.number))
   const [picked, setPicked] = useState<string | null>(null)
   const selectedId = picked ?? document.transferTarget?.store.id ?? suggested?.id ?? null
@@ -194,8 +189,7 @@ function TargetDialogBody({ storeId, document, saving, onSubmit, onCancel }: Dia
       <DialogHeader>
         <DialogTitle className="text-lg">{document.transferTarget ? 'Zmień sklep' : 'Wskaż sklep'}</DialogTitle>
         <DialogDescription className="tabular-nums">
-          {document.typeSingular} {document.number}. Sklep zobaczy dokument z liniami i oznaczy go, gdy wprowadzi go u
-          siebie.
+          {document.typeSingular} {document.number}. Sklep zobaczy pozycje i przyjmie je u siebie.
         </DialogDescription>
       </DialogHeader>
 
@@ -203,20 +197,14 @@ function TargetDialogBody({ storeId, document, saving, onSubmit, onCancel }: Dia
         <LoadingPanel className="h-24 rounded-lg" />
       ) : partners.length === 0 ? (
         <div className="rounded-lg bg-muted/70 px-4 py-3 text-sm">
-          <p className="font-medium">Ten sklep nie ma jeszcze sklepów zaprzyjaźnionych</p>
+          <p className="font-medium">Nie ma innego sklepu z tym samym NIP-em</p>
           <p className="text-muted-foreground">
-            Zaproś sklep w{' '}
-            <Link
-              to="/ustawienia-sklepu/sklepy-zaprzyjaznione"
-              className="font-medium text-foreground underline underline-offset-4"
-            >
-              Ustawieniach sklepu
-            </Link>
-            . Gdy zaakceptuje, będzie można go tu wybrać.
+            Do sklepu z innym NIP-em potrzebna jest faktura, nie MM. Gdy NIP się zgadza, a sklepu tu nie ma, właściciel
+            uzupełnia NIP w danych sklepu.
           </p>
         </div>
       ) : (
-        <div role="radiogroup" aria-label="Sklep zaprzyjaźniony" className="grid gap-2">
+        <div role="radiogroup" aria-label="Sklep" className="grid gap-2">
           {partners.map((store) => {
             const checked = store.id === selectedId
             return (

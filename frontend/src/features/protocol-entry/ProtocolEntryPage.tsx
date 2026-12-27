@@ -24,7 +24,12 @@ import { lookupProducts, useDataEntryNomenclature } from '@/features/data-entry/
 import { type CatalogAddition, CatalogListDialog } from '@/features/data-entry/CatalogListDialog'
 import { CommandBar, Stat } from '@/features/data-entry/DataEntryPage'
 import { DataEntryGrid, type GridHandle } from '@/features/data-entry/DataEntryGrid'
-import { duplicateGroups, withMergedDuplicates, withSyncedDuplicates } from '@/features/data-entry/duplicates'
+import {
+  duplicateGroups,
+  mergedArticleLines,
+  withMergedDuplicates,
+  withSyncedDuplicates,
+} from '@/features/data-entry/duplicates'
 import { nomenclatureNames, PROTOCOL_COLUMNS, pricingOf } from '@/features/data-entry/grid-values'
 import { ProtocolDialog, type ProtocolLine } from '@/features/data-entry/ProtocolDialog'
 import {
@@ -290,18 +295,23 @@ function StoreProtocolEntry({ store }: { store: StoreSummary }) {
     toast('Wyczyszczono tabelę', { action: { label: 'Przywróć', onClick: () => setDraft(before) } })
   }
 
-  // ---------- protokół: artykuły z EAN-em i ilością różną od 0, ze znakiem; błędny EAN blokuje plik
+  // ---------- protokół: artykuły z EAN-em i ilością różną od 0, ze znakiem; błędny EAN blokuje plik.
+  // Ten sam artykuł w kilku wierszach to zawsze jedna pozycja z sumą.
 
   const badEanCount = articles.filter((row) => eanError(row, false) !== null).length
   const badEanTitle = badEanCount > 0 ? `Najpierw popraw błędne albo niepełne EAN-y w tabeli: ${badEanCount}` : null
-  const protocolLines = useMemo<ProtocolLine[]>(
+  const protocolRows = useMemo(
     () =>
       articles.flatMap((row) =>
         !row.eanFallback && /^\d{1,14}$/.test(row.ean) && row.quantity
-          ? [{ ean: row.ean, quantity: row.quantity }]
+          ? [{ ean: row.ean, itm8: row.itm8, quantity: row.quantity }]
           : [],
       ),
     [articles],
+  )
+  const protocolLines = useMemo<ProtocolLine[]>(
+    () => mergedArticleLines(protocolRows).map(({ ean, quantity }) => ({ ean, quantity })),
+    [protocolRows],
   )
   const unknownCount = articles.filter((row) => row.ean !== '' && row.eanChecked === row.ean && !row.known).length
   const protocolTitle =
@@ -559,7 +569,7 @@ function StoreProtocolEntry({ store }: { store: StoreSummary }) {
       <ProtocolDialog
         storeId={store.id}
         lines={protocolLines}
-        skipped={articles.length - protocolLines.length}
+        skipped={articles.length - protocolRows.length}
         open={protocolOpen}
         onOpenChange={setProtocolOpen}
       />

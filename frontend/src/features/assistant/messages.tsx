@@ -91,11 +91,11 @@ export function UserBubble({
         {codes.length > 0 && (
           <details className={cn(text && 'mt-1')}>
             <summary className="cursor-pointer font-medium select-none">Kody ({codes.length})</summary>
-            <ol className="mt-1 list-decimal pl-6 tabular-nums">
+            <ul className="mt-1 pl-2 tabular-nums">
               {codes.map((code) => (
                 <li key={code}>{code}</li>
               ))}
-            </ol>
+            </ul>
           </details>
         )}
         <Meta>{time ? messageTime(time) : 'wysyłam'}</Meta>

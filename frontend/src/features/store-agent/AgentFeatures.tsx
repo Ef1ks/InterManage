@@ -63,8 +63,25 @@ const GROUPS: { title: string; items: Item[] }[] = [
     ],
   },
   {
+    title: 'Program kasowy Market',
+    items: [
+      {
+        key: 'MARKET_REPORTS_MACRO',
+        title: 'Raporty z Marketu',
+        description:
+          'Co godzinę od 7:00 do 23:00 sprzedaż godzinowa, w tej samej minucie co ceny na kasy, a rano po innych makrach zmiany cen na kasie i brakujące dni z ostatnich 4 tygodni. Najpierw zapisz logowanie do Marketu poniżej i w „Komputer dla makr” wybierz komputer z tym programem.',
+      },
+    ],
+  },
+  {
     title: 'Makra w Mercalys',
     items: [
+      {
+        key: 'SALES_TODAY_MACRO',
+        title: 'Sprzedaż za dziś',
+        description:
+          'Co godzinę od 7:00 do 23:00 raport sprzedaży za trwający dzień, żeby było widać, które działy sprzedają. Czeka, aż skończą się inne makra. Korzysta z ustawień raportu sprzedaży w Imporcie danych.',
+      },
       {
         key: 'PRODUCT_FILE_MACRO',
         title: 'Nowe i zmienione artykuły',
@@ -90,7 +107,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
         key: 'PENDING_LABELS_MACRO',
         title: 'Oczekujące etykiety i ceny na kasy',
         description:
-          'Od 6:00 do 15:00 co godzinę komputer sam drukuje oczekujące etykiety, format po formacie, a potem wysyła ceny na kasy. Odliczanie i „Wywołaj teraz” są na górze powiadomień. Błąd przychodzi od razu w powiadomieniu (RetiloDo 1.01 albo nowszy).',
+          'Od 6:00 do 15:00 co godzinę, o stałej minucie sklepu, komputer sam drukuje oczekujące etykiety, format po formacie, a potem wysyła ceny na kasy. Odliczanie i „Wywołaj teraz” są na górze powiadomień. Błąd przychodzi od razu w powiadomieniu (RetiloDo 1.01 albo nowszy).',
       },
       {
         key: 'CORRECTION_MACRO',

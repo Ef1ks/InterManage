@@ -83,6 +83,15 @@ public interface AgentMacroJobRepository extends JpaRepository<AgentMacroJob, UU
             order by j.createdAt, j.id""")
     List<UUID> findQueuedIds(UUID storeId);
 
+    /** Komputery, na których skończyły się po {@code since} makra osoby tych rodzajów, od ostatniego. */
+    @Query("""
+            select j.agentId from AgentMacroJob j
+            where j.store.id = :storeId and j.createdBy.id = :userId and j.kind in :kinds
+              and j.agentId is not null and j.startedAt is not null and j.finishedAt > :since
+            order by j.finishedAt desc""")
+    List<UUID> findFinishedAgentIds(UUID storeId, UUID userId, Collection<AgentMacroKind> kinds, Instant since,
+            Limit limit);
+
     /** Najnowsze makro sklepu tego rodzaju (do odstępów makr serwera co godzinę). */
     Optional<AgentMacroJob> findFirstByStoreIdAndKindOrderByCreatedAtDesc(UUID storeId, AgentMacroKind kind);
 

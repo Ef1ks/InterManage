@@ -22,6 +22,8 @@ export type TransferContext = {
   storeId: string
   /** Edycja Wprowadzania danych albo Zamówienia garmażu. */
   canEdit: boolean
+  /** Przyjęcie MM: to samo albo edycja Dokumentów. */
+  canReceive: boolean
   /** Kopie wydruku: wspólne dla kafelka i okna. */
   copies: number
   setCopies: (copies: number) => void
@@ -41,18 +43,45 @@ export function useTransferContext() {
   return context
 }
 
+/** Czy osoba może zmieniać i zatwierdzić tę MM. */
+export function useCanEditNote(note: TransferNote) {
+  const { canEdit, canReceive } = useTransferContext()
+  return note.kind === 'RECEIPT' ? canReceive : canEdit
+}
+
+/** Kierunek dużymi literami: pomyłka zmieniłaby stan w złą stronę. */
+export function TransferDirection({ note }: { note: TransferNote }) {
+  const t = useTheme()
+  if (note.kind === 'REVERSAL') return null
+  const received = note.kind === 'RECEIPT'
+  const color = received ? t.okText : t.infoText
+  return (
+    <View style={[styles.direction, { backgroundColor: received ? t.okBg : t.infoBg }]}>
+      <Text style={{ color, fontSize: 17, lineHeight: 22, fontWeight: '700' }}>
+        {received ? 'PRZYJĘCIE od' : 'WYDANIE do'} {note.targetName ?? 'sklepu do wybrania'}
+      </Text>
+      <Text style={{ color, fontSize: 14 }}>
+        {received ? 'Towar wchodzi na stan tego sklepu.' : 'Towar schodzi ze stanu tego sklepu.'}
+      </Text>
+    </View>
+  )
+}
+
 function statusOf(note: TransferNote): { tone: BadgeTone; label: string } {
   switch (note.status) {
     case 'DRAFT':
       return { tone: 'info', label: 'Szkic' }
     case 'DONE':
-      return { tone: 'ok', label: 'MM jest w Mercalys' }
+      return { tone: 'ok', label: note.kind === 'RECEIPT' ? 'Przyjęta w Mercalys' : 'MM jest w Mercalys' }
     case 'FAILED':
       return { tone: 'danger', label: 'Makro stanęło' }
     case 'CANCELLED':
       return { tone: 'neutral', label: note.approvedAt ? 'Anulowana' : 'Odrzucona' }
     case 'RUNNING':
-      return { tone: 'info', label: 'Komputer sklepu tworzy MM' }
+      return {
+        tone: 'info',
+        label: note.kind === 'RECEIPT' ? 'Komputer sklepu przyjmuje MM' : 'Komputer sklepu tworzy MM',
+      }
     default:
       return {
         tone: 'warn',
@@ -188,10 +217,12 @@ function TransferNoteCard({ note }: { note: TransferNote }) {
 /** Czy coś jeszcze ma być na MM, a jeśli nie, jej utworzenie. */
 function DraftQuestion({ note }: { note: TransferNote }) {
   const t = useTheme()
-  const { storeId, canEdit, copies, open, addMore } = useTransferContext()
+  const { storeId, copies, open, addMore } = useTransferContext()
+  const canEdit = useCanEditNote(note)
   const { run, isPending } = useTransferChange(storeId)
   const { unknown, doubtful, empty, ready } = openIssues(note)
   const reversal = note.kind === 'REVERSAL'
+  const receipt = note.kind === 'RECEIPT'
   const noTarget = needsTarget(note)
   const blocked = unknown.length > 0 || noTarget
   const todo = [
@@ -204,6 +235,7 @@ function DraftQuestion({ note }: { note: TransferNote }) {
 
   return (
     <>
+      <TransferDirection note={note} />
       <Text style={{ color: t.text, fontSize: 15, lineHeight: 21 }}>
         Na MM: {positions(ready.length)}.{todo.length > 0 ? ` Zostało: ${todo.join(', ')}.` : ''}
         {blocked
@@ -212,8 +244,11 @@ function DraftQuestion({ note }: { note: TransferNote }) {
             : ' Najpierw wybierz artykuły.'
           : reversal
             ? ''
-            : ' Czy ma zawierać coś jeszcze?'}
+            : receipt
+              ? ' Czy przyszło coś jeszcze?'
+              : ' Czy ma zawierać coś jeszcze?'}
       </Text>
+      {receipt && note.sourceNumber ? <Muted>Numer w sklepie, który wydał towar: {note.sourceNumber}</Muted> : null}
       {note.warnings.map((warning) => (
         <TransferWarning key={warning}>{warning}</TransferWarning>
       ))}
@@ -230,19 +265,25 @@ function DraftQuestion({ note }: { note: TransferNote }) {
         <>
           <CopiesField />
           <Button
-            title={reversal ? 'Tak, utwórz MM' : 'Nic więcej, utwórz MM'}
+            title={reversal ? 'Tak, utwórz MM' : receipt ? 'Nic więcej, przyjmij MM' : 'Nic więcej, utwórz MM'}
             loading={isPending}
             onPress={() => void run(() => transferApi.approve(storeId, note.id, copies))}
           />
         </>
       ) : null}
-      {canEdit ? null : <Muted>MM tworzy osoba z edycją Wprowadzania danych albo Zamówienia garmażu.</Muted>}
+      {canEdit ? null : (
+        <Muted>
+          {receipt ? 'MM przyjmuje osoba z edycją Dokumentów,' : 'MM tworzy osoba z edycją'} Wprowadzania danych albo
+          Zamówienia garmażu.
+        </Muted>
+      )}
     </>
   )
 }
 
 const styles = StyleSheet.create({
   status: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  direction: { borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10, gap: 2 },
   warning: { borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9 },
   copies: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   copy: {

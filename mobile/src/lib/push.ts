@@ -4,11 +4,14 @@ import * as Device from 'expo-device'
 import * as Notifications from 'expo-notifications'
 import { AndroidImportance } from 'expo-notifications'
 import { router, type Href } from 'expo-router'
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { Platform } from 'react-native'
 
 import { api } from './api'
 import { REQUEST_QUERY_KEY } from './requests'
+import type { StoreSummary } from './types'
+
+const ASSISTANT_URL = '/assistant'
 
 /** Rozmowa czatu otwarta teraz na ekranie: jej wiadomości nie pokazują banera (widać je w rozmowie). */
 let openChat: string | null = null
@@ -17,10 +20,24 @@ export function setOpenChat(conversationId: string | null) {
   openChat = conversationId
 }
 
+/** Sklep asystenta: `store` = ekran jest w stosie, `visible` = właśnie go widać (wtedy odpowiedzi nie zapowiada baner). */
+const assistant: { store: string | null; visible: boolean } = { store: null, visible: false }
+
+export function setAssistantStore(storeId: string | null) {
+  assistant.store = storeId
+}
+
+export function setAssistantVisible(visible: boolean) {
+  assistant.visible = visible
+}
+
 // Powiadomienie przy otwartej aplikacji też pokazuje baner (domyślnie system by je przemilczał).
 Notifications.setNotificationHandler({
   handleNotification: async (notification) => {
-    const onScreen = openChat != null && notification.request.content.data?.conversationId === openChat
+    const data = notification.request.content.data
+    const onScreen =
+      (openChat != null && data?.conversationId === openChat) ||
+      (data?.url === ASSISTANT_URL && assistant.visible && data.storeId === assistant.store)
     return {
       shouldShowBanner: !onScreen,
       shouldShowList: !onScreen,
@@ -30,14 +47,33 @@ Notifications.setNotificationHandler({
   },
 })
 
+const TRANSFERS_URL = '/transfers'
+
 /** Ekrany, które może otworzyć dotknięcie powiadomienia (`data.url` z serwera). */
-const OPENABLE: Href[] = ['/requests', '/delivery-intake', '/']
+const OPENABLE: Href[] = ['/requests', '/delivery-intake', TRANSFERS_URL, '/']
 const CHAT_URL = /^\/chat\/[0-9a-f-]{36}$/
 
 function target(url: unknown): Href | null {
   if (typeof url !== 'string') return null
   if (CHAT_URL.test(url)) return url as Href
   return OPENABLE.find((href) => href === url) ?? null
+}
+
+/** Odpowiedź asystenta: rozmowa należy do sklepu, więc najpierw ten sklep, potem ona. */
+function openAssistant(data: Record<string, unknown>, stores: StoreSummary[], selectStore: (id: string) => void) {
+  const store = stores.find(({ id }) => id === data.storeId)
+  if (!store) return
+  selectStore(store.id)
+  const href = {
+    pathname: ASSISTANT_URL,
+    params: {
+      store: store.id,
+      ...(typeof data.assistantConversationId === 'string' ? { conversation: data.assistantConversationId } : {}),
+    },
+  } as const
+  // Ekran, który już jest otwarty, nie może stanąć w stosie drugi raz.
+  if (assistant.store) router.dismissTo(href)
+  else router.push(href)
 }
 
 let registeredToken: string | null = null
@@ -91,9 +127,10 @@ export async function unregisterPush() {
  * Powiadomienia zalogowanego konta: rejestracja tokenu, odświeżenie różnic po przyjściu powiadomienia i otwarcie
  * ekranu z `data.url` po dotknięciu (także gdy aplikacja startuje z powiadomienia).
  */
-export function usePushNotifications(signedIn: boolean) {
+export function usePushNotifications(signedIn: boolean, stores: StoreSummary[], selectStore: (id: string) => void) {
   const queryClient = useQueryClient()
   const response = Notifications.useLastNotificationResponse()
+  const opened = useRef<typeof response>(null)
 
   useEffect(() => {
     if (signedIn) void register().catch(() => undefined)
@@ -101,15 +138,30 @@ export function usePushNotifications(signedIn: boolean) {
 
   useEffect(() => {
     const subscription = Notifications.addNotificationReceivedListener((notification) => {
-      const isChat = notification.request.content.data?.conversationId != null
+      const data = notification.request.content.data
+      if (data?.url === ASSISTANT_URL) return
+      if (data?.url === TRANSFERS_URL) {
+        void queryClient.invalidateQueries({ queryKey: ['stores', data.storeId, 'transfer-notes'] })
+        return
+      }
+      const isChat = data?.conversationId != null
       void queryClient.invalidateQueries({ queryKey: isChat ? ['chat'] : REQUEST_QUERY_KEY })
     })
     return () => subscription.remove()
   }, [queryClient])
 
   useEffect(() => {
-    if (!signedIn || !response) return
-    const href = target(response.notification.request.content.data?.url)
+    if (!signedIn || !response || opened.current === response) return
+    // Zmiana sklepu też uruchamia ten efekt, a powiadomienie otwiera ekran tylko raz.
+    opened.current = response
+    const data = response.notification.request.content.data
+    if (data?.url === ASSISTANT_URL) {
+      openAssistant(data, stores, selectStore)
+      return
+    }
+    // Różnica na MM dotyczy konkretnego sklepu.
+    if (data?.url === TRANSFERS_URL && stores.some(({ id }) => id === data.storeId)) selectStore(String(data.storeId))
+    const href = target(data?.url)
     if (href) router.push(href)
-  }, [response, signedIn])
+  }, [response, signedIn, stores, selectStore])
 }

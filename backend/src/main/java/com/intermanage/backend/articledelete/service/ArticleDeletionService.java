@@ -48,6 +48,8 @@ import com.intermanage.backend.product.service.ProductCodeLinkMacroService;
 import com.intermanage.backend.product.service.ProductCodeLinkService;
 import com.intermanage.backend.promotion.component.ArticleLookup;
 import com.intermanage.backend.sales.service.SalesReportService;
+import com.intermanage.backend.stocktransfer.service.StockTransferService;
+import com.intermanage.backend.stocktransfer.service.StockTransferService.Outgoing;
 
 /**
  * Usunięcie artykułu z Mercalys zlecone asystentowi AI ({@link ArticleDeleteMacro}), a gdy osoba tego chce, dopięcie jego
@@ -71,6 +73,7 @@ public class ArticleDeletionService {
     private final ProductCodeLinkService codeLinks;
     private final ProductCodeLinkMacroService codeLinkMacros;
     private final SalesReportService sales;
+    private final StockTransferService transfers;
     private final AgentMacroService macros;
     private final AppUserRepository users;
     private final ArticleDeletionMapper mapper;
@@ -80,7 +83,7 @@ public class ArticleDeletionService {
     public ArticleDeletionService(ArticleDeletionRepository deletions, ArticleDeletionLineRepository lines,
             ArticleLookup articles, ProductRepository products, ProductCodeRepository productCodes,
             ProductCodeLinkService codeLinks, ProductCodeLinkMacroService codeLinkMacros, SalesReportService sales,
-            AgentMacroService macros, AppUserRepository users, ArticleDeletionMapper mapper, LiveEvents live,
+            StockTransferService transfers, AgentMacroService macros, AppUserRepository users, ArticleDeletionMapper mapper, LiveEvents live,
             TransactionTemplate transaction) {
         this.deletions = deletions;
         this.lines = lines;
@@ -90,6 +93,7 @@ public class ArticleDeletionService {
         this.codeLinks = codeLinks;
         this.codeLinkMacros = codeLinkMacros;
         this.sales = sales;
+        this.transfers = transfers;
         this.macros = macros;
         this.users = users;
         this.mapper = mapper;
@@ -107,7 +111,11 @@ public class ArticleDeletionService {
         BigDecimal stock = product.getStock();
         if (stock != null && stock.signum() != 0) {
             warnings.add("Artykuł ma w kartotece stan " + plain(stock)
-                    + (stock.signum() > 0 ? ". Najpierw przenieś go na właściwy artykuł" : ""));
+                    + switch (transfers.outgoing(storeId, product.getItm8())) {
+                        case OPEN -> ". Jego przeniesienie jest w trakcie, usunięcie ruszy samo po nim";
+                        case DONE -> ". Przeniesienie stanu jest już zrobione, kartoteka pokaże to po następnym raporcie";
+                        default -> stock.signum() > 0 ? ". Najpierw przenieś go na właściwy artykuł" : "";
+                    });
         }
         LocalDate today = LocalDate.now(StoreTime.ZONE);
         BigDecimal sold = sales.history(storeId, today.minusDays(SALES_DAYS), today, product.getItm8(), null, false,
@@ -212,6 +220,9 @@ public class ArticleDeletionService {
     private void start(UUID storeId, UUID id, UUID userId) {
         lock(storeId);
         ArticleDeletion deletion = load(storeId, id);
+        if (deletion.getCancelledAt() != null) {
+            return;
+        }
         AgentMacroApi.Job previous = job(deletion);
         if (previous != null && previous.finishedAt() == null) {
             return;
@@ -220,6 +231,16 @@ public class ArticleDeletionService {
                 .filter(line -> line.getOutcome() == null).toList();
         if (waiting.isEmpty()) {
             throw ApiException.conflict("Wszystkie artykuły są już usunięte");
+        }
+        List<Outgoing> outgoing = waiting.stream().map(line -> transfers.outgoing(storeId, line.getItm8())).toList();
+        if (outgoing.contains(Outgoing.FAILED)) {
+            throw ApiException.conflict("Stan artykułu " + waiting.get(outgoing.indexOf(Outgoing.FAILED)).getName()
+                    + " nie jest przeniesiony. Ponów przeniesienie albo je anuluj, a potem ponów usunięcie");
+        }
+        if (outgoing.contains(Outgoing.OPEN)) {
+            // Makro zleci afterMacro po przeniesieniu: artykuł ze stanem nie może zniknąć przed nim.
+            deletion.sent(null);
+            return;
         }
         for (int index = 0; index < waiting.size(); index++) {
             waiting.get(index).inMacro(index + 1);
@@ -340,6 +361,16 @@ public class ArticleDeletionService {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void afterMacro(AgentMacroService.MacroEnded event) {
+        if (event.kind() == AgentMacroKind.STOCK_TRANSFER) {
+            Thread.ofVirtual().name("article-delete-after-" + event.jobId()).start(() -> {
+                try {
+                    afterTransfer(event.storeId());
+                } catch (RuntimeException e) {
+                    log.warn("Usunięcie artykułów po przeniesieniu stanu {}", event.jobId(), e);
+                }
+            });
+            return;
+        }
         if (event.kind() != AgentMacroKind.ARTICLE_DELETE) {
             return;
         }
@@ -350,6 +381,17 @@ public class ArticleDeletionService {
                 log.warn("Usunięcie artykułów po makrze {}", event.jobId(), e);
             }
         });
+    }
+
+    /** Usunięcia, które czekały na przeniesienie stanu: ruszają, a gdy się nie udało, zostają z powodem i „Ponów”. */
+    private void afterTransfer(UUID storeId) {
+        Map<UUID, UUID> waiting = transaction.execute(status -> deletions
+                .findByStoreIdAndMacroJobIdIsNullAndFailureIsNullAndCancelledAtIsNull(storeId).stream()
+                .collect(Collectors.toMap(ArticleDeletion::getId, deletion -> deletion.getCreatedBy().getId())));
+        waiting.forEach((id, userId) -> send(storeId, id, userId));
+        if (!waiting.isEmpty()) {
+            live.publish(storeId, TOPIC, Map.of());
+        }
     }
 
     /** Artykuły z kroków, które makro skończyło, są usunięte; ich kody idą teraz do dopięcia, wszystkie jednym makrem. */

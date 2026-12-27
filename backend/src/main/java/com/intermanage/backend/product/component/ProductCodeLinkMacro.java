@@ -401,6 +401,8 @@ public final class ProductCodeLinkMacro {
             out.add(web("WEBKEY", EAN_UNIT, "^a%" + UNIT_VAR + "%{Tab}"));
             out.add(web("WEBVALUE", EAN_UNIT, "^\\s*0*%" + UNIT_VAR + "%\\s*$", LOAD_TIMEOUT_MS));
             out.addAll(makePriority(notSaved));
+            // Kartoteka od razu zna nowy kod: następne makra nie szukają artykułu po przeniesionym.
+            out.add(jump(delete, NEW_PRIORITY + ean + ": " + key(release.spareEan())));
         }
 
         out.add("LABEL|" + delete);

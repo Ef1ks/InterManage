@@ -211,6 +211,41 @@ public final class ReportSaveMacro {
         return new Steps(List.copyOf(lines), null);
     }
 
+    /** Makro sprzedaży za dziś; {@code problem} (bez makra), gdy raport sprzedaży nie ma ustawień. */
+    public record TodaySales(String macro, String problem) {
+    }
+
+    /**
+     * Raport sprzedaży tylko za dzisiejszy, trwający dzień, co godzinę. Plik ma swoją nazwę („sprzedaz dzis.xlsx”), żeby
+     * agent nie wziął go za raport codziennej aktualizacji; część nie nazywa się jak raport, więc {@link #reportsIn} go
+     * nie liczy.
+     */
+    public static TodaySales todaySales(Map<String, String> locations, LocalDate today) {
+        Settings settings = Settings.of(locations, ImportReportKind.SALES);
+        String reason = notReady(ImportReportKind.SALES, settings);
+        if (reason != null) {
+            return new TodaySales(null, reason);
+        }
+        String base = settings.path().strip();
+        int dot = base.lastIndexOf('.');
+        String path = base.substring(0, dot) + " dzis" + base.substring(dot);
+        reason = pathError(ImportReportKind.SALES, path, settings.mask() == null ? "" : settings.mask());
+        if (reason != null) {
+            return new TodaySales(null, reason + " (plik sprzedaży za dziś ma na końcu „dzis”)");
+        }
+        Period period = new Period(today, today);
+        List<String> lines = new ArrayList<>(List.of(
+                "# Intermanage: sprzedaż za dziś z Mercalys (odtwarzacz od wersji "
+                        + playerVersion(List.of(ImportReportKind.SALES)) + ")",
+                OPEN_LINE, "#PART|" + PART_ATTEMPTS + "|Sprzedaż za dziś"));
+        lines.addAll(openSteps(ImportReportKind.SALES, settings, period, "pusty-dzis", false, today));
+        lines.add("EXCELSAVE|" + path + "|" + EXCEL_WAIT_MS + "|" + workbookMatch(ImportReportKind.SALES, period));
+        lines.add("LABEL|pusty-dzis");
+        lines.add("#ENDPARTS");
+        lines.add("WINMIN|" + PROGRAM_WINDOW);
+        return new TodaySales(String.join("\r\n", lines) + "\r\n", null);
+    }
+
     /** Zapis skoroszytu (lista promocji: PDF) z limitem czekania i wzorem nagłówka raportu. */
     private static String saveLine(ImportReportKind kind, String path, Period period) {
         int wait = switch (kind) {
@@ -544,13 +579,19 @@ public final class ReportSaveMacro {
                 }
                 String from = "_ctl16_TextEditDateDattyp1Min_TxtBox";
                 String to = "_ctl16_TextEditDateDattyp1Max_TxtBox";
-                steps.addAll(List.of(
-                        "WEBCLICK|" + w + "|ButtonAvisoPar__LnkBouton",
-                        "WEBWAIT|" + w + "|" + from + "||" + PAGE_TIMEOUT_MS,
+                List<String> min = List.of(
                         "WEBKEY|" + w + "|" + from + "|^a" + typed(period.from()) + "{Tab}",
-                        "WEBVALUE|" + w + "|" + from + "|" + datePattern(period.from()) + "|" + PAGE_TIMEOUT_MS,
+                        "WEBVALUE|" + w + "|" + from + "|" + datePattern(period.from()) + "|" + PAGE_TIMEOUT_MS);
+                List<String> max = List.of(
                         "WEBKEY|" + w + "|" + to + "|^a" + typed(period.to()) + "{Tab}",
-                        "WEBVALUE|" + w + "|" + to + "|" + datePattern(period.to()) + "|" + PAGE_TIMEOUT_MS,
+                        "WEBVALUE|" + w + "|" + to + "|" + datePattern(period.to()) + "|" + PAGE_TIMEOUT_MS);
+                steps.add("WEBCLICK|" + w + "|ButtonAvisoPar__LnkBouton");
+                steps.add("WEBWAIT|" + w + "|" + from + "||" + PAGE_TIMEOUT_MS);
+                // Sam dzisiejszy dzień: najpierw data max, bo data min późniejsza od tej z formularza bywa odrzucana.
+                boolean onlyToday = period.from().equals(today);
+                steps.addAll(onlyToday ? max : min);
+                steps.addAll(onlyToday ? min : max);
+                steps.addAll(List.of(
                         "WEBCLICK|" + w + "|ButtonAvisoValider__LnkBouton",
                         // Okres bez sprzedaży daje pusty wynik bez przycisku Excel: ta część nie ma pliku.
                         "WEBPAGE|" + w + "|AfficheResultat.aspx|ButtonAvisoRetour__LnkBouton|" + STATISTIC_TIMEOUT_MS,

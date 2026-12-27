@@ -518,9 +518,11 @@ public class AgentReportService {
         ReentrantLock lock = storeLocks.computeIfAbsent(attempt.getStoreId(), ignored -> new ReentrantLock());
         lock.lock();
         try (file) {
-            importFile(attempt.getStoreId(), kind, file);
+            boolean dataChanged = importFile(attempt.getStoreId(), kind, file);
             finish(attempt.getId(), null, false);
-            publish(attempt.getStoreId(), attempt.getId(), kind, attempt.getFileName(), "imported", null);
+            // Sprzedaż trwającego dnia, co godzinę: bez powiadomienia i odświeżania wszystkich danych w przeglądarkach.
+            publish(attempt.getStoreId(), attempt.getId(), kind, attempt.getFileName(),
+                    dataChanged ? "imported" : "today", null);
             log.info("Agent wgrał raport {} ({}) do sklepu {}", attempt.getFileName(), kind, attempt.getStoreId());
         } catch (ApiException e) {
             // Błąd serwera albo trwający import kartoteki z przeglądarki: plik wróci po przerwie. Błąd pliku (inny
@@ -545,16 +547,22 @@ public class AgentReportService {
         }
     }
 
-    /** Ten sam import co wgranie z przeglądarki, bez konta (wgrał agent). */
-    private void importFile(UUID storeId, ImportReportKind kind, MultipartFile file) {
+    /**
+     * Ten sam import co wgranie z przeglądarki, bez konta (wgrał agent). {@code false}: raport samego trwającego dnia,
+     * który nie zmienia danych sklepu poza sprzedażą za dziś.
+     */
+    private boolean importFile(UUID storeId, ImportReportKind kind, MultipartFile file) {
         if (kind == ImportReportKind.PRODUCTS) {
             // Kartoteka bierze miejsce sama ({@code ProductImportJobs}); drugie tutaj by się z nim zakleszczyło.
             waitForProducts(storeId, products.startImport(storeId, file, null));
-            return;
+            return true;
         }
-        slots.call(kind + " sklepu " + storeId, () -> { }, () -> {
+        return slots.call(kind + " sklepu " + storeId, () -> { }, () -> {
+            if (kind == ImportReportKind.SALES) {
+                return sales.importReport(storeId, file, null).id() != null;
+            }
             importNow(storeId, kind, file);
-            return null;
+            return true;
         });
     }
 
@@ -562,7 +570,6 @@ public class AgentReportService {
         switch (kind) {
             case PRODUCT_CODES -> productCodes.importReport(storeId, file, null);
             case PROMOTIONS -> promotions.importReport(storeId, file, null);
-            case SALES -> sales.importReport(storeId, file, null);
             case DOCUMENTS -> documents.importReport(storeId, file, null);
             case CADENCIER -> cadencier.importReport(storeId, file, null);
             case SUPPLIERS -> suppliers.importReport(storeId, file, null);

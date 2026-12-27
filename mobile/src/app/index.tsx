@@ -10,6 +10,7 @@ import { MyScheduleCard } from '@/components/MyScheduleCard'
 import { SearchField } from '@/components/SearchField'
 import { StoreResultsCard } from '@/components/StoreResultsCard'
 import { TasksCard } from '@/components/TasksCard'
+import { TodayCard } from '@/components/TodayCard'
 import { TimeAnomaliesCard } from '@/components/TimeAnomaliesCard'
 import { ToolsGrid } from '@/components/ToolsGrid'
 import { EmptyState, ErrorText } from '@/components/ui'
@@ -126,6 +127,7 @@ export default function HomeScreen() {
         </View>
 
         <ToolsGrid />
+        {store && (me.owner || me.permissions.DASHBOARD) ? <TodayCard storeId={store.id} /> : null}
         {today}
         {store && (me.owner || me.permissions.DASHBOARD) ? (
           <StoreResultsCard storeId={store.id} storeNumber={store.number} />

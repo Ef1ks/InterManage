@@ -3,13 +3,35 @@ export const MAX_CODES = 50
 
 const HEADING = 'Kody z tabeli:'
 const CODE = /^\d{4,14}$/
+const QUANTITY = /^\d{1,6}([.,]\d{1,3})?$/
+const PRICE = /^\d{1,5}([.,]\d{1,2})?$/
 
-/** Kody z wklejonego tekstu: pierwsza kolumna wierszy z Excela albo kody po spacji, przecinku i średniku. */
-export const codesFrom = (text: string) =>
-  text
-    .split(/\r?\n/)
-    .flatMap((line) => line.split('\t')[0].split(/[\s,;]+/))
-    .filter((code) => CODE.test(code))
+/**
+ * Wiersz tabeli. `id` to numer, którym osoba wskazuje kod w pytaniu („#2 po 5,99”): nie zmienia się po usunięciu
+ * innego wiersza. Ilość i cena zostają takie, jak wpisane; puste = nie podano.
+ */
+export type CodeRow = { id: number; code: string; quantity: string; price: string }
+
+type FoundCode = Omit<CodeRow, 'id'>
+
+const isPositive = (text: string, pattern: RegExp) =>
+  pattern.test(text.trim()) && Number(text.trim().replace(',', '.')) > 0
+
+export const badQuantity = (row: CodeRow) => row.quantity.trim() !== '' && !isPositive(row.quantity, QUANTITY)
+export const badPrice = (row: CodeRow) => row.price.trim() !== '' && !isPositive(row.price, PRICE)
+
+/**
+ * Kody z wklejonego tekstu: wiersze z Excela (kod, a w następnych kolumnach ilość i cena, gdy są liczbami) albo kody
+ * po spacji, przecinku i średniku. Ułamek w drugiej kolumnie to raczej cena niż ilość, więc go nie zgadujemy.
+ */
+export const codesFrom = (text: string): FoundCode[] =>
+  text.split(/\r?\n/).flatMap((line) => {
+    const [first, second = '', third = ''] = line.split('\t').map((cell) => cell.trim())
+    const codes = first.split(/[\s,;]+/).filter((code) => CODE.test(code))
+    const quantity = codes.length === 1 && /^\d{1,6}$/.test(second) && isPositive(second, QUANTITY) ? second : ''
+    const price = quantity && isPositive(third, PRICE) ? third : ''
+    return codes.map((code) => ({ code, quantity, price }))
+  })
 
 /** Wklejona kolumna samych kodów (co najmniej dwa wiersze): jej miejsce jest w tabeli, nie w treści pytania. */
 export function isCodeColumn(text: string) {
@@ -20,14 +42,61 @@ export function isCodeColumn(text: string) {
   return lines.length > 1 && lines.every((line) => CODE.test(line) && line.length >= 6)
 }
 
-/** Treść pytania z ponumerowaną listą kodów; model wie z instrukcji, czym jest ta lista. */
-export const withCodes = (text: string, codes: string[]) =>
-  codes.length === 0
-    ? text
-    : `${text ? `${text}\n\n` : ''}${HEADING}\n${codes.map((code, index) => `${index + 1}. ${code}`).join('\n')}`
+/** Dopisuje kody bez powtórek; kod, który już jest, dostaje tylko brakującą ilość i cenę. */
+export function addCodes(rows: CodeRow[], found: FoundCode[]) {
+  const next = [...rows]
+  let skipped = 0
+  for (const one of found) {
+    const index = next.findIndex((row) => row.code === one.code)
+    if (index >= 0) {
+      const row = next[index]
+      next[index] = { ...row, quantity: row.quantity || one.quantity, price: row.price || one.price }
+    } else if (next.length >= MAX_CODES) skipped += 1
+    else next.push({ id: Math.max(0, ...next.map((row) => row.id)) + 1, ...one })
+  }
+  return { rows: next, skipped }
+}
 
-/** Pytanie z rozmowy rozdzielone na tekst osoby i kody z tabeli. */
-export function splitCodes(content: string) {
+const MARKER = /#(\d+)(?!\d) ?/g
+
+/** Tekst bez numerów kodów, których nie ma już w tabeli. */
+export const withoutMarkers = (text: string, removed: number[]) =>
+  removed.length === 0 ? text : text.replace(MARKER, (all, id) => (removed.includes(Number(id)) ? '' : all))
+
+/**
+ * Niewysłane pytanie wraca przed to, co osoba zdążyła dopisać: nowsze kody dostają kolejne numery, także w tekście.
+ */
+export function restoreCodes(sent: CodeRow[], current: CodeRow[], currentText: string) {
+  const { rows } = addCodes(
+    sent,
+    current.map(({ code, quantity, price }) => ({ code, quantity, price })),
+  )
+  const ids = new Map(current.map((row) => [row.id, rows.find((other) => other.code === row.code)?.id]))
+  return {
+    rows,
+    text: currentText.replace(MARKER, (all, id) => {
+      const next = ids.get(Number(id))
+      return next === undefined ? all : all.replace(id, String(next))
+    }),
+  }
+}
+
+const decimal = (text: string) => text.trim().replace('.', ',')
+
+function codeLine(row: CodeRow) {
+  const details = [
+    row.quantity.trim() && `ilość ${decimal(row.quantity)}`,
+    row.price.trim() && `cena ${decimal(row.price)} zł`,
+  ].filter(Boolean)
+  return `${row.id}. ${row.code}${details.length > 0 ? ` – ${details.join(', ')}` : ''}`
+}
+
+/** Treść pytania z ponumerowaną listą kodów; model wie z instrukcji, czym jest ta lista. */
+export const withCodes = (text: string, rows: CodeRow[]) =>
+  rows.length === 0 ? text : `${text ? `${text}\n\n` : ''}${HEADING}\n${rows.map(codeLine).join('\n')}`
+
+/** Pytanie z rozmowy rozdzielone na tekst osoby i wiersze tabeli (`1. 590… – ilość 5`). */
+export function splitCodes(content: string): { text: string; codes: string[] } {
   const start = content.lastIndexOf(`${HEADING}\n`)
   if (start < 0) return { text: content, codes: [] }
   return {
@@ -35,7 +104,6 @@ export function splitCodes(content: string) {
     codes: content
       .slice(start + HEADING.length)
       .trim()
-      .split('\n')
-      .map((line) => line.replace(/^\d+\. /, '')),
+      .split('\n'),
   }
 }

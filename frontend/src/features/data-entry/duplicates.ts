@@ -127,3 +127,22 @@ export function withSyncedDuplicates(before: DataEntryRow[], after: DataEntryRow
     return { ...row, ...patch, edited: patch.edited ? { ...row.edited, ...patch.edited } : row.edited }
   })
 }
+
+/**
+ * Pozycje do przeniesienia stanów i protokołu: ten sam artykuł (EAN bez zer wiodących albo ITM8) zawsze jako jedna
+ * pozycja z ilością zsumowaną ze znakiem. Tabela zostaje bez zmian, a pozycja, której ilości zniosły się do 0, znika.
+ */
+export function mergedArticleLines<T extends { ean: string; itm8?: string | null; quantity: number }>(lines: T[]): T[] {
+  const merged: T[] = []
+  const byCode = new Map<string, number>()
+  for (const line of lines) {
+    const codes = [`ean:${line.ean.replace(/^0+/, '')}`, ...(line.itm8 ? [`itm8:${line.itm8}`] : [])]
+    const index = codes.map((code) => byCode.get(code)).find((found) => found !== undefined) ?? merged.length
+    const known = merged[index]
+    merged[index] = known
+      ? { ...known, quantity: Math.round((known.quantity + line.quantity) * 1000) / 1000 }
+      : { ...line }
+    for (const code of codes) if (!byCode.has(code)) byCode.set(code, index)
+  }
+  return merged.filter((line) => line.quantity !== 0)
+}

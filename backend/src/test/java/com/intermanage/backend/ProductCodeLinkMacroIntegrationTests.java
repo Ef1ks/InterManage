@@ -176,6 +176,7 @@ class ProductCodeLinkMacroIntegrationTests {
                 "WEBIFVALUE|Mercalys|txtZ1_CodeITM_TxtBox|^0*61000002$|",
                 "WEBIFVALUE|Mercalys|chkZ04_Prioritaire_CheckBox1|^tak$|",
                 "WEBKEY|Mercalys|txtZ02_CodeEAN_TxtBox|^a17",
+                "|0|Nowy priorytet zamiast " + other + ": 17",
                 "WEBCLICK|Mercalys|btnB2_Supprimer_LnkBouton",
                 "IFDIALOG|Les Mousquetaires|usun|Oui|",
                 "WEBKEY|Mercalys|txtZ4_CodeEAN_TxtBox|^a" + MIX_EAN + "{Enter}",

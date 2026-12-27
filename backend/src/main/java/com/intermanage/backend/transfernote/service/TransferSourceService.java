@@ -27,8 +27,6 @@ import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.deliorder.entity.DeliOrder;
 import com.intermanage.backend.deliorder.repository.DeliOrderRepository;
 import com.intermanage.backend.deliorder.service.DeliOrderService;
-import com.intermanage.backend.document.dto.CorrectedDelivery;
-import com.intermanage.backend.document.entity.DeliveryCorrection;
 import com.intermanage.backend.document.entity.Document;
 import com.intermanage.backend.document.entity.DocumentLine;
 import com.intermanage.backend.document.entity.DocumentTransferTarget;
@@ -41,6 +39,7 @@ import com.intermanage.backend.document.service.DocumentTransferService;
 import com.intermanage.backend.product.entity.Product;
 import com.intermanage.backend.product.repository.ProductRepository;
 import com.intermanage.backend.transfernote.component.TransferArticles;
+import com.intermanage.backend.transfernote.component.TransferLedger;
 import com.intermanage.backend.transfernote.dto.TransferNoteRequests;
 import com.intermanage.backend.transfernote.dto.TransferNoteResponse;
 import com.intermanage.backend.transfernote.dto.TransferSource;
@@ -65,6 +64,8 @@ public class TransferSourceService {
     private static final int DOCUMENT_DAYS = 4;
 
     private final TransferNoteService service;
+    private final TransferReceiptService receipts;
+    private final TransferLedger ledger;
     private final TransferNoteRepository notes;
     private final TransferNoteLineRepository lines;
     private final TransferArticles articles;
@@ -79,13 +80,16 @@ public class TransferSourceService {
     private final LiveEvents live;
     private final TransactionTemplate transaction;
 
-    public TransferSourceService(TransferNoteService service, TransferNoteRepository notes,
+    public TransferSourceService(TransferNoteService service, TransferReceiptService receipts,
+            TransferLedger ledger, TransferNoteRepository notes,
             TransferNoteLineRepository lines, TransferArticles articles, ProductRepository products,
             DocumentRepository documents, DocumentTransferTargetRepository targets, DocumentTransferService transfers,
             DeliveryCorrectionService corrections, DeliOrderRepository orders, DeliOrderService deliOrders,
             AppUserRepository users, LiveEvents live,
             TransactionTemplate transaction) {
         this.service = service;
+        this.receipts = receipts;
+        this.ledger = ledger;
         this.notes = notes;
         this.lines = lines;
         this.articles = articles;
@@ -158,9 +162,7 @@ public class TransferSourceService {
                 if (note.getKind() != TransferNoteKind.ISSUE || !service.status(note).equals("DONE")) {
                     throw ApiException.conflict("Wycofać można tylko MM, która jest już w Mercalys");
                 }
-                List<TransferSource.Line> found = note.getDocumentId() != null
-                        ? documentLines(storeId, document(storeId, note.getDocumentId()), noteId)
-                        : noteLines(note);
+                List<TransferSource.Line> found = ledger.issued(note, false);
                 return source(note, found.size(), found);
             }
             if (documentId == null || !seesDocuments(principal)) {
@@ -170,7 +172,7 @@ public class TransferSourceService {
             if (!document.isCorrectable()) {
                 throw ApiException.conflict("To nie jest MM wydana do innego sklepu");
             }
-            List<TransferSource.Line> found = documentLines(storeId, document, null);
+            List<TransferSource.Line> found = ledger.issued(storeId, document, null, false);
             return source(document, targetNames(List.of(document)).get(documentId), found);
         });
     }
@@ -178,51 +180,6 @@ public class TransferSourceService {
     private Document document(UUID storeId, UUID id) {
         return documents.findWithLines(storeId, DocumentType.MM, id)
                 .orElseThrow(() -> ApiException.notFound("Nie ma takiej MM"));
-    }
-
-    private List<TransferSource.Line> noteLines(TransferNote note) {
-        Map<String, TransferSource.Line> result = new LinkedHashMap<>();
-        lines.findByNoteIdOrderByPosition(note.getId()).stream().filter(TransferNoteLine::counts)
-                .forEach(line -> put(result, line.getItm8(), line.getEan(), line.getName(), line.getUnit(),
-                        line.getQuantity()));
-        change(result, notes.findReversals(note.getStoreId(), note.getId(), null));
-        return left(result);
-    }
-
-    /**
-     * MM wydana ma w raporcie ilości na plus (minus ma zakup), a jej poprawa na minus, czyli tak samo jak nasze linie.
-     * Poprawy przypięte w Dokumentach już liczą.
-     */
-    private List<TransferSource.Line> documentLines(UUID storeId, Document document, UUID noteId) {
-        List<DeliveryCorrection> attached = corrections.correctionsOf(List.of(document))
-                .getOrDefault(document.getId(), List.of());
-        CorrectedDelivery corrected = corrections.corrected(document,
-                corrections.correctionDocuments(storeId, attached));
-        Map<String, TransferSource.Line> result = new LinkedHashMap<>();
-        corrected.lines().stream().filter(line -> line.quantity() != null).forEach(line -> put(result, line.itm8(),
-                line.ean(), line.name(), line.unit(), line.quantity()));
-        Set<UUID> counted = attached.stream().map(link -> link.getCorrection().getId()).collect(Collectors.toSet());
-        change(result, notes.findReversals(storeId, noteId, document.getId()).stream()
-                .filter(note -> note.getDocumentId() == null || !counted.contains(note.getDocumentId())).toList());
-        return left(result);
-    }
-
-    private void change(Map<String, TransferSource.Line> result, List<TransferNote> reversals) {
-        // Wycofanie, które jeszcze czeka albo stanęło, też liczy: drugie obok niego zdjęłoby towar dwa razy.
-        lines.findByNoteIdIn(reversals.stream().map(TransferNote::getId).toList()).stream()
-                .filter(TransferNoteLine::counts).forEach(line -> put(result, line.getItm8(), line.getEan(),
-                        line.getName(), line.getUnit(), line.getQuantity()));
-    }
-
-    private static void put(Map<String, TransferSource.Line> result, String itm8, String ean, String name, String unit,
-            BigDecimal quantity) {
-        result.merge(itm8, new TransferSource.Line(itm8, ean, name, unit, quantity),
-                (a, b) -> new TransferSource.Line(a.itm8(), a.ean(), a.name(), a.unit(),
-                        a.quantity().add(b.quantity())));
-    }
-
-    private static List<TransferSource.Line> left(Map<String, TransferSource.Line> found) {
-        return found.values().stream().filter(line -> line.quantity().signum() > 0).toList();
     }
 
     /** Szkic wycofania albo poprawy: zmiana ilości każdego artykułu, który ma mieć inną ilość niż teraz. */
@@ -291,7 +248,7 @@ public class TransferSourceService {
     }
 
     private record Linked(UUID noteId, UUID documentId, TransferNoteKind kind, UUID orderId, UUID targetStoreId,
-            UUID sourceDocumentId, UUID userId) {
+            UUID sourceDocumentId, UUID userId, boolean differs) {
     }
 
     private void linkDocuments(UUID storeId) {
@@ -315,6 +272,7 @@ public class TransferSourceService {
                 List<Document> same = found.stream().filter(document -> !used.contains(document.getId())
                         && !document.getDocumentDate().toLocalDate().isBefore(day)
                         && document.getDocumentDate().toLocalDate().isBefore(day.plusDays(DOCUMENT_DAYS))
+                        && (note.getKind() != TransferNoteKind.RECEIPT || document.isCorrection())
                         && quantities(document).equals(wanted)).toList();
                 if (wanted.isEmpty() || same.size() != 1) {
                     continue;
@@ -322,15 +280,36 @@ public class TransferSourceService {
                 Document document = same.getFirst();
                 used.add(document.getId());
                 note.document(document.getId(), document.getNumber());
-                UUID source = note.getSourceDocumentId() != null ? note.getSourceDocumentId()
-                        : note.getSourceNoteId() == null ? null
-                                : notes.findById(note.getSourceNoteId()).map(TransferNote::getDocumentId).orElse(null);
-                result.add(new Linked(note.getId(), document.getId(), note.getKind(), order(note.getDeliOrderId()),
-                        note.getTargetStoreId(), source, note.getApprovedBy().getId()));
+                result.add(linked(note, document, false));
+            }
+            // Dopiero gdy zgodne dokumenty mają już swoją MM: przyjęcie, które w Mercalys ma inne ilości.
+            for (TransferNote note : waiting) {
+                if (note.getDocumentId() != null || note.getKind() != TransferNoteKind.RECEIPT) {
+                    continue;
+                }
+                Set<String> wanted = quantities(note).keySet();
+                LocalDate day = TransferNoteService.approvedDay(note);
+                List<Document> near = found.stream().filter(document -> !used.contains(document.getId())
+                        && document.isCorrection() && !document.getDocumentDate().toLocalDate().isBefore(day)
+                        && document.getDocumentDate().toLocalDate().isBefore(day.plusDays(DOCUMENT_DAYS)))
+                        .filter(document -> {
+                            Set<String> present = quantities(document).keySet();
+                            return wanted.containsAll(present) && present.size() * 2 >= wanted.size();
+                        }).toList();
+                if (!wanted.isEmpty() && near.size() == 1) {
+                    Document document = near.getFirst();
+                    used.add(document.getId());
+                    note.differentDocument(document.getId(), document.getNumber());
+                    result.add(linked(note, document, true));
+                }
             }
             return result;
         });
         for (Linked one : linked) {
+            if (one.kind() == TransferNoteKind.RECEIPT) {
+                quietly(one, "przyjęcie", () -> receipts.settle(one.noteId(), true, one.differs()));
+                continue;
+            }
             if (one.kind() == TransferNoteKind.REVERSAL) {
                 if (one.sourceDocumentId() != null) {
                     quietly(one, "poprawka", () -> corrections.attach(storeId, DocumentType.MM.name(),
@@ -346,11 +325,21 @@ public class TransferSourceService {
                 quietly(one, "sklep", () -> transfers.setTarget(storeId, DocumentType.MM.name(), one.documentId(),
                         one.targetStoreId(), one.userId()));
             }
+            // Drugi sklep mógł już przyjąć tę MM, zanim jej dokument trafił do raportu.
+            quietly(one, "przyjęcie", () -> receipts.settle(one.noteId(), true, false));
         }
         if (!linked.isEmpty()) {
             log.info("Raport dokumentów sklepu {}: rozpoznane MM z aplikacji {}", storeId, linked.size());
             live.publish(storeId, TransferNoteService.TOPIC, Map.of());
         }
+    }
+
+    private Linked linked(TransferNote note, Document document, boolean differs) {
+        UUID source = note.getSourceDocumentId() != null ? note.getSourceDocumentId()
+                : note.getSourceNoteId() == null ? null
+                        : notes.findById(note.getSourceNoteId()).map(TransferNote::getDocumentId).orElse(null);
+        return new Linked(note.getId(), document.getId(), note.getKind(), order(note.getDeliOrderId()),
+                note.getTargetStoreId(), source, note.getApprovedBy().getId(), differs);
     }
 
     /** Osoba mogła podpiąć dokument wcześniej ręcznie: to nie jest błąd importu. */
@@ -374,8 +363,11 @@ public class TransferSourceService {
 
     private Map<String, BigDecimal> quantities(TransferNote note) {
         Map<String, BigDecimal> result = new HashMap<>();
+        // Przyjęcie ma w raporcie ilości na minusie.
+        boolean received = note.getKind() == TransferNoteKind.RECEIPT;
         lines.findByNoteIdOrderByPosition(note.getId()).stream().filter(TransferNoteLine::counts)
-                .forEach(line -> result.merge(line.getItm8(), line.getQuantity(), BigDecimal::add));
+                .forEach(line -> result.merge(line.getItm8(), received ? line.getQuantity().negate()
+                        : line.getQuantity(), BigDecimal::add));
         return plain(result);
     }
 

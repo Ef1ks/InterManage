@@ -31,14 +31,26 @@ import {
   incomingTransferExportPath,
   incomingTransferPrintPath,
   useIncomingTransfer,
-  useIncomingTransfers,
   useMarkTransferEntered,
 } from '@/features/documents/api'
 import { DocumentPrintMenu } from '@/features/documents/DocumentPrintMenu'
 import { BackToTypes } from '@/features/documents/DocumentsList'
 import { IncomingProductionCards } from '@/features/deli-production/TransferProductionCards'
 import { ReceiveTransferDialog, receivedQuantities } from '@/features/documents/ReceiveTransferDialog'
+import {
+  MovementActions,
+  MovementFacts,
+  MovementLines,
+  MovementStatusPill,
+  ReceiveMovementButton,
+} from '@/features/documents/TransferMovementView'
 import { TransferReceiptSection } from '@/features/documents/TransferReceipt'
+import {
+  movementQuery,
+  type TransferMovement,
+  useIncomingNotes,
+  useTransferMovement,
+} from '@/features/documents/transfers-api'
 import {
   countFormat,
   documentPaths,
@@ -53,7 +65,6 @@ import { ApiError, downloadFile } from '@/lib/api'
 import { useProtoFolder } from '@/lib/proto-files'
 import { folderSavingSupported, saveApiFileToFolder, useSavedFolder } from '@/lib/saved-folders'
 import { matchesSearch } from '@/lib/search'
-import type { IncomingTransfer } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { LoadingPanel } from '@/components/LoadingPanel'
 
@@ -65,110 +76,173 @@ const dateFormat = new Intl.DateTimeFormat('pl-PL', { dateStyle: 'short' })
  */
 const unsigned = (value: number | null) => (value == null ? null : Math.abs(value))
 
-/** Baner nad kafelkami Dokumentów: ruchy międzymagazynowe innych sklepów czekające na wprowadzenie. */
+/** Baner nad kafelkami Dokumentów: MM innych sklepów czekające na przyjęcie. */
 export function IncomingTransfersNotice({ storeId }: { storeId: string }) {
-  const { data } = useIncomingTransfers(storeId)
-  if (!data || data.pending.length === 0) return null
-  const shown = data.pending.slice(0, 5)
+  const { data } = useIncomingNotes(storeId)
+  if (!data || data.waiting.length === 0) return null
 
   return (
     <Card className="mb-6 gap-0 border-amber-300 py-0 dark:border-amber-500/40">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-4 py-3">
         <ArrowRightLeftIcon aria-hidden className="size-5 shrink-0 text-amber-700 dark:text-amber-400" />
         <div className="min-w-0 flex-1">
-          <h2 className="text-sm font-semibold">
-            Do wprowadzenia u siebie: {countFormat.format(data.pending.length)}{' '}
-            {data.pending.length === 1 ? 'ruch międzymagazynowy' : 'ruchy międzymagazynowe'}
-          </h2>
-          <p className="text-xs text-muted-foreground">Inne sklepy wystawiły je dla tego sklepu.</p>
+          <h2 className="text-sm font-semibold">MM do przyjęcia: {countFormat.format(data.waiting.length)}</h2>
+          <p className="text-xs text-muted-foreground">Inne sklepy wydały ten towar dla tego sklepu.</p>
         </div>
         <Button variant="outline" render={<Link to={documentPaths.incoming} />}>
           Wszystkie
         </Button>
       </div>
-      <ul className="divide-y">
-        {shown.map((transfer) => (
-          <li key={transfer.id}>
-            <TransferLink transfer={transfer} />
-          </li>
-        ))}
-      </ul>
+      <MovementList storeId={storeId} movements={data.waiting.slice(0, 5)} />
     </Card>
   )
 }
 
-function TransferLink({ transfer }: { transfer: IncomingTransfer }) {
+const movementLink = (movement: TransferMovement) =>
+  movement.transferId
+    ? documentPaths.incomingTransfer(movement.transferId)
+    : movement.noteId
+      ? documentPaths.incomingNote(movement.noteId)
+      : documentPaths.transferReport
+
+function MovementList({ storeId, movements }: { storeId: string; movements: TransferMovement[] }) {
   return (
-    <Link
-      to={documentPaths.incomingTransfer(transfer.id)}
-      className="group flex items-center gap-3 px-4 py-2.5 text-sm tabular-nums transition-colors outline-none hover:bg-muted/60 focus-visible:bg-muted"
-    >
-      <span className="min-w-0 flex-1">
-        <span className="font-medium">{transfer.number}</span>
-        <span className="text-muted-foreground"> · od {storeLabel(transfer.fromStore)}</span>
-        {transfer.enteredAt && !transfer.receipt && (
-          <span className="text-amber-800 dark:text-amber-300"> · przypnij dokument przyjęcia</span>
-        )}
-      </span>
-      <span className="hidden text-muted-foreground sm:inline">{formatDocumentDate(transfer.documentDate)}</span>
-      <span className="hidden text-muted-foreground sm:inline">{countFormat.format(transfer.lineCount)} linii</span>
-      <span className="font-medium">{formatMoney(Math.abs(transfer.purchaseValue))} zł</span>
-      <ChevronRightIcon
-        aria-hidden
-        className="size-4 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5"
-      />
-    </Link>
+    <ul className="divide-y">
+      {movements.map((movement) => (
+        <li key={movementQuery(movement)} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
+          <Link
+            to={movementLink(movement)}
+            className="group flex min-w-56 flex-1 items-center gap-3 rounded-md text-sm tabular-nums outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            <span className="min-w-0 flex-1">
+              <span className="block font-medium wrap-anywhere">Od {movement.fromStore}</span>
+              <span className="block text-muted-foreground">
+                {movement.number} · {formatDocumentDate(movement.date)} · pozycji: {movement.lines.length}
+              </span>
+            </span>
+            <ChevronRightIcon
+              aria-hidden
+              className="size-4 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5"
+            />
+          </Link>
+          {movement.status !== 'WAITING' && <MovementStatusPill movement={movement} />}
+          <ReceiveMovementButton storeId={storeId} movement={movement} />
+        </li>
+      ))}
+    </ul>
   )
 }
 
-/** Wszystkie ruchy międzymagazynowe od innych sklepów: czekające na wprowadzenie i ostatnio wprowadzone. */
+/** Wszystkie MM od innych sklepów: czekające na przyjęcie, w toku i ostatnio przyjęte. */
 export function IncomingTransfersPage({ storeId }: { storeId: string }) {
-  const { data, isPending, isError, refetch } = useIncomingTransfers(storeId)
+  const { data, isPending, isError, refetch } = useIncomingNotes(storeId)
 
   return (
     <>
       <BackToTypes />
-      <h2 className="mb-1 text-xl font-semibold tracking-tight">Od innych sklepów</h2>
-      <p className="mb-4 max-w-2xl text-sm text-muted-foreground">
-        Ruchy międzymagazynowe, które sklepy zaprzyjaźnione wystawiły dla tego sklepu. Wprowadź je u siebie, a po
-        wgraniu raportu dokumentów przypnij swój dokument przyjęcia.
-      </p>
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+        <div className="max-w-2xl">
+          <h2 className="mb-1 text-xl font-semibold tracking-tight">Od innych sklepów</h2>
+          <p className="text-sm text-muted-foreground">
+            Towar, który inne sklepy wydały dla tego sklepu. „Przyjmij MM” pokazuje ich ilości: popraw te, które
+            przyszły inne, a komputer sklepu wprowadzi przyjęcie do Mercalys.
+          </p>
+        </div>
+        <Button variant="outline" render={<Link to={documentPaths.transferReport} />}>
+          Raport MM
+        </Button>
+      </div>
       {isError ? (
         <FullPageMessage
-          title="Nie udało się wczytać dokumentów"
+          title="Nie udało się wczytać MM"
           action={{ label: 'Spróbuj ponownie', onClick: () => refetch() }}
           inline
         />
       ) : isPending ? (
         <LoadingPanel className="h-40 rounded-xl" />
       ) : (
-        <div className="grid gap-6">
-          <TransferGroup title="Do wprowadzenia" transfers={data.pending} empty="Nic nie czeka na wprowadzenie." />
-          {data.entered.length > 0 && <TransferGroup title="Ostatnio potwierdzone" transfers={data.entered} />}
+        <div className="grid grid-cols-1 gap-6">
+          <MovementGroup
+            storeId={storeId}
+            title="Do przyjęcia"
+            movements={data.waiting}
+            empty="Żadna MM nie czeka na przyjęcie."
+          />
+          {data.underway.length > 0 && (
+            <MovementGroup storeId={storeId} title="W trakcie przyjmowania" movements={data.underway} />
+          )}
+          {data.received.length > 0 && (
+            <MovementGroup storeId={storeId} title="Przyjęte w ostatnich 30 dniach" movements={data.received} />
+          )}
         </div>
       )}
     </>
   )
 }
 
-function TransferGroup({ title, transfers, empty }: { title: string; transfers: IncomingTransfer[]; empty?: string }) {
+function MovementGroup({
+  storeId,
+  title,
+  movements,
+  empty,
+}: {
+  storeId: string
+  title: string
+  movements: TransferMovement[]
+  empty?: string
+}) {
   return (
     <section>
       <h3 className="mb-2 text-sm font-semibold">{title}</h3>
       <Card className="gap-0 py-0">
-        {transfers.length === 0 ? (
+        {movements.length === 0 ? (
           <p className="px-4 py-6 text-center text-sm text-muted-foreground">{empty}</p>
         ) : (
-          <ul className="divide-y">
-            {transfers.map((transfer) => (
-              <li key={transfer.id}>
-                <TransferLink transfer={transfer} />
-              </li>
-            ))}
-          </ul>
+          <MovementList storeId={storeId} movements={movements} />
         )}
       </Card>
     </section>
+  )
+}
+
+/** MM wydana w aplikacji innego sklepu, której nie ma jeszcze w raporcie dokumentów. */
+export function IncomingNoteDetail({ storeId }: { storeId: string }) {
+  const { noteId = '' } = useParams()
+  const { data: movement, isPending, isError } = useTransferMovement(storeId, noteId)
+  return (
+    <>
+      <BackLink to={documentPaths.incoming}>Od innych sklepów</BackLink>
+      {isError ? (
+        <FullPageMessage
+          title="Nie znaleziono MM"
+          description="Sklep, który ją wydał, mógł ją w całości wycofać."
+          inline
+        />
+      ) : isPending ? (
+        <LoadingPanel className="h-64 rounded-xl" />
+      ) : (
+        <>
+          <div className="mb-4 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+            <div className="grid gap-1">
+              <p className="text-sm text-muted-foreground">MM od {movement.fromStore}</p>
+              <h2 className="flex flex-wrap items-center gap-3 text-xl font-semibold tracking-tight tabular-nums">
+                {movement.number}
+                <MovementStatusPill movement={movement} />
+              </h2>
+              <p className="text-sm text-muted-foreground tabular-nums">
+                {formatDocumentDate(movement.date)} · pozycji: {movement.lines.length}
+              </p>
+              <MovementFacts movement={movement} />
+            </div>
+            <MovementActions storeId={storeId} movement={movement} />
+          </div>
+          {movement.transferId && <IncomingProductionCards storeId={storeId} transferId={movement.transferId} />}
+          <Card className="overflow-hidden py-0">
+            <MovementLines storeId={storeId} movement={movement} />
+          </Card>
+        </>
+      )}
+    </>
   )
 }
 
@@ -182,6 +256,9 @@ export function IncomingTransferDetail({ storeId }: { storeId: string }) {
   const [query, setQuery] = useState('')
   const deferredQuery = useDeferredValue(query)
   const [receiving, setReceiving] = useState(false)
+  const incoming = useIncomingNotes(storeId).data
+  const movement =
+    incoming && [...incoming.waiting, ...incoming.underway, ...incoming.received].find((one) => one.transferId === id)
 
   const back = <BackLink to={documentPaths.incoming}>Od innych sklepów</BackLink>
 
@@ -267,7 +344,7 @@ export function IncomingTransferDetail({ storeId }: { storeId: string }) {
         )}
         <div className="min-w-0 flex-1 text-sm">
           <p className="font-semibold">
-            {transfer.enteredAt ? 'Wprowadzony w tym sklepie' : 'Wprowadź ten dokument u siebie'}
+            {transfer.enteredAt ? 'Wprowadzony w tym sklepie' : 'Przyjmij tę MM u siebie'}
           </p>
           <p className="text-muted-foreground tabular-nums">
             {transfer.enteredAt
@@ -288,11 +365,11 @@ export function IncomingTransferDetail({ storeId }: { storeId: string }) {
                 </Button>
               </>
             ) : (
-              <Button onClick={() => setReceiving(true)}>
-                <CheckCircle2Icon />
-                Wpisz przyjęte ilości
+              <Button variant={movement ? 'ghost' : 'default'} onClick={() => setReceiving(true)}>
+                Przyjąłem ręcznie
               </Button>
             ))}
+          {movement && <ReceiveMovementButton storeId={storeId} movement={movement} />}
           <DocumentPrintMenu
             path={(format) => incomingTransferPrintPath(storeId, transfer.id, format)}
             number={transfer.number}
@@ -453,9 +530,7 @@ function TransferDownloads({ storeId, transferId }: { storeId: string; transferI
               <span className="grid">
                 <span>{folder.name ? `Zapisz protokół MM w ${folder.name}` : 'Zapisz protokół MM w folderze…'}</span>
                 <span className="text-xs text-muted-foreground">
-                  {folder.name
-                    ? 'Folder zapamiętany w przeglądarce'
-                    : 'Wybierz folder raz (ścieżka jest w schowku)'}
+                  {folder.name ? 'Folder zapamiętany w przeglądarce' : 'Wybierz folder raz (ścieżka jest w schowku)'}
                 </span>
               </span>
             </DropdownMenuItem>

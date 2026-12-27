@@ -23,6 +23,8 @@ public record TransferNoteResponse(
         Order order,
         String orderMessage,
         LocalDate deliveryDate,
+        UUID sourceNoteId,
+        UUID sourceDocumentId,
         String sourceNumber,
         Integer copies,
         UUID documentId,
@@ -40,11 +42,12 @@ public record TransferNoteResponse(
 
     /**
      * {@code itm8} puste = artykuł do wyboru z {@code candidates}. {@code quantity} puste = nie wpisano ilości.
-     * {@code readNote}: co sprawdzić na kartce.
+     * {@code readNote}: co sprawdzić na kartce. {@code orderedQuantity}: ile zamówiono, przy wycofaniu ile jest na MM, a
+     * przy przyjęciu ile wydał drugi sklep ({@code sourceItm8} i {@code sourceEan}: jego artykuł).
      */
     public record Line(UUID id, TransferLineSource source, String itm8, String ean, String name, String unit,
             BigDecimal orderedQuantity, BigDecimal quantity, BigDecimal unitNet, String readName, String readNote,
-            boolean removed, List<Candidate> candidates) {
+            String sourceItm8, String sourceEan, boolean removed, List<Candidate> candidates) {
     }
 
     public record Candidate(String itm8, String ean, String name, String brand, String unit) {

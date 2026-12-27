@@ -517,7 +517,14 @@ export function EntryDialog({
                           )}
                         </td>
                         <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
-                          {line.unitNet === null ? '–' : formatPrice(line.unitNet)}
+                          <span className="flex items-center justify-end gap-1.5">
+                            <PriceChange
+                              from={line.previousPurchase}
+                              to={line.unitNet}
+                              label="Cena zakupu względem poprzedniej"
+                            />
+                            {line.unitNet === null ? '–' : formatPrice(line.unitNet)}
+                          </span>
                           <PreviousPurchase line={line} />
                         </td>
                         <td className="px-2 py-2 text-right whitespace-nowrap">
@@ -543,6 +550,12 @@ export function EntryDialog({
                             {line.currentSalePrice !== null && `było ${formatPrice(line.currentSalePrice)}`}
                             {line.suggestedPrice !== null &&
                               `${line.currentSalePrice !== null ? ' · ' : ''}sugerowana ${formatPrice(line.suggestedPrice)}`}
+                            <PriceChange
+                              from={line.currentSalePrice}
+                              to={line.suggestedPrice}
+                              label="Cena sugerowana względem obecnej"
+                              className="ml-1.5"
+                            />
                           </span>
                           {line.priceSource && (
                             <span className="block max-w-48 text-xs whitespace-normal text-muted-foreground">
@@ -638,6 +651,38 @@ export function EntryDialog({
         />
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** Zmiana ceny w procentach: wzrost na czerwono, spadek na zielono; bez ceny do porównania i bez zmiany nic. */
+function PriceChange({
+  from,
+  to,
+  label,
+  className,
+}: {
+  from: number | null
+  to: number | null
+  label: string
+  className?: string
+}) {
+  if (from === null || to === null || from <= 0) return null
+  const change = Math.round((to / from - 1) * 1000) / 10
+  if (change === 0) return null
+  const text = `${change > 0 ? '+' : '−'}${percent(Math.abs(change))}`
+  return (
+    <span
+      title={`${label} (${formatPrice(from)} zł): ${text}`}
+      className={cn(
+        'inline-block rounded px-1 text-xs font-semibold whitespace-nowrap tabular-nums',
+        change > 0
+          ? 'bg-red-200 text-red-950 dark:bg-red-800 dark:text-red-50'
+          : 'bg-green-200 text-green-950 dark:bg-green-800 dark:text-green-50',
+        className,
+      )}
+    >
+      {text}
+    </span>
   )
 }
 

@@ -3,7 +3,6 @@ import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClie
 
 import { ksefKey } from '@/features/ksef/api'
 import { api, downloadFile } from '@/lib/api'
-import { BACKGROUND, BACKGROUND_STALE, minutes } from '@/lib/poll'
 import type { SortState } from '@/lib/table-sort'
 import type {
   AutoInvoiceMatch,
@@ -17,7 +16,6 @@ import type {
   GratisKind,
   GratisSupplierSuggestion,
   IncomingTransfer,
-  IncomingTransfers,
   InvoiceComparison,
   KsefInvoiceCandidate,
   Supplier,
@@ -630,31 +628,9 @@ export function useTransferTarget(storeId: string, typeCode: string, id: string)
   }
 }
 
-/** Ruchy międzymagazynowe innych sklepów wystawione dla tego sklepu: do wprowadzenia i ostatnio wprowadzone. */
+/** Ruchy międzymagazynowe innych sklepów wskazane dla tego sklepu w Dokumentach; lista jest w transfers-api. */
 const incomingKey = (storeId: string) => ['stores', storeId, 'incoming-transfers'] as const
 const incomingPath = (storeId: string) => `/stores/${storeId}/incoming-transfers`
-
-export function useIncomingTransfers(storeId: string) {
-  return useQuery({
-    queryKey: [...incomingKey(storeId), 'list'],
-    queryFn: () => api<IncomingTransfers>(incomingPath(storeId)),
-  })
-}
-
-/**
- * Licznik w menu i na Pulpicie; odświeża się sam, bo dokument wystawia inny sklep. MM-ki przychodzą z importu
- * raportu dokumentów, nie na bieżąco, więc co 10 minut wystarczy.
- */
-export function useIncomingTransfersCount(storeId: string, enabled: boolean) {
-  return useQuery({
-    queryKey: [...incomingKey(storeId), 'count'],
-    queryFn: () => api<number>(`${incomingPath(storeId)}/count`),
-    enabled,
-    refetchInterval: minutes(10),
-    staleTime: BACKGROUND_STALE,
-    meta: BACKGROUND,
-  })
-}
 
 export function useIncomingTransfer(storeId: string, id: string) {
   return useQuery({

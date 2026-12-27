@@ -42,13 +42,13 @@ import com.intermanage.backend.document.repository.DocumentSearch;
 import com.intermanage.backend.document.repository.DocumentTransferReceiptRepository;
 import com.intermanage.backend.document.repository.DocumentTransferReceivedLineRepository;
 import com.intermanage.backend.document.repository.DocumentTransferTargetRepository;
+import com.intermanage.backend.store.component.SameCompany;
 import com.intermanage.backend.store.entity.Store;
-import com.intermanage.backend.store.repository.StorePartnerRepository;
 import com.intermanage.backend.store.repository.StoreRepository;
 
 /**
- * Ruch międzymagazynowy (MM) wystawiony dla sklepu zaprzyjaźnionego. Sklep wysyłający wskazuje sklep docelowy
- * (tylko zaakceptowany sklep zaprzyjaźniony), a sklep docelowy widzi dokument z liniami do wprowadzenia u siebie,
+ * Ruch międzymagazynowy (MM) wystawiony dla innego sklepu. Sklep wysyłający wskazuje sklep docelowy
+ * (tylko z tym samym NIP-em), a sklep docelowy widzi dokument z liniami do wprowadzenia u siebie,
  * oznacza go jako wprowadzony i przypina swój dokument przyjęcia: dopiero to kończy czekanie po obu stronach. Linie,
  * wartości i pliki sklepu docelowego są po poprawach sklepu wysyłającego. Nic nie jest kasowane: cofnięcie to znacznik,
  * zmiana sklepu cofa poprzedni wpis.
@@ -65,7 +65,7 @@ public class DocumentTransferService {
     private final DocumentRepository documents;
     private final DocumentTransferTargetRepository targets;
     private final StoreRepository stores;
-    private final StorePartnerRepository partners;
+    private final SameCompany sameCompany;
     private final AppUserRepository users;
     private final DocumentService documentService;
     private final DocumentMapper documentMapper;
@@ -75,14 +75,14 @@ public class DocumentTransferService {
     private final DocumentTransferReceiptRepository receipts;
 
     public DocumentTransferService(DocumentRepository documents, DocumentTransferTargetRepository targets,
-            StoreRepository stores, StorePartnerRepository partners, AppUserRepository users,
+            StoreRepository stores, SameCompany sameCompany, AppUserRepository users,
             DocumentService documentService, DocumentMapper documentMapper,
             DocumentTransferReceivedLineRepository receivedLines, XlsxWriter xlsxWriter,
             DeliveryCorrectionService corrections, DocumentTransferReceiptRepository receipts) {
         this.documents = documents;
         this.targets = targets;
         this.stores = stores;
-        this.partners = partners;
+        this.sameCompany = sameCompany;
         this.users = users;
         this.documentService = documentService;
         this.documentMapper = documentMapper;
@@ -99,10 +99,7 @@ public class DocumentTransferService {
         Document document = transfer(storeId, typeCode, documentId);
         Store target = stores.findById(targetStoreId).filter(Store::isActive)
                 .orElseThrow(() -> ApiException.badRequest("Wybrany sklep nie istnieje albo jest wyłączony"));
-        if (!partners.arePartners(storeId, targetStoreId) && !stores.isSameCompany(storeId, targetStoreId)) {
-            throw ApiException.badRequest(
-                    "Dokument można wystawić tylko dla sklepu zaprzyjaźnionego (Ustawienia sklepu)");
-        }
+        sameCompany.require(storeId, targetStoreId);
         AppUser user = user(userId);
         DocumentTransferTarget current = targets.findActive(document.getId()).orElse(null);
         if (current == null || !current.getTargetStore().getId().equals(targetStoreId)) {
@@ -322,7 +319,7 @@ public class DocumentTransferService {
 
     /**
      * Plik przyjęcia w ilościach, które naprawdę przyjechały: {@code proto} (PROTO6 dla programu sklepu, pochodzenie
-     * = sklep wysyłający) albo {@code xlsx} (ilość z dokumentu, przyjęta i różnica).
+     * = sklep wysyłający; ilości na minusie, bo protokół MM na plus to wydanie i zdjąłby towar ze stanu) albo {@code xlsx} (ilość z dokumentu, przyjęta i różnica).
      */
     @Transactional(readOnly = true)
     public ExportFile export(UUID storeId, UUID targetId, String format, String username) {
@@ -337,8 +334,9 @@ public class DocumentTransferService {
         return switch (format) {
             case "proto" -> new ExportFile(ProtoFile.fileName(6, origin, username), ProtoFile.CONTENT_TYPE,
                     ProtoFile.content(lines.stream()
-                            .map(line -> new ProtoFile.Line(line.ean(), receivedQuantity(line, received)))
-                            .toList()));
+                            .map(line -> new ProtoFile.Line(line.ean(),
+                                    receivedQuantity(line, received).negate()))
+                            .toList(), true));
             case "xlsx" -> {
                 List<List<Object>> rows = new ArrayList<>();
                 for (CorrectedLine line : lines) {
@@ -363,6 +361,23 @@ public class DocumentTransferService {
             }
             default -> throw ApiException.notFound("Nieznany format pliku: " + format);
         };
+    }
+
+    /** Pozycja MM wskazanej w Dokumentach: ile wydano i ile sklep docelowy wpisał jako przyjęte. */
+    public record TransferLine(String itm8, String ean, String name, String unit, BigDecimal sent,
+            BigDecimal received) {
+    }
+
+    /** Pozycje MM po poprawach sklepu wysyłającego; ilości bez znaku. W transakcji wołającego. */
+    @Transactional(readOnly = true)
+    public List<TransferLine> lines(DocumentTransferTarget target) {
+        Map<UUID, BigDecimal> received = receivedLines.findByTargetId(target.getId()).stream()
+                .collect(Collectors.toMap(DocumentTransferReceivedLine::getDocumentLineId,
+                        DocumentTransferReceivedLine::getQuantity));
+        return sentLines(withLines(target)).stream().filter(line -> line.quantity() != null)
+                .map(line -> new TransferLine(line.itm8(), line.ean(), line.name(), line.unit(),
+                        line.quantity().abs(), receivedQuantity(line, received)))
+                .toList();
     }
 
     /** W sklepie wysyłającym MM to wydanie, ilość bywa z minusem; bez wpisu przyjechało tyle, ile w dokumencie. */

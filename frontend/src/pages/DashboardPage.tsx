@@ -5,6 +5,7 @@ import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/ca
 import { hasPermission, useCurrentUser } from '@/features/auth/api'
 import { AttentionCard } from '@/features/dashboard/AttentionCard'
 import { PresenceCard } from '@/features/dashboard/PresenceCard'
+import { TodayCard } from '@/features/dashboard/TodayCard'
 import { StoreResultsPanel } from '@/features/dashboard/StoreResultsPanel'
 import { OtherStoresCard } from '@/features/store-results/StoreGoalMini'
 import { useCurrentStore } from '@/features/stores/current-store'
@@ -25,6 +26,8 @@ export function DashboardPage() {
   return (
     <>
       <PageHeader title={`Witaj, ${me.displayName}`} description={`Rola: ${me.roleName}`} />
+
+      {store && showResults ? <TodayCard key={store.id} storeId={store.id} /> : null}
 
       {/* Najważniejsze informacje sklepu, dokładane stopniowo: wyniki (uprawnienie Pełny pulpit) na 2/3 szerokości,
           obok obecność i sprawy do reakcji. Bez wyników kafelki stoją obok siebie. */}

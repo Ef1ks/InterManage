@@ -429,8 +429,11 @@ internal sealed class RemoteMacros : IDisposable
         }
     }
 
+    /// <summary>Tu RetiloDo zapisuje raporty programu kasowego Market (ścieżkę podaje serwer, ale tylko ten folder).</summary>
+    private const string MarketFolder = @"C:\Users\Public\Documents\Retilo\Market";
+
     /// <summary>
-    /// Pliki zapisane przez makro (bony dostawy z bazy), tylko z folderów z ustawień sklepu i tylko zapisane w trakcie
+    /// Pliki zapisane przez makro (bony dostawy z bazy, raporty z Marketu), tylko z folderów z ustawień sklepu i tylko zapisane w trakcie
     /// tego makra. Idą przed wynikiem, bo po nim zlecenie jest zakończone; także po błędzie makra (pierwszy bon mógł
     /// się już zapisać).
     /// </summary>
@@ -447,7 +450,10 @@ internal sealed class RemoteMacros : IDisposable
                 var folder = (Path.GetDirectoryName(upload.Path) ?? "").TrimEnd('\\');
                 var known = host.Config?.Folders.Values.Any(value =>
                     string.Equals(value.Trim().TrimEnd('\\'), folder, StringComparison.OrdinalIgnoreCase)) == true;
-                if (!known || !name.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase))
+                var market = string.Equals(folder, MarketFolder, StringComparison.OrdinalIgnoreCase)
+                    && (name.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)
+                        || name.EndsWith(".csv", StringComparison.OrdinalIgnoreCase));
+                if (!market && (!known || !name.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase)))
                 {
                     problems.Add("Plik " + name + " jest spoza folderów sklepu");
                     continue;
@@ -468,6 +474,9 @@ internal sealed class RemoteMacros : IDisposable
                     {
                         await api.MacroFileAsync(id, upload.Key, name, content, cancel).ConfigureAwait(false);
                         Log.Info("Wysłano plik makra " + name + " (" + content.Length / 1024 + " KB)");
+                        // Raport z Marketu ma nazwiska kasjerów, a serwer już go ma: na dysku nie zostaje.
+                        if (market) await Disk.Run(() => { File.Delete(upload.Path); return true; }, TimeSpan.FromSeconds(30),
+                            cancel).ConfigureAwait(false);
                         break;
                     }
                     catch (ServerUnavailableException) when (attempt < 4)

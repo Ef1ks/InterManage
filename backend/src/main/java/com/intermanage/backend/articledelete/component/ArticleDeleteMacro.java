@@ -10,8 +10,9 @@ import com.intermanage.backend.importguide.component.ReportSaveMacro;
 import com.intermanage.backend.product.component.PendingProduct;
 
 /**
- * Usunięcie artykułów w Mercalys (makro {@code ARTICLE_DELETE}): Karta Artykułu (ar-e001) po EAN-ie z Enterem, „Usuń” na
- * dole, „Czy usunąć wpis?” = Tak, a potem karta musi być pusta. Usuwa tylko kartę, która ma ITM8 artykułu.
+ * Usunięcie artykułów w Mercalys (makro {@code ARTICLE_DELETE}): Karta Artykułu (ar-e001) po ITM8 z Enterem, „Usuń” na
+ * dole, „Czy usunąć wpis?” = Tak, a potem karta musi być pusta. Po EAN-ie nie, bo kod bywa już przeniesiony na inny
+ * artykuł (27.12.2026, 10023). Lokalne ITM8 wracają do obiegu, więc karta musi mieć też EAN albo nazwę artykułu.
  *
  * <p>Znamy tylko to jedno pytanie (skan 23.12.2026). Na każdym innym komunikacie makro staje i zostawia go otwartego, a
  * odtwarzacz (RetiloDo od 1.45) dopisuje jego treść do wyniku. Puszczone drugi raz nic nie psuje: pusta karta albo kod
@@ -37,6 +38,7 @@ public final class ArticleDeleteMacro {
     private static final int LOAD_TIMEOUT_MS = 15_000;
     /** Karta miała już czas się wczytać. */
     private static final int EMPTY_CARD_MS = 3_000;
+    private static final int SAME_ARTICLE_MS = 1_000;
     private static final int AFTER_CONFIRM_MS = 1_500;
     private static final int DIALOG_MS = 1_500;
     private static final int ALERT_MS = 500;
@@ -80,11 +82,17 @@ public final class ArticleDeleteMacro {
         String confirmed = "potwierdzone-" + card;
         String absent = "nie-ma-" + card;
         String end = "koniec-" + card;
+        String otherCode = "inny-kod-" + card;
+        String otherArticle = "inny-artykul-" + card;
+        String same = "ten-artykul-" + card;
+        // Artykuł sprzed raportu kartoteki nie ma u nas ITM8: karta otwiera się po EAN-ie i musi go pokazać.
+        boolean pending = PendingProduct.isPending(item.itm8(), item.ean());
+        String field = pending ? CARD_EAN : CARD_ITM8;
         return List.of(
                 MacroSteps.step("usunięcie artykułu " + card),
                 "# " + number + ": " + item.name() + " (ITM8 " + card + ")",
-                web("WEBWAIT", CARD_EAN, "", PAGE_TIMEOUT_MS),
-                web("WEBKEY", CARD_EAN, "^a" + key(item.ean()) + "{Enter}"),
+                web("WEBWAIT", field, "", PAGE_TIMEOUT_MS),
+                web("WEBKEY", field, "^a" + card + "{Enter}"),
                 web("WEBIFVALUE", CARD_NAME, "\\S", loaded, LOAD_TIMEOUT_MS),
                 "LABEL|" + loaded,
                 "IFDIALOG|" + DIALOG + "|" + HISTORY_QUESTION + "|Non|" + noHistory + "|" + DIALOG_MS,
@@ -97,9 +105,16 @@ public final class ArticleDeleteMacro {
                 "LABEL|" + noAlert,
                 web("WEBIFVALUE", CARD_NAME, "\\S", absent, EMPTY_CARD_MS),
                 // Karta innego artykułu: błąd, zanim cokolwiek zniknie.
-                // Artykuł sprzed raportu kartoteki nie ma u nas ITM8: karta musi pokazać jego EAN.
-                web("WEBVALUE", PendingProduct.isPending(item.itm8(), item.ean()) ? CARD_EAN : CARD_ITM8,
-                        "^0*" + card + "$", LOAD_TIMEOUT_MS),
+                web("WEBVALUE", field, "^0*" + card + "$", LOAD_TIMEOUT_MS),
+                web("WEBIFVALUE", CARD_EAN, "^0*" + key(item.ean()) + "$", otherCode, SAME_ARTICLE_MS),
+                jump(same, ""),
+                "LABEL|" + otherCode,
+                web("WEBIFVALUE", CARD_NAME, namePattern(item.name()), otherArticle, SAME_ARTICLE_MS),
+                jump(same, ""),
+                "LABEL|" + otherArticle,
+                "STOP|Karta " + card + " ma w Mercalys inny kod EAN i inną nazwę niż artykuł do usunięcia. Artykuł nie "
+                        + "jest usunięty.",
+                "LABEL|" + same,
                 web("WEBCLICK", DELETE),
                 "WEBALERT|" + DIALOG + "|" + DELETE_QUESTION + "|Oui|" + LOAD_TIMEOUT_MS,
                 "SLEEP|" + AFTER_CONFIRM_MS,
@@ -115,6 +130,15 @@ public final class ArticleDeleteMacro {
                 "LABEL|" + absent,
                 jump(end, ABSENT + card),
                 "LABEL|" + end);
+    }
+
+    /**
+     * Nazwa z kartoteki na karcie: liczą się litery i cyfry bez wielkości, reszta (odstępy, znaki, polskie litery)
+     * dowolna. Bez nazwy nic nie pasuje.
+     */
+    static String namePattern(String name) {
+        String letters = name == null ? "" : name.replaceAll("[^A-Za-z0-9]+", " ").strip();
+        return letters.isEmpty() ? "^(?!)" : "(?i)^[^A-Za-z0-9]*" + letters.replace(" ", "[^A-Za-z0-9]+");
     }
 
     private static String unknownMessage(String card) {

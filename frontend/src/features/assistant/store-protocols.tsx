@@ -22,7 +22,7 @@ import { cn } from '@/lib/utils'
 
 import { type ArticleCandidate, ArticlePicker } from './article-picker'
 import { ArticleLine } from './code-links'
-import { formatNumber, parseQuantity, quantityText } from './quantity'
+import { formatNumber, parseSignedQuantity, quantityText } from './quantity'
 import { QuestionPanel } from './question-panel'
 
 export type ProtocolKind = 'LIQUIDATION' | 'STORE_NEEDS' | 'ADVERTISING' | 'DONATION' | 'REPRESENTATION' | 'TRANSFER'
@@ -122,7 +122,7 @@ function edited(item: ProtocolItem, edit: ItemEdit | undefined): ProtocolItem {
     edit.article && edit.article.itm8 !== item.itm8
       ? { ...item, ...edit.article, unit: null, stock: null, unitNet: null }
       : item
-  return edit.quantity === undefined ? changed : { ...changed, quantity: parseQuantity(edit.quantity, 5) }
+  return edit.quantity === undefined ? changed : { ...changed, quantity: parseSignedQuantity(edit.quantity) }
 }
 
 /** Co jeszcze trzeba uzupełnić przed zatwierdzeniem; `null` = wszystko jest. */
@@ -130,7 +130,7 @@ function problemOf(items: ProtocolItem[]) {
   if (items.length === 0) return 'Protokół nie ma pozycji: przywróć którąś albo odpowiedz „Nie”.'
   const open = items.filter(({ itm8 }) => itm8 === null).length
   if (open > 0) return `Wybierz artykuł albo usuń pozycję z listy (zostało: ${open}).`
-  if (items.some(({ quantity }) => quantity === null)) return 'Wpisz ilość większą od zera przy każdym artykule.'
+  if (items.some(({ quantity }) => quantity === null)) return 'Wpisz przy każdym artykule ilość różną od zera.'
   if (new Set(items.map(({ itm8 }) => itm8)).size < items.length) {
     return 'Ten sam artykuł jest na liście dwa razy: wpisz sumę przy jednym, a drugi usuń.'
   }
@@ -197,8 +197,7 @@ function EditableItem({
       <div className="flex items-start gap-3">
         <Input
           aria-label={`Ilość: ${label}`}
-          aria-invalid={parseQuantity(text, 5) === null || undefined}
-          inputMode="decimal"
+          aria-invalid={parseSignedQuantity(text) === null || undefined}
           autoComplete="off"
           placeholder="ile?"
           value={text}
@@ -275,6 +274,7 @@ export function ProtocolQuestion({
     return { id, protocol, shown, items, editAt, touched, problem: problemOf(items) }
   })
   const missing = ready.find(({ problem }) => problem !== null)?.problem ?? null
+  const minus = ready.some(({ items }) => items.some(({ quantity }) => quantity !== null && quantity < 0))
   const submit = () =>
     create.mutate(
       ready.map(({ id, protocol, items }) => ({
@@ -301,7 +301,8 @@ export function ProtocolQuestion({
       }
       note={
         canUse
-          ? (missing ?? 'Towar zejdzie ze stanu. Wprowadza i drukuje komputer sklepu.')
+          ? (missing ??
+            `Towar zejdzie ze stanu${minus ? ', a ilości na minusie na niego wrócą' : ''}. Wprowadza i drukuje komputer sklepu.`)
           : 'Protokoły wprowadza osoba z dostępem do Wprowadzania danych.'
       }
     >

@@ -49,13 +49,13 @@ public class TransferNote {
     @Column(name = "delivery_date")
     private LocalDate deliveryDate;
 
-    @Column(name = "source_note_id", updatable = false)
+    @Column(name = "source_note_id")
     private UUID sourceNoteId;
 
-    @Column(name = "source_document_id", updatable = false)
+    @Column(name = "source_document_id")
     private UUID sourceDocumentId;
 
-    @Column(name = "source_number", length = 60, updatable = false)
+    @Column(name = "source_number", length = 60)
     private String sourceNumber;
 
     @Column(name = "file_name", length = 120)
@@ -78,6 +78,12 @@ public class TransferNote {
 
     @Column(name = "document_number", length = 60)
     private String documentNumber;
+
+    @Column(name = "document_differs", nullable = false)
+    private boolean documentDiffers;
+
+    @Column(name = "difference_notified_at")
+    private Instant differenceNotifiedAt;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "created_by", nullable = false, updatable = false)
@@ -120,6 +126,20 @@ public class TransferNote {
         return note;
     }
 
+    /** Przyjęcie towaru z innego sklepu; MM, której dotyczy, wskazuje {@link #source}. */
+    public static TransferNote receipt(UUID storeId, AppUser createdBy) {
+        TransferNote note = new TransferNote(storeId, createdBy);
+        note.kind = TransferNoteKind.RECEIPT;
+        return note;
+    }
+
+    /** MM drugiego sklepu, którą to przyjęcie potwierdza; same {@code null} = przyjęte bez wydania. */
+    public void source(UUID noteId, UUID document, String number) {
+        sourceNoteId = noteId;
+        sourceDocumentId = document;
+        sourceNumber = number;
+    }
+
     public void target(UUID store, String name) {
         targetStoreId = store;
         targetName = cut(name, NAME_LENGTH);
@@ -153,6 +173,16 @@ public class TransferNote {
     public void document(UUID document, String number) {
         documentId = document;
         documentNumber = number;
+    }
+
+    /** Dokument przyjęcia z raportu z innymi ilościami niż w aplikacji. */
+    public void differentDocument(UUID document, String number) {
+        document(document, number);
+        documentDiffers = true;
+    }
+
+    public void differenceNotified() {
+        differenceNotifiedAt = Instant.now();
     }
 
     public void cancel(AppUser by) {
@@ -235,6 +265,18 @@ public class TransferNote {
 
     public String getDocumentNumber() {
         return documentNumber;
+    }
+
+    public boolean isDocumentDiffers() {
+        return documentDiffers;
+    }
+
+    public Instant getDifferenceNotifiedAt() {
+        return differenceNotifiedAt;
+    }
+
+    public AppUser getCreatedBy() {
+        return createdBy;
     }
 
     public Instant getCreatedAt() {

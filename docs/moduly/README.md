@@ -32,6 +32,7 @@
 - Weryfikacja piekarni: `docs/moduly/weryfikacja-piekarni.md`
 - Dostawa z bazy i kody MEA: `docs/moduly/dostawa-z-bazy.md`
 - Kontrola cen zakupów świeżych (dawne Zakupy warzyw: ceny warzyw i mięsa z lady z dostaw z bazy i faktur, ceny w innych sklepach): `docs/moduly/kontrola-cen-swiezych.md`
+- Program kasowy Market (sprzedaż godzinowa, zmiany cen na kasie): `docs/moduly/market.md`
 - MEA i cadencier (Moduł MEA (portal Grupy Muszkieterów), Plan cadencier i pliki TOP): `docs/moduly/mea.md`
 - Raporty z portalu Grupy Muszkieterów (strony WWW przez agenta: incydenty, wierność, utrzymywanie cen): `docs/moduly/portal.md`
 - Gazetka i promocje (Opracowanie gazetki, Ustawianie promocji): `docs/moduly/promocje.md`

@@ -5,8 +5,6 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZonedDateTime;
-import java.util.LinkedHashSet;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -20,6 +18,7 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.intermanage.backend.agent.component.StoreMinutes;
 import com.intermanage.backend.agent.dto.AgentMacroApi;
 import com.intermanage.backend.agent.entity.AgentFeature;
 import com.intermanage.backend.agent.entity.AgentMacroJob;
@@ -30,21 +29,15 @@ import com.intermanage.backend.agent.repository.AgentMacroJobRepository;
 import com.intermanage.backend.agent.repository.AgentPriceChangeRepository;
 import com.intermanage.backend.agent.repository.StoreAgentFeatureRepository;
 import com.intermanage.backend.agent.repository.StoreAgentRepository;
-import com.intermanage.backend.auth.entity.PermissionCategory;
-import com.intermanage.backend.auth.entity.PermissionLevel;
-import com.intermanage.backend.auth.repository.AppUserRepository;
-import com.intermanage.backend.auth.repository.UserStoreRoleRepository;
 import com.intermanage.backend.common.component.StoreTime;
 import com.intermanage.backend.common.exception.ApiException;
-import com.intermanage.backend.push.service.PushService;
-import com.intermanage.backend.store.entity.Store;
 
 /**
  * Oczekujące etykiety w Mercalys mniej więcej co godzinę: sklep, który włączył funkcję
  * {@link AgentFeature#PENDING_LABELS_MACRO}, dostaje makro na preferowanym komputerze od
  * {@code app.agent.pending-labels-macro.from} do {@code .to} (czas sklepu). Komputer włączony później dostaje je od razu
- * (sprawdzenie co minutę), a potem co godzinę. Każdy sklep ma własne przesunięcie do {@value #SPREAD_MINUTES} min w obie
- * strony (start dnia i odstęp), żeby setka sklepów nie ruszała w tej samej minucie. Nie rusza w trakcie aktualizacji
+ * (sprawdzenie co minutę), a potem co godzinę o swojej minucie ({@link StoreMinutes}, od x:01 do x:15), żeby sklepy nie
+ * ruszały razem; tuż po innym przebiegu ({@link #MIN_GAP}) czeka do następnej godziny. Nie rusza w trakcie aktualizacji
  * danych ani gdy komputer jest zajęty; makro, którego nikt nie podjął (brak komputera, „Anuluj”), ponawia po
  * {@link #RETRY_AFTER}. Błąd od razu idzie powiadomieniem push do właścicieli aplikacji i osób z edycją agenta w sklepie
  * (toast w przeglądarce jest jak przy każdym makrze); po {@link #MAX_FAILURES} błędach w dniu automat czeka do jutra,
@@ -53,13 +46,14 @@ import com.intermanage.backend.store.entity.Store;
  * <p>Po zmianie cen (makro promocji, zmiana cen z folderu, makro promocji skopiowane do Schowka) automat rusza
  * wcześniej i także poza godzinami: po {@link #PRICE_QUIET} bez kolejnej zmiany, najpóźniej {@link #PRICE_LIMIT} od
  * pierwszej niewysłanej, żeby przy wprowadzaniu promocji co chwilę nie wysyłał po każdej. Taki przebieg liczy się jak
- * przebieg automatu, więc następny godzinowy jest godzinę po nim.
+ * przebieg automatu, więc następny godzinowy nie idzie zaraz po nim.
  */
 @Service
 public class PendingLabelsMacroService {
 
     private static final Logger log = LoggerFactory.getLogger(PendingLabelsMacroService.class);
-    static final Duration EVERY = Duration.ofHours(1);
+    /** Najkrótsza przerwa między przebiegami: po spóźnionym o 10:55 następny jest dopiero po dwunastej. */
+    static final Duration MIN_GAP = Duration.ofMinutes(30);
     static final Duration RETRY_AFTER = Duration.ofMinutes(15);
     static final Duration PRICE_QUIET = Duration.ofMinutes(10);
     static final Duration PRICE_LIMIT = Duration.ofMinutes(30);
@@ -68,9 +62,7 @@ public class PendingLabelsMacroService {
     /** Makra, po których udanym końcu ceny w Mercalys są inne; przecena drukuje oczekujące etykiety sama. */
     private static final Set<AgentMacroKind> PRICE_MACROS = Set.of(AgentMacroKind.PROMO_ENTRY,
             AgentMacroKind.PRICE_CONTROL, AgentMacroKind.PRO_IMPORT, AgentMacroKind.REGULAR_PRICE);
-    static final int SPREAD_MINUTES = 5;
     static final int MAX_FAILURES = 2;
-    private static final int MESSAGE_LENGTH = 300;
     private static final Set<AgentMacroStatus> NOT_TAKEN = Set.of(AgentMacroStatus.NO_COMPUTER,
             AgentMacroStatus.CANCELLED);
 
@@ -79,9 +71,8 @@ public class PendingLabelsMacroService {
     private final StoreAgentRepository agents;
     private final StoreAgentFeatureRepository features;
     private final StoreAgentFeatureService featureSwitches;
-    private final AppUserRepository users;
-    private final UserStoreRoleRepository storeRoles;
-    private final PushService push;
+    private final StoreMinutes minutes;
+    private final MacroFailureNotifier notifier;
     private final AgentPriceChangeRepository priceChanges;
     private final TransactionTemplate transaction;
     private final boolean enabled;
@@ -90,8 +81,8 @@ public class PendingLabelsMacroService {
 
     public PendingLabelsMacroService(AgentMacroService macros, AgentMacroJobRepository jobs,
             StoreAgentRepository agents, StoreAgentFeatureRepository features,
-            StoreAgentFeatureService featureSwitches, AppUserRepository users,
-            UserStoreRoleRepository storeRoles, PushService push, AgentPriceChangeRepository priceChanges,
+            StoreAgentFeatureService featureSwitches, StoreMinutes minutes, MacroFailureNotifier notifier,
+            AgentPriceChangeRepository priceChanges,
             TransactionTemplate transaction,
             @Value("${app.agent.pending-labels-macro.enabled:true}") boolean enabled,
             @Value("${app.agent.pending-labels-macro.from:06:00}") LocalTime from,
@@ -101,9 +92,8 @@ public class PendingLabelsMacroService {
         this.agents = agents;
         this.features = features;
         this.featureSwitches = featureSwitches;
-        this.users = users;
-        this.storeRoles = storeRoles;
-        this.push = push;
+        this.minutes = minutes;
+        this.notifier = notifier;
         this.priceChanges = priceChanges;
         this.transaction = transaction;
         this.enabled = enabled;
@@ -121,9 +111,9 @@ public class PendingLabelsMacroService {
                 .forEach(storeId -> tryDispatch(storeId, inHours(storeId, now)));
     }
 
-    /** Godziny pracy automatu; start dnia przesunięty o 0..2×{@value #SPREAD_MINUTES} min według sklepu. */
+    /** Godziny pracy automatu; start dnia przesunięty o minutę sklepu. */
     boolean inHours(UUID storeId, LocalTime now) {
-        return !now.isBefore(from.plusMinutes(shift(storeId) + SPREAD_MINUTES)) && now.isBefore(to);
+        return !now.isBefore(from.plusMinutes(minutes.of(storeId))) && now.isBefore(to);
     }
 
     private void tryDispatch(UUID storeId, boolean hourly) {
@@ -153,7 +143,7 @@ public class PendingLabelsMacroService {
         if (active(latest)) {
             return;
         }
-        boolean hourlyDue = hourly && due(lastAutomatic(storeId), now, shift(storeId));
+        boolean hourlyDue = hourly && due(lastAutomatic(storeId), now, minutes.of(storeId));
         Instant price = hourlyDue ? null : priceRun(storeId, latest, now);
         if (!hourlyDue && (price == null || price.isAfter(now))) {
             return;
@@ -258,7 +248,7 @@ public class PendingLabelsMacroService {
         AgentMacroJob latest = jobs.findFirstByStoreIdAndKindOrderByCreatedAtDesc(storeId,
                 AgentMacroKind.PENDING_LABELS).orElse(null);
         boolean paused = on && pausedToday(storeId, now);
-        Instant next = !on || !enabled ? null : nextRun(lastAutomatic(storeId), now, shift(storeId), paused);
+        Instant next = !on || !enabled ? null : nextRun(lastAutomatic(storeId), now, minutes.of(storeId), paused);
         Instant price = next == null || paused ? null : priceRun(storeId, latest, now);
         if (price != null && price.isBefore(next)) {
             next = price.isBefore(now) ? now : price;
@@ -272,9 +262,9 @@ public class PendingLabelsMacroService {
      * Kiedy automat ruszy: pierwsze makro dnia na start godzin sklepu, potem odstęp od ostatniego makra z automatu
      * (jak {@link #due}); poza godzinami albo po {@link #MAX_FAILURES} błędach w dniu start następnego dnia.
      */
-    Instant nextRun(AgentMacroJob last, Instant now, int shiftMinutes, boolean pausedToday) {
+    Instant nextRun(AgentMacroJob last, Instant now, int minute, boolean pausedToday) {
         LocalDate today = ZonedDateTime.ofInstant(now, StoreTime.ZONE).toLocalDate();
-        LocalTime start = from.plusMinutes(shiftMinutes + SPREAD_MINUTES);
+        LocalTime start = from.plusMinutes(minute);
         Instant todayStart = today.atTime(start).atZone(StoreTime.ZONE).toInstant();
         Instant todayEnd = today.atTime(to).atZone(StoreTime.ZONE).toInstant();
         Instant tomorrowStart = today.plusDays(1).atTime(start).atZone(StoreTime.ZONE).toInstant();
@@ -282,8 +272,7 @@ public class PendingLabelsMacroService {
             return tomorrowStart;
         }
         Instant next = last == null || last.getCreatedAt().isBefore(startOfDay(now)) ? todayStart
-                : last.getCreatedAt().plus(NOT_TAKEN.contains(last.getStatus()) ? RETRY_AFTER
-                        : EVERY.plusMinutes(shiftMinutes));
+                : after(last, minute);
         if (next.isBefore(todayStart)) {
             next = todayStart;
         }
@@ -316,10 +305,10 @@ public class PendingLabelsMacroService {
     }
 
     /**
-     * Czy minął odstęp od ostatniego makra z automatu: godzina ± przesunięcie sklepu; makro, którego nikt nie podjął,
+     * Czy przyszła minuta sklepu po ostatnim makrze z automatu; makro, którego nikt nie podjął,
      * ponawia się wcześniej. Pierwsze makro dnia (poprzednie wczoraj albo wcale) rusza od razu.
      */
-    static boolean due(AgentMacroJob last, Instant now, int shiftMinutes) {
+    static boolean due(AgentMacroJob last, Instant now, int minute) {
         if (last == null) {
             return true;
         }
@@ -329,13 +318,13 @@ public class PendingLabelsMacroService {
         if (last.getCreatedAt().isBefore(startOfDay(now))) {
             return true;
         }
-        Duration wait = NOT_TAKEN.contains(last.getStatus()) ? RETRY_AFTER : EVERY.plusMinutes(shiftMinutes);
-        return !last.getCreatedAt().plus(wait).isAfter(now);
+        return !after(last, minute).isAfter(now);
     }
 
-    /** Stałe przesunięcie sklepu w minutach, od -{@value #SPREAD_MINUTES} do +{@value #SPREAD_MINUTES}. */
-    static int shift(UUID storeId) {
-        return Math.floorMod(storeId.hashCode(), 2 * SPREAD_MINUTES + 1) - SPREAD_MINUTES;
+    /** Następny przebieg po {@code last}. */
+    private static Instant after(AgentMacroJob last, int minute) {
+        return NOT_TAKEN.contains(last.getStatus()) ? last.getCreatedAt().plus(RETRY_AFTER)
+                : StoreMinutes.next(last.getCreatedAt().plus(MIN_GAP), minute);
     }
 
     private static Instant startOfDay(Instant now) {
@@ -360,18 +349,7 @@ public class PendingLabelsMacroService {
 
     private void notifyFailure(AgentMacroService.MacroEnded event) {
         AgentMacroJob job = jobs.findByIdAndStoreId(event.jobId(), event.storeId()).orElseThrow();
-        Set<UUID> recipients = new LinkedHashSet<>(users.findActiveOwnerIds());
-        storeRoles.findActiveInStore(event.storeId()).stream()
-                .filter(assignment -> assignment.getRole().effectivePermissions()
-                        .get(PermissionCategory.STORE_AGENT) == PermissionLevel.EDIT)
-                .forEach(assignment -> recipients.add(assignment.getUser().getId()));
-        Store store = job.getStore();
-        String message = job.getResultMessage() == null ? "Makro zatrzymało się bez opisu."
-                : job.getResultMessage().strip();
-        if (message.length() > MESSAGE_LENGTH) {
-            message = message.substring(0, MESSAGE_LENGTH) + "…";
-        }
-        push.notify(recipients, "Błąd makra oczekujących etykiet · sklep " + store.getNumber(),
-                store.getName() + ": " + message + "\nTrzeba sprawdzić Mercalys i poprawić makro.", Map.of());
+        notifier.notify(job.getStore(), "Błąd makra oczekujących etykiet", job.getResultMessage(),
+                "Trzeba sprawdzić Mercalys i poprawić makro.");
     }
 }

@@ -1,5 +1,6 @@
 package com.intermanage.backend.document.repository;
 
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -46,6 +47,14 @@ public interface DocumentTransferTargetRepository extends JpaRepository<Document
             where t.targetStore.id = :storeId and t.deletedAt is null
             order by r.linkedAt desc""")
     List<DocumentTransferTarget> findEntered(UUID storeId, Limit limit);
+
+    /** Ruchy międzymagazynowe wystawione przez sklep albo dla niego, od najnowszego. */
+    @Query("""
+            select t from DocumentTransferTarget t join fetch t.targetStore join fetch t.document d join fetch d.store s
+            where (t.targetStore.id = :storeId or s.id = :storeId) and t.deletedAt is null
+              and d.documentDate >= :from and d.documentDate < :to
+            order by d.documentDate desc""")
+    List<DocumentTransferTarget> findBetween(UUID storeId, LocalDateTime from, LocalDateTime to);
 
     @Query("""
             select count(t) from DocumentTransferTarget t

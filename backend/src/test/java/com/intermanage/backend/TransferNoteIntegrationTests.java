@@ -103,6 +103,7 @@ class TransferNoteIntegrationTests {
         jdbc.update("""
                 insert into store_partners (store_id, partner_store_id, invited_at, accepted_at)
                 values (?::uuid, ?::uuid, now(), now())""", supplier, shop);
+        sameNip(supplier, shop);
         kabanosy = product("KABANOSY 1KG", "kg", "20.00");
         pasztet = product("PASZTET 200G", "szt.", "4.50");
         salatka = product("SAŁATKA JARZYNOWA", "kg", "9.00");
@@ -200,7 +201,7 @@ class TransferNoteIntegrationTests {
 
     @Test
     void codesFromPersonMakeNoteWithoutForm() throws Exception {
-        String reply = ask("update_transfer_note", "{\"note\":\"\",\"store\":\"" + shopNumber + "\",\"items\":[{\"code\":\""
+        String reply = ask("update_transfer_note", "{\"note\":\"\",\"direction\":\"issue\",\"store\":\"" + shopNumber + "\",\"items\":[{\"code\":\""
                 + kabanosy.ean() + "\",\"quantity\":2.5},{\"code\":\"1234\",\"quantity\":1},{\"code\":\""
                 + pasztet.ean() + "\"}]}").andExpect(status().isOk())
                 .andExpect(jsonPath("$.answer.transferNotes.notes[0].targetStoreId").value(shop))
@@ -240,7 +241,7 @@ class TransferNoteIntegrationTests {
         // Karta: szt. Kodu z karty nie ma w multikodach, więc liczy się priorytetowy.
         code(pasztet, "5900000000024", true, "kg");
         code(pasztet, "5900000000031", false, "szt.");
-        ask("update_transfer_note", "{\"note\":\"\",\"items\":[{\"code\":\"" + kabanosy.ean()
+        ask("update_transfer_note", "{\"note\":\"\",\"direction\":\"issue\",\"items\":[{\"code\":\"" + kabanosy.ean()
                 + "\",\"quantity\":2},{\"code\":\"" + pasztet.itm8() + "\",\"quantity\":1.5},{\"product\":"
                 + "\"sałatka jarzynowa\",\"quantity\":1}]}").andExpect(status().isOk())
                 .andExpect(jsonPath("$.answer.transferNotes.notes[0].lines[0].unit").value("szt."))
@@ -265,7 +266,7 @@ class TransferNoteIntegrationTests {
         // Pewna nazwa od razu jest artykułem, a „sałatka” pasuje do dwóch. Sklepu innej firmy nie ustawia.
         String items = "\"items\":[{\"product\":\"kabanosy 1kg\",\"quantity\":2.5},"
                 + "{\"product\":\"sałatka\",\"quantity\":3},{\"code\":\"" + pasztet.ean() + "\",\"quantity\":4}]}";
-        String reply = ask("update_transfer_note", "{\"note\":\"\",\"store\":\"" + shopNumber + "\"," + items)
+        String reply = ask("update_transfer_note", "{\"note\":\"\",\"direction\":\"issue\",\"store\":\"" + shopNumber + "\"," + items)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.answer.transferNotes.notes[0].targetName").isEmpty())
                 .andExpect(jsonPath("$.answer.transferNotes.notes[0].lines", hasSize(3)))
@@ -305,7 +306,7 @@ class TransferNoteIntegrationTests {
 
     @Test
     void viewerSeesNoteButCannotChangeIt() throws Exception {
-        String note = JsonPath.read(ask("update_transfer_note", "{\"items\":[{\"code\":\"" + kabanosy.ean()
+        String note = JsonPath.read(ask("update_transfer_note", "{\"direction\":\"issue\",\"items\":[{\"code\":\"" + kabanosy.ean()
                 + "\",\"quantity\":1}]}").andReturn().getResponse().getContentAsString(),
                 "$.answer.transferNotes.notes[0].id");
         Cookie viewer = worker("{\"ASSISTANT\":\"VIEW\",\"DATA_ENTRY\":\"VIEW\"}");
@@ -317,6 +318,13 @@ class TransferNoteIntegrationTests {
         mvc.perform(get(url("/" + note)).cookie(worker("{\"ASSISTANT\":\"VIEW\"}"))).andExpect(status().isForbidden());
         mvc.perform(get("/api/stores/" + shop + "/transfer-notes/" + note).cookie(owner))
                 .andExpect(status().isNotFound());
+    }
+
+    private void sameNip(String... stores) {
+        String nip = "%010d".formatted(ThreadLocalRandom.current().nextLong(1_000_000_000L, 9_999_999_999L));
+        for (String one : stores) {
+            jdbc.update("update stores set nip = ? where id = ?::uuid", nip, one);
+        }
     }
 
     private static OrderFormReader.Line line(String name, String ean, String ordered, String delivered,

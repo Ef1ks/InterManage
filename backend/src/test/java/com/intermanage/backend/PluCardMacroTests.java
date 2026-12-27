@@ -91,10 +91,10 @@ class PluCardMacroTests {
     }
 
     @Test
-    void additionalScaleCodeOpensCardByCatalogEanAndChecksItm8() {
+    void additionalScaleCodeOpensCardByItm8() {
         String macro = PluCardMacro.build(new PluCardMacro.Card("2400010000000", "TWAROG", null, null, null, null, "1",
                 "83", "5903154000078", "0000099006878"));
-        assertThat(macro).contains("WEBKEY|Mercalys|txtZ4_CodeEAN_TxtBox|^a5903154000078{Enter}\r\n")
+        assertThat(macro).contains("WEBKEY|Mercalys|txtZ1_CodeITM_TxtBox|^a99006878{Enter}\r\nWEBVALUE|Mercalys|txtZ4_CodeEAN_TxtBox|^0*[1-9]\\d*$|30000\r\n")
                 .contains("WEBVALUE|Mercalys|txtZ1_CodeITM_TxtBox|^0*99006878$")
                 .contains("WEBDBLROW|Mercalys|dgDetail|2400010000000|30000\r\n")
                 .doesNotContain("WEBVALUE|Mercalys|txtZ4_CodeEAN_TxtBox|^2400010000000$");

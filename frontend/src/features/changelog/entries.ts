@@ -31,6 +31,197 @@ export type Release = {
 
 export const CHANGELOG: Release[] = [
   {
+    date: '2026-12-27',
+    changes: [
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Pulpit',
+        text: 'Nowy panel „Dzisiaj”: obrót, liczba klientów i średni koszyk w trakcie dnia, obok tych samych godzin tydzień temu, oraz największe działy. Widzą go osoby z uprawnieniem „Pełny pulpit”.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Raporty',
+        text: 'Nowy raport „Sprzedaż dzisiaj”: co godzinę widać, które działy sprzedają, od rejonu do artykułów, z marżą i udziałem w obrocie wobec tego samego dnia tydzień temu. Pobieranie włącza się w Ustawieniach sklepu → Agent sklepu.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja mobilna',
+        topic: 'Ekran główny',
+        text: 'Nowa karta „Dzisiaj”: obrót, klienci, średni koszyk i największe działy w trakcie dnia.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Kilka zadań zleconych naraz od razu ustawia się w kolejce i idzie po kolei na jednym komputerze sklepu, zamiast zajmować następne komputery.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Wprowadzanie danych i Protokoły',
+        text: 'Przeniesienie stanów i protokół zawsze same łączą ten sam artykuł z kilku wierszy w jedną pozycję i sumują ilości. Nie trzeba już wcześniej klikać „Połącz te same”.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Lista towarów',
+        text: 'Lista towarów nie wczytuje się już sama po otwarciu. Artykuły pojawiają się po wpisaniu szukanego towaru albo po kliknięciu „Pokaż wszystkie artykuły”.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Dokumenty',
+        text: '„Przyjmij MM”: towar wydany przez inny sklep czeka u Was od razu, bez wgrywania raportu. Poprawiasz ilości, które przyszły inne, a komputer sklepu sam wprowadza przyjęcie do Mercalys i drukuje. Czego nie przyjmiesz teraz, przyjmiesz później.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Dokumenty',
+        text: 'Nowy „Raport MM”: przy każdym artykule ile wyszło, ile drugi sklep przyjął i jaka jest różnica, z filtrem „Tylko różnice” i wydrukiem. Różnicę poprawisz jednym kliknięciem albo opiszesz przyciskiem „Wyjaśnione”, a sklep, który wydał towar, dostaje o niej powiadomienie.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Asystent rozróżnia „wydajemy MM” i „przyjęliśmy MM”: wydanie schodzi ze stanu, a przyjęcie na niego wchodzi. Gdy nie wiadomo, pyta. Przyjąć można też towar bez zamówienia.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Dokumenty',
+        text: 'MM można wystawić tylko sklepowi z tym samym NIP-em. Do sklepu z innym NIP-em potrzebna jest faktura.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja mobilna',
+        topic: 'MM między sklepami',
+        text: 'Nowy ekran z MM do przyjęcia, raportem z 30 dni i różnicami. Powiadomienie o różnicy otwiera go od razu.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Raporty',
+        text: 'Nowy raport „Zmiany cen na kasie”: ceny poprawiane ręcznie przez kasjerów, bez papierosów. Na górze są artykuły, które trzeba poprawić w systemie, bo kasjer zmieniał ich cenę więcej niż raz w ciągu dnia. Nazwiska kasjerów widzi kierownik.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Raporty',
+        text: 'Nowy raport „Sprzedaż godzinowa”: klienci, sprzedaż i koszyk w każdej godzinie dnia, obok tego samego dnia tydzień wcześniej.',
+      },
+      {
+        kind: 'added',
+        area: 'RetiloDo',
+        topic: 'Market',
+        text: 'Komputer sklepu sam pobiera raporty z programu kasowego Market: sprzedaż godzinową co godzinę, a zmiany cen na kasie rano. Włączysz to w Ustawieniach sklepu → Agent sklepu, a starsze dni zlecisz w Imporcie danych.',
+      },
+      {
+        kind: 'changed',
+        area: 'RetiloDo',
+        topic: 'Oczekujące etykiety',
+        text: 'Etykiety i ceny na kasy idą co godzinę zawsze o tej samej minucie. Każdy sklep ma swoją, od 1 do 15 minut po pełnej godzinie.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Dokumenty',
+        text: 'Protokół z „Wpisz przyjęte ilości” ma ilości na minusie, czyli przyjmuje towar od innego sklepu na stan. Wcześniej był na plusie, jak wydanie, więc towar schodził ze stanu.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Protokół z asystenta ma w pliku te same kody i ilości co z Wprowadzania danych. Wcześniej z kodów zaczynających się od zera znikały zera na początku.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Asystent robi wszystkie protokoły z Wprowadzania danych, także sam protokół MM, i przyjmuje ilości na minusie. Działa też w telefonie.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Kod zeskanowany w polu czatu sam przechodzi do tabeli kodów, a w pytaniu zostaje jego numer, np. #1. Możesz więc napisać: #1 po 5,99, a #2 usuń.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'W tabeli kodów przy każdym kodzie wpiszesz ilość, a po kliknięciu „Cena” także cenę. Asystent użyje ich w tym, o co prosisz.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja mobilna',
+        topic: 'Asystent AI',
+        text: 'Na liście kodów przy każdym kodzie wpiszesz ilość, a po dotknięciu „Dopisz ceny” także cenę.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Zmiana artykułu z kg na sztuki (i odwrotnie) zmienia też typ kodu PLU, więc waga liczy tak samo jak kasa. Numer PLU i skład zostają. Wcześniej typ PLU trzeba było poprawić ręcznie w Mercalys.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja mobilna',
+        topic: 'Asystent AI',
+        text: 'Po wysłaniu pytania możesz zgasić ekran, wyjść z asystenta albo zamknąć aplikację. Asystent pracuje dalej, a gdy skończy, przyjdzie powiadomienie, które otwiera rozmowę z odpowiedzią. Wcześniej pokazywał się błąd.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja mobilna',
+        topic: 'Asystent AI',
+        text: 'Dodawanie plików do pytania ma nowe okno z ikonami.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja mobilna',
+        topic: 'Zdjęcia',
+        text: 'Wybór zdjęć z galerii nie pyta już o dostęp do wszystkich zdjęć. Zmiana logo grupy w czacie ma nowe okno z ikonami.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja mobilna',
+        topic: 'Czat',
+        text: 'Okno z GIF-ami na Androidzie nie nachodzi już na górny pasek telefonu.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Przeniesienie stanu, przeniesienie kodu i usunięcie artykułu można zlecić jednym poleceniem. Komputer sklepu robi wszystko po kolei, a gdy stan się nie przeniesie, artykuł nie zostanie usunięty.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Usuwanie artykułu, naprawa karty, kody PLU i zmiana ceny otwierają kartę w Mercalys po ITM8. Wcześniej, gdy kod EAN był już przeniesiony, otwierał się inny artykuł i makro stawało.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Makra dotyczące tego samego artykułu czekają na siebie. Wcześniej następne ruszało na drugim komputerze, zanim skończyło się poprzednie.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Przyjęcie dostaw',
+        text: 'Podgląd zmian pokazuje w procentach, o ile zmieniła się cena zakupu i cena sugerowana: wzrost na czerwono, spadek na zielono.',
+      },
+      {
+        kind: 'fixed',
+        area: 'RetiloDo',
+        topic: 'Oczekujące etykiety',
+        text: 'RetiloDo 1.46: gdy jeden rejon ma za dużo stron etykiet, makro dzieli go na rodziny i podrodziny i drukuje po kawałku. Wcześniej kończyło się błędem i nie wysyłało cen na kasy.',
+      },
+    ],
+  },
+  {
     date: '2026-12-25',
     changes: [
       {

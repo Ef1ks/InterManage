@@ -28,6 +28,9 @@ import { SupplierTurnoverReport } from '@/features/sales/SupplierTurnoverReport'
 import { LoyaltyReport } from '@/features/sales/LoyaltyReport'
 import { NegativeStockReport } from '@/features/sales/NegativeStockReport'
 import { ZeroStockReport } from '@/features/sales/ZeroStockReport'
+import { TodaySalesReport } from '@/features/sales/TodaySalesReport'
+import { HourlySalesReport } from '@/features/sales/HourlySalesReport'
+import { TillPriceChangesReport } from '@/features/sales/TillPriceChangesReport'
 import { salesPaths } from '@/features/sales/paths'
 import { storeLabel, useCurrentStore } from '@/features/stores/current-store'
 import type { StoreSummary } from '@/lib/types'
@@ -57,6 +60,9 @@ function StoreReports({ store }: { store: StoreSummary }) {
         <Route path="topy" element={<TopSalesReport storeId={store.id} />} />
         <Route path="sprzedaz-okresu" element={<PeriodSalesReport storeId={store.id} />} />
         <Route path="sprzedaz-dzienna" element={<DailySalesReport storeId={store.id} />} />
+        <Route path="sprzedaz-dzisiaj" element={<TodaySalesReport storeId={store.id} />} />
+        <Route path="sprzedaz-godzinowa" element={<HourlySalesReport storeId={store.id} />} />
+        <Route path="zmiany-cen-na-kasie" element={<TillPriceChangesReport storeId={store.id} />} />
         <Route path="raport-lady" element={<CounterReport storeId={store.id} />} />
         <Route path="koszty-garmazu" element={<SalesComparisonReport key="deli" storeId={store.id} kind="deli" />} />
         <Route path="zakup-bazowy-poza-baza" element={<PriceCheckReport storeId={store.id} />} />

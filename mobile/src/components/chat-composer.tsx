@@ -159,9 +159,9 @@ export function Composer({
       .finally(() => setUploading(false))
   }
 
-  const add = (picked: PickedFiles, denied: string) => {
+  const add = (picked: PickedFiles) => {
     if (picked === null) {
-      Alert.alert('Brak zgody', denied)
+      Alert.alert('Brak zgody', 'Zezwól aplikacji na aparat w ustawieniach telefonu.')
       return
     }
     const next: PickedFile[] = [...files]
@@ -189,7 +189,7 @@ export function Composer({
     }
   }
 
-  const pick = (run: (limit: number) => Promise<PickedFiles>, denied: string) => {
+  const pick = (run: (limit: number) => Promise<PickedFiles>) => {
     const free = MAX_CHAT_FILES - files.length
     if (free <= 0) {
       Alert.alert(`Do jednej wiadomości dołączysz najwyżej ${MAX_CHAT_FILES} plików`)
@@ -197,20 +197,18 @@ export function Composer({
     }
     setPicking(true)
     run(free)
-      .then((picked) => add(picked, denied))
+      .then((picked) => add(picked))
       .catch(() => Alert.alert('Nie udało się dołączyć pliku'))
       .finally(() => setPicking(false))
   }
 
-  const PHOTOS = 'Zezwól aplikacji na zdjęcia w ustawieniach telefonu.'
-  const CAMERA = 'Zezwól aplikacji na aparat w ustawieniach telefonu.'
-  const takePhoto = () => pick((limit) => pickMedia('camera', limit), CAMERA)
+  const takePhoto = () => pick((limit) => pickMedia('camera', limit))
   const attachOptions: SheetOption[] = [
     {
       label: 'Zdjęcia i filmy',
       icon: (color) => <ImageIcon color={color} size={20} />,
       opens: true,
-      onPress: () => pick((limit) => pickMedia('library', limit), PHOTOS),
+      onPress: () => pick((limit) => pickMedia('library', limit)),
     },
     { label: 'Aparat', icon: (color) => <CameraIcon color={color} size={20} />, opens: true, onPress: takePhoto },
     {
@@ -218,13 +216,13 @@ export function Composer({
       detail: 'Do minuty',
       icon: (color) => <VideoIcon color={color} size={20} />,
       opens: true,
-      onPress: () => pick((limit) => pickMedia('video', limit), CAMERA),
+      onPress: () => pick((limit) => pickMedia('video', limit)),
     },
     {
       label: 'Dokument',
       icon: (color) => <FileIcon color={color} size={20} />,
       opens: true,
-      onPress: () => pick(pickDocuments, ''),
+      onPress: () => pick(pickDocuments),
     },
     {
       label: 'Kontakt',

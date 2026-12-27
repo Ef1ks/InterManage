@@ -28,6 +28,7 @@ import {
   CopiesField,
   positions,
   TRANSFER_LIST,
+  TransferDirection,
   TransferNoteStatus,
   TransferPrintButtons,
   transferTitle,
@@ -79,7 +80,7 @@ export function TransferNotePanel({
       className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-background lg:static lg:z-auto lg:w-3/5 lg:shrink-0 lg:rounded-xl lg:border lg:bg-card"
     >
       <div className="flex items-center justify-between gap-2 border-b bg-card px-4 py-2.5">
-        <p className="text-sm font-medium">{list ? 'Wycofaj albo popraw MM' : 'MM do innego sklepu'}</p>
+        <p className="text-sm font-medium">{list ? 'Wycofaj albo popraw MM' : 'MM z innym sklepem'}</p>
         <Button variant="ghost" size="icon-sm" aria-label="Zamknij MM" title="Zamknij" onClick={onClose}>
           <XIcon />
         </Button>
@@ -99,7 +100,8 @@ function Message({ children }: { children: ReactNode }) {
 
 // --- MM ---
 
-function NoteView({ storeId, id }: { storeId: string; id: string }) {
+/** Szkic do sprawdzenia i zatwierdzenia albo utworzona MM: w panelu asystenta i w oknie w Dokumentach. */
+export function NoteView({ storeId, id }: { storeId: string; id: string }) {
   const note = useTransferNote(storeId, id)
   if (note.isPending) return <LoadingPanel className="m-4 h-64 rounded-xl" />
   if (note.isError) return <Message>Nie udało się wczytać MM. {describeError(note.error)}</Message>
@@ -114,9 +116,18 @@ function NoteHeader({ note, children }: { note: TransferNote; children?: ReactNo
   return (
     <div className="grid gap-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <h2 className="min-w-0 text-lg font-semibold text-pretty wrap-anywhere">{transferTitle(note)}</h2>
+        {note.kind === 'REVERSAL' ? (
+          <h2 className="min-w-0 text-lg font-semibold text-pretty wrap-anywhere">{transferTitle(note)}</h2>
+        ) : (
+          <h2 className="min-w-60 flex-1">
+            <TransferDirection note={note} />
+          </h2>
+        )}
         <TransferNoteStatus note={note} />
       </div>
+      {note.kind === 'RECEIPT' && note.sourceNumber && (
+        <p className="text-sm tabular-nums">Numer w sklepie, który wydał towar: {note.sourceNumber}</p>
+      )}
       {note.kind === 'REVERSAL' && note.targetName && <p className="text-sm">Sklep: {note.targetName}</p>}
       {children}
     </div>
@@ -133,19 +144,26 @@ function Warning({ children }: { children: ReactNode }) {
 }
 
 function DraftView({ storeId, note }: { storeId: string; note: TransferNote }) {
-  const canEdit = useCanEditTransferNotes()
+  const canEdit = useCanEditTransferNotes(note.kind)
   const { approve, cancel } = useTransferNoteActions(storeId)
   const [copies, setCopies] = useTransferCopies()
   const { unknown, ready } = openIssues(note)
   const reversal = note.kind === 'REVERSAL'
+  const receipt = note.kind === 'RECEIPT'
+  const linked = note.sourceNoteId !== null || note.sourceDocumentId !== null
   return (
     <>
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 py-4 sm:px-5">
         <NoteHeader note={note}>
-          {!reversal && <TargetField storeId={storeId} note={note} disabled={!canEdit} />}
+          {!reversal && !(receipt && linked) && <TargetField storeId={storeId} note={note} disabled={!canEdit} />}
           {note.warnings.map((warning) => (
             <Warning key={warning}>{warning}</Warning>
           ))}
+          {receipt && linked && (
+            <p className="text-sm text-muted-foreground">
+              Wpisz, ile naprawdę przyszło. Pominięta pozycja zostanie do przyjęcia później.
+            </p>
+          )}
           {reversal && (
             <p className="text-sm text-muted-foreground">
               Ilość ze znakiem minus wraca na stan tego sklepu, z plusem dodatkowo z niego schodzi.
@@ -163,11 +181,13 @@ function DraftView({ storeId, note }: { storeId: string; note: TransferNote }) {
       {canEdit && (
         <div className="grid gap-3 border-t bg-card px-4 py-3 max-md:pl-16 sm:px-5">
           {needsTarget(note) && (
-            <p className="text-sm font-medium text-red-800 dark:text-red-300">Wybierz sklep, dla którego jest MM.</p>
+            <p className="text-sm font-medium text-red-800 dark:text-red-300">
+              {receipt ? 'Wybierz sklep, od którego przyszedł towar.' : 'Wybierz sklep, dla którego jest MM.'}
+            </p>
           )}
           {unknown.length > 0 && (
             <p className="text-sm font-medium text-red-800 dark:text-red-300">
-              Wybierz artykuł albo usuń: {positions(unknown.length)}.
+              Wybierz artykuł albo {receipt ? 'pomiń' : 'usuń'}: {positions(unknown.length)}.
             </p>
           )}
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -186,7 +206,7 @@ function DraftView({ storeId, note }: { storeId: string; note: TransferNote }) {
                 disabled={needsTarget(note) || unknown.length > 0 || ready.length === 0}
                 onClick={() => approve.mutate({ id: note.id, copies: Number(copies) })}
               >
-                Utwórz MM ({positions(ready.length)})
+                {receipt ? 'Przyjmij MM' : 'Utwórz MM'} ({positions(ready.length)})
               </Button>
             </div>
           </div>
@@ -200,8 +220,9 @@ function DraftView({ storeId, note }: { storeId: string; note: TransferNote }) {
 function TargetField({ storeId, note, disabled }: { storeId: string; note: TransferNote; disabled: boolean }) {
   const targets = useTransferTargets(storeId, !disabled)
   const { target } = useTransferNoteActions(storeId)
+  const receipt = note.kind === 'RECEIPT'
   const options = useMemo(() => {
-    const orders = targets.data?.orders ?? []
+    const orders = receipt ? [] : (targets.data?.orders ?? [])
     const known = note.order && !orders.some(({ id }) => id === note.order?.id) ? [note.order, ...orders] : orders
     return [
       ...known.map((order) => ({
@@ -210,25 +231,27 @@ function TargetField({ storeId, note, disabled }: { storeId: string; note: Trans
       })),
       ...(targets.data?.stores ?? []).map((store) => ({
         value: `store:${store.id}`,
-        label: `${store.number} ${store.name}, bez zamówienia`,
+        label: `${store.number} ${store.name}${receipt ? '' : ', bez zamówienia'}`,
       })),
     ]
-  }, [targets.data, note.order])
+  }, [targets.data, note.order, receipt])
   const value = note.order ? `order:${note.order.id}` : note.targetStoreId ? `store:${note.targetStoreId}` : ''
   if (disabled) {
     return note.order && <p className="text-sm">Zamówienie na {formatShortDate(note.order.deliveryDate)}</p>
   }
   return (
     <SearchableSelectField
-      label="Dla kogo (zamówienie albo sklep)"
+      label={receipt ? 'Od którego sklepu' : 'Dla kogo (zamówienie albo sklep)'}
       options={options}
       value={value}
       hint={
-        !note.order
-          ? note.targetName && !note.targetStoreId
-            ? `Na kartce: ${note.targetName}. Nie znaleziono pasującego zamówienia.`
-            : 'Bez wybranego zamówienia żadne nie zostanie oznaczone jako zrealizowane.'
-          : undefined
+        receipt
+          ? 'Tylko sklepy z tym samym NIP-em. Z innym NIP-em potrzebna jest faktura.'
+          : !note.order
+            ? note.targetName && !note.targetStoreId
+              ? `Na kartce: ${note.targetName}. Nie znaleziono pasującego zamówienia.`
+              : 'Bez wybranego zamówienia żadne nie zostanie oznaczone jako zrealizowane.'
+            : undefined
       }
       onChange={(next) => {
         if (next === value) return
@@ -256,6 +279,8 @@ function DraftLine({
 }) {
   const { change } = useTransferNoteActions(storeId)
   const reversal = line.source === 'CORRECTION'
+  const receipt = note.kind === 'RECEIPT'
+  const remove = receipt ? 'Pomiń' : 'Usuń z MM'
   const name = line.name ?? line.readName ?? line.ean ?? 'Pozycja'
   const update = (json: { code?: string; quantity?: number; removed?: boolean }) =>
     change.mutate({ id: note.id, lineId: line.id, ...json })
@@ -283,9 +308,10 @@ function DraftLine({
           </p>
           <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground tabular-nums">
             {line.ean && <span>EAN {line.ean}</span>}
+            {line.sourceEan && line.sourceEan !== line.ean && <span>w tamtym sklepie EAN {line.sourceEan}</span>}
             {line.orderedQuantity !== null && (
               <span>
-                {reversal ? 'Na MM' : 'Zamówiono'}: {quantityText(line.orderedQuantity)}
+                {reversal ? 'Na MM' : receipt ? 'Do przyjęcia' : 'Zamówiono'}: {quantityText(line.orderedQuantity)}
               </span>
             )}
             {line.source === 'HANDWRITTEN' && (
@@ -308,8 +334,8 @@ function DraftLine({
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label={`Usuń z MM: ${name}`}
-            title="Usuń z MM"
+            aria-label={`${remove}: ${name}`}
+            title={remove}
             disabled={change.isPending}
             onClick={() => update({ removed: true })}
           >
@@ -359,6 +385,16 @@ function DraftLine({
             ))}
           </div>
           <ArticleSearch storeId={storeId} disabled={change.isPending} onPick={({ code }) => update({ code })} />
+          {receipt && (
+            <Button
+              variant="outline"
+              className="w-fit"
+              disabled={change.isPending}
+              onClick={() => update({ removed: true })}
+            >
+              Pomiń{line.sourceItm8 && ', przyjmę później'}
+            </Button>
+          )}
         </div>
       )}
     </li>
@@ -496,7 +532,8 @@ const FILES = [
 ] as const
 
 function CreatedView({ storeId, note }: { storeId: string; note: TransferNote }) {
-  const canEdit = useCanEditTransferNotes()
+  const canEdit = useCanEditTransferNotes(note.kind)
+  const receipt = note.kind === 'RECEIPT'
   const { retry, restore, cancel } = useTransferNoteActions(storeId)
   const busy = retry.isPending || restore.isPending || cancel.isPending
   const { status } = note
@@ -519,7 +556,10 @@ function CreatedView({ storeId, note }: { storeId: string; note: TransferNote })
         {status === 'FAILED' && (
           <div className="grid gap-1 text-sm">
             {note.failure && <p className="wrap-anywhere whitespace-pre-line text-destructive">{note.failure}</p>}
-            <p>Zanim klikniesz „Ponów”, sprawdź w Mercalys, czy ta MM już nie powstała.</p>
+            <p>
+              Zanim klikniesz „Ponów”, sprawdź w Mercalys, czy {receipt ? 'ten dokument' : 'ta MM'} już nie powstał
+              {receipt ? '' : 'a'}.
+            </p>
           </div>
         )}
         {canEdit && (status === 'FAILED' || status === 'WAITING' || status === 'CANCELLED') && (
@@ -540,7 +580,7 @@ function CreatedView({ storeId, note }: { storeId: string; note: TransferNote })
               </Button>
             ) : (
               <Button variant="ghost" loading={cancel.isPending} disabled={busy} onClick={() => cancel.mutate(note.id)}>
-                Anuluj MM
+                {receipt ? 'Anuluj przyjęcie' : 'Anuluj MM'}
               </Button>
             )}
           </div>
@@ -551,7 +591,7 @@ function CreatedView({ storeId, note }: { storeId: string; note: TransferNote })
           <h3 className="font-medium">Wydruk i pliki</h3>
           <div className="flex flex-wrap gap-2">
             <TransferPrintButtons storeId={storeId} note={note} />
-            {FILES.map(({ format, label }) => (
+            {FILES.filter(({ format }) => !receipt || format !== 'xml').map(({ format, label }) => (
               <Button key={format} variant="outline" onClick={() => void download(format)}>
                 <DownloadIcon data-icon="inline-start" />
                 {label}
@@ -559,8 +599,9 @@ function CreatedView({ storeId, note }: { storeId: string; note: TransferNote })
             ))}
           </div>
           <p className="text-sm text-muted-foreground">
-            Drugi sklep wczytuje XML we Wprowadzaniu danych przez „Wczytaj z XML”. Protokół pobieraj tylko do ręcznego
-            wczytania: komputer sklepu wczytuje go sam.
+            {note.kind === 'ISSUE' &&
+              'Gdy komputer sklepu utworzy MM, drugi sklep zobaczy ją w Dokumentach i kliknie „Przyjmij MM”. '}
+            Protokół pobieraj tylko do ręcznego wczytania: komputer sklepu wczytuje go sam.
           </p>
         </section>
       )}

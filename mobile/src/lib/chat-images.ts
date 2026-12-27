@@ -41,18 +41,15 @@ async function prepare(asset: ImagePicker.ImagePickerAsset, index: number, maxSi
 }
 
 /**
- * Zdjęcia z galerii (kilka naraz) albo z aparatu. {@code null}: brak zgody; pusta lista: pracownik zrezygnował.
+ * Zdjęcia z galerii (kilka naraz) albo z aparatu. {@code null}: brak zgody na aparat; pusta lista: pracownik zrezygnował.
  */
 export async function pickImages(
   source: 'library' | 'camera',
   limit: number,
   maxSide = MAX_SIDE,
 ): Promise<PickedImage[] | null> {
-  const permission =
-    source === 'camera'
-      ? await ImagePicker.requestCameraPermissionsAsync()
-      : await ImagePicker.requestMediaLibraryPermissionsAsync()
-  if (!permission.granted) return null
+  // Systemowy wybór zdjęć oddaje tylko wskazane, więc nie wymaga zgody na całą galerię.
+  if (source === 'camera' && !(await ImagePicker.requestCameraPermissionsAsync()).granted) return null
   const options: ImagePicker.ImagePickerOptions = {
     mediaTypes: ['images'],
     quality: 1,
@@ -67,7 +64,7 @@ export async function pickImages(
   return Promise.all(result.assets.slice(0, limit).map((asset, index) => prepare(asset, index, maxSide)))
 }
 
-/** Wynik wyboru: `null` = brak zgody; `tooLarge` = filmy i dokumenty, które nie zmieszczą się w wiadomości. */
+/** Wynik wyboru: `null` = brak zgody na aparat; `tooLarge` = filmy i dokumenty, które nie zmieszczą się w wiadomości. */
 export type PickedFiles = { files: PickedFile[]; tooLarge: string[] } | null
 
 const VIDEO_TYPES: Record<string, string> = { mov: 'video/quicktime', webm: 'video/webm' }
@@ -88,11 +85,7 @@ function prepareVideo(asset: ImagePicker.ImagePickerAsset, index: number): Picke
 
 /** Zdjęcia i filmy z galerii albo nagranie z aparatu (`camera` = zdjęcie, `video` = film). */
 export async function pickMedia(source: 'library' | 'camera' | 'video', limit: number): Promise<PickedFiles> {
-  const permission =
-    source === 'library'
-      ? await ImagePicker.requestMediaLibraryPermissionsAsync()
-      : await ImagePicker.requestCameraPermissionsAsync()
-  if (!permission.granted) return null
+  if (source !== 'library' && !(await ImagePicker.requestCameraPermissionsAsync()).granted) return null
   const options: ImagePicker.ImagePickerOptions = {
     mediaTypes: source === 'library' ? ['images', 'videos'] : source === 'camera' ? ['images'] : ['videos'],
     quality: 1,
@@ -137,13 +130,9 @@ function splitLarge(files: PickedFile[]) {
 
 export const PDF_TYPE = 'application/pdf'
 
-/** Logo grupy: środek zdjęcia jako kwadrat 256 px (jak w przeglądarce, łącze sklepu jest wolne). {@code null}: brak zgody. */
+/** Logo grupy: środek zdjęcia jako kwadrat 256 px (jak w przeglądarce, łącze sklepu jest wolne). {@code null}: brak zgody na aparat. */
 export async function pickLogo(source: 'library' | 'camera'): Promise<string | null | undefined> {
-  const permission =
-    source === 'camera'
-      ? await ImagePicker.requestCameraPermissionsAsync()
-      : await ImagePicker.requestMediaLibraryPermissionsAsync()
-  if (!permission.granted) return null
+  if (source === 'camera' && !(await ImagePicker.requestCameraPermissionsAsync()).granted) return null
   const options: ImagePicker.ImagePickerOptions = {
     mediaTypes: ['images'],
     quality: 1,

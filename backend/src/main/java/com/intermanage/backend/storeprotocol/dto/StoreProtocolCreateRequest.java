@@ -7,7 +7,6 @@ import java.util.UUID;
 import com.intermanage.backend.store.entity.ProtocolKind;
 
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -16,7 +15,7 @@ import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
-/** „Tak, wprowadź” przy propozycji asystenta: artykuły i ilości takie, jakie osoba widziała. */
+/** „Tak, wprowadź” przy propozycji asystenta: artykuły i ilości (ze znakiem) takie, jakie osoba widziała. */
 public record StoreProtocolCreateRequest(
         UUID proposalId,
         @NotNull(message = "Podaj rodzaj protokołu") ProtocolKind kind,
@@ -27,8 +26,7 @@ public record StoreProtocolCreateRequest(
     public record Item(
             @NotBlank(message = "Podaj artykuł") @Size(max = 14, message = "Kod ma najwyżej 14 cyfr") String code,
             @NotNull(message = "Podaj ilość")
-            @DecimalMin(value = "0", inclusive = false, message = "Ilość musi być większa od zera")
-            @Digits(integer = 5, fraction = 3, message = "Ilość: najwyżej 5 cyfr i 3 miejsca po przecinku")
+            @Digits(integer = 6, fraction = 3, message = "Ilość: najwyżej 6 cyfr i 3 miejsca po przecinku")
             BigDecimal quantity) {
     }
 }

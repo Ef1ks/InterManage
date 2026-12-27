@@ -19,10 +19,14 @@ import { flushOutbox, startOutbox } from '@/lib/chat-outbox'
 import { flushDeliveryOutbox, startDeliveryOutbox } from '@/lib/deliveries'
 import { useLiveStream } from '@/lib/live'
 import { usePushNotifications } from '@/lib/push'
+import type { StoreSummary } from '@/lib/types'
 import { useTheme } from '@/lib/theme'
 
 // Systemowy ekran startowy zostaje, dopóki nie stanie animacja logo (SplashAnimation go chowa).
 void NativeSplash.preventAutoHideAsync().catch(() => undefined)
+
+/** Stała lista, żeby efekt powiadomień nie ruszał przy każdym rysowaniu. */
+const NO_STORES: StoreSummary[] = []
 
 export default function RootLayout() {
   const [queryClient] = useState(
@@ -44,12 +48,12 @@ export default function RootLayout() {
 }
 
 function Navigator() {
-  const { me, store } = useAuth()
+  const { me, store, selectStore } = useAuth()
   const t = useTheme()
   const queryClient = useQueryClient()
   // Android rozmywa pod paskiem tylko ten widok, więc ekrany stoją w nim.
   const screens = useRef<ComponentRef<typeof View>>(null)
-  usePushNotifications(!!me)
+  usePushNotifications(!!me, me?.stores ?? NO_STORES, selectStore)
   // Obecność do czatu („online”, „ostatnio …”).
   usePresenceHeartbeat(!!me)
   // Kolejka wiadomości czatu (wysyłka bez sieci): wysyła po zalogowaniu i po powrocie aplikacji na ekran.
@@ -153,6 +157,7 @@ function Navigator() {
             <Stack.Screen name="plu-card" options={{ title: 'Karta PLU ze zdjęcia' }} />
             <Stack.Screen name="delivery-intake/index" options={{ title: 'Przyjęcie dostaw' }} />
             <Stack.Screen name="delivery-intake/new" options={{ title: 'Nowa dostawa' }} />
+            <Stack.Screen name="transfers" options={{ title: 'MM między sklepami' }} />
             <Stack.Screen name="assistant" options={{ title: 'Asystent AI' }} />
             <Stack.Screen name="assistant-report" options={{ title: 'Raport' }} />
             <Stack.Screen name="meat/index" options={{ title: 'Zakup mięsa' }} />
