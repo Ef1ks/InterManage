@@ -19,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.intermanage.backend.auth.entity.AppUser;
 import com.intermanage.backend.auth.repository.AppUserRepository;
+import com.intermanage.backend.common.component.ReportPeriod;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.dataentry.service.DataEntryLinkService;
 import com.intermanage.backend.document.service.DocumentService;
@@ -39,7 +40,7 @@ import com.intermanage.backend.store.service.StoreService;
 @Service
 public class MeatReportService {
 
-    static final int MAX_DAYS = 366;
+    static final int MAX_DAYS = ReportPeriod.MAX_DAYS;
 
     private final MeatDeliveryRepository deliveries;
     private final StoreService storeService;
@@ -87,7 +88,7 @@ public class MeatReportService {
             throw ApiException.badRequest("Początek okresu jest po jego końcu");
         }
         if (from.plusDays(MAX_DAYS).isBefore(to)) {
-            throw ApiException.badRequest("Wybierz okres najwyżej do roku");
+            throw ApiException.badRequest("Wybierz okres najwyżej do 5 lat");
         }
         List<StoreSummary> stores = stores(userId, storeIds);
         List<UUID> ids = stores.stream().map(StoreSummary::id).toList();

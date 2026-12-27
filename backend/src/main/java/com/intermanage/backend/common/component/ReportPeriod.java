@@ -8,8 +8,8 @@ import com.intermanage.backend.common.exception.ApiException;
 /** Okres raportu podany przez użytkownika: oba końce włącznie, ograniczona liczba dni. */
 public final class ReportPeriod {
 
-    /** Najdłuższy okres raportu sprzedaży, także w {@code features/sales/periods.ts}. */
-    public static final int MAX_DAYS = 366;
+    /** Najdłuższy okres raportu: 5 lat, także w {@code features/sales/periods.ts}. */
+    public static final int MAX_DAYS = 1827;
 
     private ReportPeriod() {
     }
@@ -34,7 +34,7 @@ public final class ReportPeriod {
             throw ApiException.badRequest(label + ": data „od” jest późniejsza niż „do”");
         }
         if (ChronoUnit.DAYS.between(from, to) + 1 > maxDays) {
-            throw ApiException.badRequest(label + " może mieć najwyżej " + maxDays + " dni");
+            throw ApiException.badRequest(label + " może mieć najwyżej " + (maxDays == MAX_DAYS ? "5 lat" : maxDays + " dni"));
         }
     }
 }

@@ -69,7 +69,9 @@ export function lastCompleteDay(savedUntil: string | null | undefined) {
 
 export function rangeError(range: DateRange, maxDays = MAX_PERIOD_DAYS) {
   if (range.from > range.to) return 'Data „od” jest późniejsza niż „do”.'
-  if (dayCount(range) > maxDays) return `Okres może mieć najwyżej ${maxDays} dni.`
+  if (dayCount(range) > maxDays) {
+    return `Okres może mieć najwyżej ${maxDays === MAX_PERIOD_DAYS ? '5 lat' : `${maxDays} dni`}.`
+  }
   return null
 }
 

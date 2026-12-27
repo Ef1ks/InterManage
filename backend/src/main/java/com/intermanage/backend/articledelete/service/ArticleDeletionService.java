@@ -46,8 +46,7 @@ import com.intermanage.backend.product.repository.ProductCodeRepository;
 import com.intermanage.backend.product.repository.ProductRepository;
 import com.intermanage.backend.product.service.ProductCodeLinkMacroService;
 import com.intermanage.backend.product.service.ProductCodeLinkService;
-import com.intermanage.backend.promotion.dto.PromotionSetupArticle;
-import com.intermanage.backend.promotion.service.PromotionSetupService;
+import com.intermanage.backend.promotion.component.ArticleLookup;
 import com.intermanage.backend.sales.service.SalesReportService;
 
 /**
@@ -66,7 +65,7 @@ public class ArticleDeletionService {
 
     private final ArticleDeletionRepository deletions;
     private final ArticleDeletionLineRepository lines;
-    private final PromotionSetupService articles;
+    private final ArticleLookup articles;
     private final ProductRepository products;
     private final ProductCodeRepository productCodes;
     private final ProductCodeLinkService codeLinks;
@@ -79,7 +78,7 @@ public class ArticleDeletionService {
     private final TransactionTemplate transaction;
 
     public ArticleDeletionService(ArticleDeletionRepository deletions, ArticleDeletionLineRepository lines,
-            PromotionSetupService articles, ProductRepository products, ProductCodeRepository productCodes,
+            ArticleLookup articles, ProductRepository products, ProductCodeRepository productCodes,
             ProductCodeLinkService codeLinks, ProductCodeLinkMacroService codeLinkMacros, SalesReportService sales,
             AgentMacroService macros, AppUserRepository users, ArticleDeletionMapper mapper, LiveEvents live,
             TransactionTemplate transaction) {
@@ -419,20 +418,9 @@ public class ArticleDeletionService {
                 .orElseThrow(() -> ApiException.notFound("Nie ma takiego zlecenia usunięcia artykułu"));
     }
 
-    /** Artykuł po ITM8 albo dowolnym jego EAN-ie (jak przy promocjach); krótki ITM8 ma pierwszeństwo. */
+    /** Artykuł po ITM8 albo dowolnym jego EAN-ie, też czekający na raport kartoteki. */
     private Product product(UUID storeId, String code) {
-        String digits = ArticleDeleteMacro.key(code);
-        List<PromotionSetupArticle> found = digits.isEmpty() ? List.of()
-                : articles.articles(storeId, List.of(digits)).stream()
-                        .filter(article -> article.itm8() != null && !article.draft()).toList();
-        Product product = found.stream().filter(one -> ArticleDeleteMacro.key(one.itm8()).equals(digits)).findFirst()
-                .or(() -> found.stream().findFirst())
-                .flatMap(one -> products.findByStoreIdAndItm8(storeId, one.itm8()))
-                .orElseThrow(() -> ApiException.notFound("W kartotece nie ma artykułu z kodem " + code));
-        if (product.getEan() == null || product.getEan().isBlank()) {
-            throw ApiException.conflict("Artykuł " + product.getName() + " nie ma w kartotece EAN-u");
-        }
-        return product;
+        return articles.find(storeId, code).product();
     }
 
     private static String plain(BigDecimal value) {

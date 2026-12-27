@@ -21,7 +21,8 @@ import jakarta.persistence.Table;
  * {@code CODE_LINK} ({@code jobId}), a czy kod jest już przy artykule, widać w kartotece i multikodach albo po oznaczeniu
  * jako zrobione. {@code failure}: powód, dla którego makro kodu nie dopięło. {@code noArticleAt}: karta artykułu
  * w Mercalys była pusta, artykuł zakłada plik CADBEZP ({@code fileItemId}). Anulowanie to znacznik. V286: opakowanie
- * ({@code salePack}) i współczynnik ceny kodu promocyjnego ({@code priceFactor}).
+ * ({@code salePack}) i współczynnik ceny kodu promocyjnego ({@code priceFactor}). V325: usunięcie kodu z artykułu
+ * ({@code removal}).
  */
 @Entity
 @Table(name = "product_code_links")
@@ -98,7 +99,19 @@ public class ProductCodeLink {
     @Column(name = "article_ean", length = 13, updatable = false)
     private String articleEan;
 
+    /** Zlecenie w drugą stronę: kod ma zniknąć z artykułu {@link #itm8} (V325). */
+    @Column(nullable = false, updatable = false)
+    private boolean removal;
+
     protected ProductCodeLink() {
+    }
+
+    /** Usunięcie kodu z artykułu; {@code articleEan} jak przy dopięciu do świeżo założonego. */
+    public static ProductCodeLink removal(UUID storeId, String itm8, String ean, String name, String articleEan,
+            AppUser by) {
+        ProductCodeLink link = new ProductCodeLink(storeId, itm8, ean, name, false, null, null, null, articleEan, by);
+        link.removal = true;
+        return link;
     }
 
     public ProductCodeLink(UUID storeId, String itm8, String ean, String name, boolean noDeposit, AppUser by) {
@@ -272,6 +285,10 @@ public class ProductCodeLink {
 
     public BigDecimal getPriceFactor() {
         return priceFactor;
+    }
+
+    public boolean isRemoval() {
+        return removal;
     }
 
     public String getMovedFromItm8() {

@@ -30,11 +30,14 @@ const BUBBLE =
 export function UserBubble({
   photos = [],
   documents = [],
+  files = [],
   time,
   children,
 }: {
   photos?: string[]
   documents?: string[]
+  /** Excel, Word, CSV i inne pliki: klik pobiera. */
+  files?: { url: string; name: string }[]
   /** Brak = pytanie jeszcze się wysyła. */
   time?: string
   children: string
@@ -72,6 +75,16 @@ export function UserBubble({
           >
             <FileTextIcon aria-hidden className="size-6 text-chat-accent" strokeWidth={1.5} />
             Skan PDF{documents.length > 1 && ` ${index + 1}`}
+          </a>
+        ))}
+        {files.map(({ url, name }, index) => (
+          <a
+            key={index}
+            href={url || undefined}
+            className="mb-1 flex items-center gap-2.5 rounded-md bg-black/5 px-2.5 py-2 font-medium hover:bg-black/10 dark:bg-white/8 dark:hover:bg-white/14"
+          >
+            <FileTextIcon aria-hidden className="size-6 shrink-0 text-chat-accent" strokeWidth={1.5} />
+            <span className="min-w-0 wrap-anywhere">{name}</span>
           </a>
         ))}
         {text && <span className="whitespace-pre-wrap">{text}</span>}

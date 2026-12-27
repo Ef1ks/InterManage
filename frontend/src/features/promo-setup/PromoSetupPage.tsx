@@ -407,14 +407,15 @@ function StorePromoSetup({ store, mode }: { store: StoreSummary; mode: PromoMode
 
   /**
    * Artykuły promocji na listę cenówek z Magazynu, ale raz: wiersz pamięta, z czym już na nią trafił, więc kolejne
-   * kopiowanie makra albo zapis plików .PRO dodaje tylko zmienione. Szkic artykułu (bez ITM8) czeka na raport kartoteki.
+   * kopiowanie makra albo zapis plików .PRO dodaje tylko zmienione. Artykuł sprzed raportu kartoteki idzie po EAN-ie.
    */
   const addToLabels = (entries: { row: PromoRow; validFrom: string; validTo: string }[]) => {
     const toLabel = entries.flatMap((entry) => {
       const { article, price } = entry.row
-      if (!article?.itm8 || !article.ean || price === null || price <= 0) return []
-      const key = promoLabelKey(article.itm8, price, entry.validTo)
-      return entry.row.labeled === key ? [] : [{ ...entry, itm8: article.itm8, price, key }]
+      if (!article?.ean || price === null || price <= 0) return []
+      const itm8 = article.itm8 ?? article.ean.padStart(13, '0')
+      const key = promoLabelKey(itm8, price, entry.validTo)
+      return entry.row.labeled === key ? [] : [{ ...entry, itm8, price, key }]
     })
     if (toLabel.length === 0) return
     const markdowns = toLabel.map((entry) => ({

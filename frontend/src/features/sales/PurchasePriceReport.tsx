@@ -136,7 +136,6 @@ export function PurchasePriceReport({ storeId }: { storeId: string }) {
     lastDate: today,
     defaultMode: 'custom',
     customDays: DEFAULT_DAYS,
-    maxDays: 366,
     modes: PERIOD_MODES.map((mode) => mode.value),
   })
   const stores = useMemo(() => [...new Set(params.getAll('sklep'))].sort(), [params])

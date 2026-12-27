@@ -7,6 +7,7 @@ import {
   PackageSearchIcon,
   ScaleIcon,
   ScanBarcodeIcon,
+  Trash2Icon,
   ShoppingBasketIcon,
   TagIcon,
   TruckIcon,
@@ -30,6 +31,7 @@ export const QUICK_COMMANDS: Record<QuickCommand, QuickCommandInfo> = {
   SALES: { label: 'Sprzedaż z 30 dni', icon: ChartColumnIcon, asked: 'Sprzedaż z 30 dni', fields: [] },
   PURCHASES: { label: 'Ostatnie dostawy', icon: TruckIcon, asked: 'Ostatnie dostawy', fields: [] },
   LINK: { label: 'Kod się nie czyta', icon: ScanBarcodeIcon, asked: 'Kod się nie czyta', fields: [] },
+  DELETE_CODE: { label: 'Usuń kod EAN', icon: Trash2Icon, asked: 'Usuń kod EAN', fields: [] },
   PROMO_CODES: { label: 'Kody przeceny 30/50/70', icon: BarcodeIcon, asked: 'Kody przeceny', fields: [] },
   PLU: { label: 'Załóż kod PLU', icon: ScaleIcon, asked: 'Kod PLU', fields: [] },
   PRICE: { label: 'Zmień cenę', icon: TagIcon, asked: 'Zmiana ceny', fields: ['price'] },
@@ -45,7 +47,7 @@ export const QUICK_COMMANDS: Record<QuickCommand, QuickCommandInfo> = {
 
 export const QUICK_GROUPS: { label: string; commands: QuickCommand[] }[] = [
   { label: 'Sprawdź', commands: ['ARTICLE', 'SALES', 'PURCHASES'] },
-  { label: 'Kody', commands: ['LINK', 'PROMO_CODES', 'PLU'] },
+  { label: 'Kody', commands: ['LINK', 'DELETE_CODE', 'PROMO_CODES', 'PLU'] },
   { label: 'Cena i kasa', commands: ['PRICE', 'PROMOTION', 'SALE_FIX', 'BLOCK'] },
 ]
 

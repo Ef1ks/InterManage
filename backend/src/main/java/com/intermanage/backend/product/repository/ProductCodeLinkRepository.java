@@ -56,6 +56,15 @@ public interface ProductCodeLinkRepository extends JpaRepository<ProductCodeLink
             order by l.createdAt desc, l.id desc""")
     List<ProductCodeLink> findActiveByEans(UUID storeId, Collection<String> eans);
 
+    /** Wykonane usunięcia kodów; {@code eans} na 13 cyfrach. Dopięty później kod nie jest już usunięty. */
+    @Query("""
+            select l from ProductCodeLink l
+            where l.storeId = :storeId and l.ean in :eans and l.removal and l.cancelledAt is null
+              and l.doneAt is not null and not exists (
+                select n.id from ProductCodeLink n where n.storeId = l.storeId and n.ean = l.ean and not n.removal
+                  and n.cancelledAt is null and n.doneAt > l.doneAt)""")
+    List<ProductCodeLink> findDoneRemovals(UUID storeId, Collection<String> eans);
+
     /** Nieanulowane zlecenia artykułu, od najnowszego. */
     @Query("""
             select l from ProductCodeLink l

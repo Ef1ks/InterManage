@@ -11,11 +11,12 @@ import java.util.UUID;
  * w multikodach lub kartotece, dopięło go makro albo oznaczono go jako dopięty ręcznie). {@code confirmed}: potwierdziły
  * to dane sklepu. {@code noDeposit}: towar bez kaucji, kod dostaje pustą kaucję. {@code salePack}: opakowanie kodu,
  * {@code priceFactor}: współczynnik ceny kodu promocyjnego (puste = bez zmiany). {@code newArticle}: artykuł
- * założony po ostatnim raporcie kartoteki, {@code itm8} to na razie jego EAN.
+ * założony po ostatnim raporcie kartoteki, {@code itm8} to na razie jego EAN. {@code removal}: zlecenie usuwa kod z
+ * artykułu, więc DONE znaczy, że kodu już przy nim nie ma.
  */
 public record ProductCodeLinkResponse(UUID id, String itm8, String name, String ean, Status status,
         boolean confirmed, boolean noDeposit, BigDecimal salePack, BigDecimal priceFactor, boolean inMacro, String failure, boolean articleQueued,
-        boolean newArticle,
+        boolean newArticle, boolean removal,
         String createdBy, Instant createdAt, Instant doneAt) {
 
     public enum Status {

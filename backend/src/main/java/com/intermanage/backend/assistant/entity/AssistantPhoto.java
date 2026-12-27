@@ -28,11 +28,15 @@ public class AssistantPhoto {
     @Column(nullable = false, updatable = false)
     private int position;
 
-    @Column(name = "content_type", nullable = false, length = 50, updatable = false)
+    @Column(name = "content_type", nullable = false, length = 120, updatable = false)
     private String contentType;
 
     @Column(name = "size_bytes", nullable = false, updatable = false)
     private int sizeBytes;
+
+    /** Nazwa pliku od osoby; pusta w starszych rozmowach. */
+    @Column(name = "file_name", length = 200, updatable = false)
+    private String fileName;
 
     @Column(name = "storage_key", length = 300, updatable = false)
     private String storageKey;
@@ -49,12 +53,13 @@ public class AssistantPhoto {
     protected AssistantPhoto() {
     }
 
-    public AssistantPhoto(UUID messageId, int position, String contentType, int sizeBytes, String storageKey,
-            byte[] content, String reading) {
+    public AssistantPhoto(UUID messageId, int position, String contentType, int sizeBytes, String fileName,
+            String storageKey, byte[] content, String reading) {
         this.messageId = messageId;
         this.position = position;
         this.contentType = contentType;
         this.sizeBytes = sizeBytes;
+        this.fileName = fileName;
         this.storageKey = storageKey;
         this.content = content;
         this.reading = reading;
@@ -67,6 +72,10 @@ public class AssistantPhoto {
 
     public String getContentType() {
         return contentType;
+    }
+
+    public String getFileName() {
+        return fileName;
     }
 
     public String getStorageKey() {

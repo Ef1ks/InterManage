@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils'
 
 import { type AssistantMessage, type QuestionKind, useAnswerQuestion } from './api'
 import { DeletionQuestion } from './article-deletions'
-import { CodeQuestion } from './code-links'
+import { CodeQuestion, CodeRemovalQuestion } from './code-links'
 import { NewArticleQuestion } from './new-articles'
 import { type PendingQuestion } from './pending-questions'
 import { LabelsQuestion, PluQuestion } from './plu-codes'
@@ -93,7 +93,7 @@ export function QuestionDock({
           </div>
         )}
         <Question
-          key={`${messageId}-${kind}-${question.kind === 'TRANSFER_NOTE' ? question.note.id : ''}`}
+          key={`${messageId}-${kind}-${question.kind === 'TRANSFER_NOTE' ? question.note.id : question.kind === 'CODES' && question.proposals[0].removal ? 'removal' : ''}`}
           storeId={storeId}
           question={question}
           onDecline={decline}
@@ -126,7 +126,11 @@ function Question({
 }) {
   switch (question.kind) {
     case 'CODES':
-      return <CodeQuestion storeId={storeId} proposals={question.proposals} onDecline={onDecline} />
+      return question.proposals[0].removal ? (
+        <CodeRemovalQuestion storeId={storeId} proposals={question.proposals} onDecline={onDecline} />
+      ) : (
+        <CodeQuestion storeId={storeId} proposals={question.proposals} onDecline={onDecline} />
+      )
     case 'ARTICLES':
       return <NewArticleQuestion storeId={storeId} proposals={question.proposals} onDecline={onDecline} />
     case 'PLU':
@@ -209,7 +213,7 @@ const DECLINED: { kind: QuestionKind; label: string; pending: (message: Assistan
   },
   {
     kind: 'CODES',
-    label: 'dopięcie kodów',
+    label: 'zmiany kodów EAN',
     pending: (message) => message.codeProposals.some((proposal) => !proposal.link),
   },
   {

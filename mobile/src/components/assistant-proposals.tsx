@@ -27,6 +27,7 @@ import {
   type CodeLink,
   type CodeProposal,
   type NewArticle,
+  type PluCardField,
   type PluCode,
   type PluProposal,
 } from '@/lib/assistant'
@@ -41,9 +42,12 @@ type CodeGroup = { ean: string; proposals: CodeProposal[]; link: CodeLink | null
 /** Propozycje tego samego kodu razem: osoba wybiera z nich jeden artykuł. */
 function byCode(proposals: CodeProposal[]): CodeGroup[] {
   const byEan = new Map<string, CodeProposal[]>()
-  for (const proposal of proposals) byEan.set(proposal.ean, [...(byEan.get(proposal.ean) ?? []), proposal])
-  return [...byEan].map(([ean, group]) => ({
-    ean,
+  for (const proposal of proposals) {
+    const key = proposal.removal ? `${proposal.ean} ${proposal.itm8}` : proposal.ean
+    byEan.set(key, [...(byEan.get(key) ?? []), proposal])
+  }
+  return [...byEan.values()].map((group) => ({
+    ean: group[0].ean,
     proposals: group,
     link: group.find((proposal) => proposal.link)?.link ?? null,
   }))
@@ -57,7 +61,7 @@ export function CodeTiles({ proposals }: { proposals: CodeProposal[] }) {
   const retryKey = `kody-ponow:${failed[0] ?? ''}`
   return (
     <>
-      {groups.map((group) => (group.link ? <LinkedCode key={group.ean} group={group} link={group.link} /> : null))}
+      {groups.map((group) => (group.link ? <LinkedCode key={group.link.id} group={group} link={group.link} /> : null))}
       {canEdit && failed.length > 1 ? (
         <Button
           title={`Ponów wszystkie (${failed.length})`}
@@ -205,20 +209,83 @@ export function CodeQuestion({ messageId, proposals }: { messageId: string; prop
   )
 }
 
+/** „Usunąć kod?”: wszystkie kody odpowiedzi razem, artykuły zostają. */
+export function CodeRemovalQuestion({ messageId, proposals }: { messageId: string; proposals: CodeProposal[] }) {
+  const t = useTheme()
+  const { storeId, canEdit, run } = useProposals()
+  const many = proposals.length > 1
+  const key = `kody-usun:${proposals[0].ean}`
+  return (
+    <QuestionCard
+      messageId={messageId}
+      kind="CODES"
+      title={many ? `Usunąć kody EAN (${proposals.length})?` : 'Usunąć kod EAN?'}
+      confirm={
+        canEdit
+          ? {
+              id: key,
+              title: many ? 'Tak, usuń wszystkie' : 'Tak, usuń',
+              onPress: () =>
+                run(key, () =>
+                  proposalApi.linkCodes(
+                    storeId,
+                    proposals.map(({ itm8, ean }) => ({
+                      itm8,
+                      ean,
+                      noDeposit: false,
+                      salePack: null,
+                      priceFactor: null,
+                      moved: false,
+                      removal: true,
+                    })),
+                  ),
+                ),
+            }
+          : null
+      }
+      note={
+        canEdit
+          ? `Komputer sklepu usunie ${many ? 'kody' : 'kod'} w Mercalys i wyśle zmiany na kasy. ${many ? 'Artykuły zostają, a usunięte kody przestaną' : 'Artykuł zostaje, a usunięty kod przestanie'} się czytać.`
+          : NO_EDIT
+      }
+    >
+      <Rows>
+        {proposals.map((proposal) => (
+          <View key={`${proposal.itm8}-${proposal.ean}`} style={styles.group}>
+            <CodeLine
+              ean={proposal.ean}
+              traits={{ noDeposit: null, salePack: null, priceFactor: null, manual: null }}
+            />
+            <ArticleName article={proposal} />
+            {proposal.newPriority ? (
+              <Text style={[styles.line, { color: t.text }]}>
+                To kod priorytetowy. Priorytet przejdzie na {proposal.newPriority}.
+              </Text>
+            ) : null}
+          </View>
+        ))}
+      </Rows>
+    </QuestionCard>
+  )
+}
+
 function linkStatus(link: CodeLink): { tone: BadgeTone; label: string } {
   switch (link.status) {
     case 'DONE':
-      return { tone: 'ok', label: link.confirmed ? 'Kod jest przy artykule' : 'Kod dopięty' }
+      return {
+        tone: 'ok',
+        label: link.removal ? 'Kod usunięty' : link.confirmed ? 'Kod jest przy artykule' : 'Kod dopięty',
+      }
     case 'FAILED':
-      return { tone: 'danger', label: 'Nie dopięto' }
+      return { tone: 'danger', label: link.removal ? 'Nie usunięto' : 'Nie dopięto' }
     case 'NO_ARTICLE':
       return link.articleQueued && !link.failure
         ? { tone: 'info', label: 'Komputer sklepu zakłada artykuł' }
         : { tone: 'danger', label: 'Artykułu nie ma w Mercalys' }
     default:
       return link.inMacro
-        ? { tone: 'info', label: 'Komputer sklepu dopina kod' }
-        : { tone: 'warn', label: 'Czeka na dopięcie' }
+        ? { tone: 'info', label: link.removal ? 'Komputer sklepu usuwa kod' : 'Komputer sklepu dopina kod' }
+        : { tone: 'warn', label: link.removal ? 'Czeka na usunięcie' : 'Czeka na dopięcie' }
   }
 }
 
@@ -258,7 +325,7 @@ function LinkState({ link }: { link: CodeLink }) {
   const { storeId, canEdit, run, refresh } = useProposals()
   const [articleOpen, setArticleOpen] = useState(false)
   const { tone, label } = linkStatus(link)
-  const needsArticle = link.status === 'NO_ARTICLE' && (!link.articleQueued || link.failure !== null)
+  const needsArticle = !link.removal && link.status === 'NO_ARTICLE' && (!link.articleQueued || link.failure !== null)
   const id = (name: string) => `${name}:${link.id}`
   return (
     <>
@@ -287,7 +354,7 @@ function LinkState({ link }: { link: CodeLink }) {
           {link.status === 'FAILED' || link.status === 'WAITING' ? (
             <Action
               id={id('recznie')}
-              title="Dopięte ręcznie"
+              title={link.removal ? 'Usunięte ręcznie' : 'Dopięte ręcznie'}
               onPress={() => run(id('recznie'), () => proposalApi.markLinked(storeId, link.id, true))}
             />
           ) : null}
@@ -303,7 +370,7 @@ function LinkState({ link }: { link: CodeLink }) {
               title="Anuluj"
               onPress={() =>
                 run(id('anuluj'), () => proposalApi.cancelLink(storeId, link.id), {
-                  label: 'Anulowano dopięcie kodu',
+                  label: link.removal ? 'Anulowano usunięcie kodu' : 'Anulowano dopięcie kodu',
                   action: () => proposalApi.restoreLink(storeId, link.id),
                 })
               }
@@ -331,7 +398,7 @@ export function PluTiles({ proposals }: { proposals: PluProposal[] }) {
   const { storeId, canEdit, canUse, busy, run } = useProposals()
   const requests = proposals.flatMap(({ request }) => (request ? [request] : []))
   const failed = requests.filter(({ status }) => status === 'FAILED').map(({ id }) => id)
-  const done = requests.filter(({ status, textsOnly }) => status === 'DONE' && !textsOnly)
+  const done = requests.filter(({ status, textsOnly, removePlu }) => status === 'DONE' && !textsOnly && !removePlu)
   const retryKey = `plu-ponow:${failed[0] ?? ''}`
   const labelsKey = `cenowki:${done[0]?.id ?? ''}:wszystkie`
   return (
@@ -376,6 +443,7 @@ export function PluQuestion({ messageId, proposals }: { messageId: string; propo
   const many = proposals.length > 1
   const freeCode = proposals.some(({ scaleEan }) => !scaleEan)
   const onlyEdited = proposals.every(({ editedPlu }) => editedPlu)
+  const onlyRemoved = proposals.every(({ removedPlu }) => removedPlu)
   const onlyReplaced = proposals.every(({ replacedPlu }) => replacedPlu)
   const key = `plu:${proposals[0].id}`
   return (
@@ -383,21 +451,25 @@ export function PluQuestion({ messageId, proposals }: { messageId: string; propo
       messageId={messageId}
       kind="PLU"
       title={
-        onlyEdited
+        onlyRemoved
           ? many
-            ? `Zmienić Karty PLU (${proposals.length})?`
-            : `Zmienić Kartę PLU ${proposals[0].editedPlu}?`
-          : onlyReplaced
-            ? `Usunąć ${many ? `kody PLU (${proposals.length})` : 'kod PLU'} i założyć od nowa?`
-            : many
-              ? `Założyć kody PLU (${proposals.length})?`
-              : 'Założyć kod PLU?'
+            ? `Usunąć kody PLU (${proposals.length})?`
+            : `Usunąć kod PLU ${proposals[0].removedPlu}?`
+          : onlyEdited
+            ? many
+              ? `Zmienić Karty PLU (${proposals.length})?`
+              : `Zmienić Kartę PLU ${proposals[0].editedPlu}?`
+            : onlyReplaced
+              ? `Usunąć ${many ? `kody PLU (${proposals.length})` : 'kod PLU'} i założyć od nowa?`
+              : many
+                ? `Założyć kody PLU (${proposals.length})?`
+                : 'Założyć kod PLU?'
       }
       confirm={
         canEdit
           ? {
               id: key,
-              title: `Tak, ${onlyEdited ? 'zmień' : onlyReplaced ? 'usuń i załóż' : 'załóż'}${many && !onlyReplaced ? ' wszystkie' : ''}`,
+              title: `Tak, ${onlyRemoved ? 'usuń' : onlyEdited ? 'zmień' : onlyReplaced ? 'usuń i załóż' : 'załóż'}${many && !onlyReplaced ? ' wszystkie' : ''}`,
               onPress: () => run(key, () => proposalApi.createPlu(storeId, proposals)),
             }
           : null
@@ -405,11 +477,13 @@ export function PluQuestion({ messageId, proposals }: { messageId: string; propo
       note={
         !canEdit
           ? NO_EDIT
-          : onlyEdited
-            ? 'Komputer sklepu wpisze w Mercalys tylko pokazane pola Karty PLU, wydrukuje oczekujące etykiety i wyśle ceny na kasy.'
-            : onlyReplaced
-              ? 'Komputer sklepu odczyta skład, usunie stary kod PLU, założy nowy z tym samym składem, wydrukuje oczekujące etykiety i wyśle ceny na kasy. Numer może być inny, więc wymień cenówkę.'
-              : `Komputer sklepu ${freeCode ? `dopnie ${many ? 'wolne kody' : 'wolny kod'} 24, ` : ''}założy ${many ? 'kody' : 'kod'} PLU, ustawi sprzedaż na kilogramy, wydrukuje oczekujące etykiety i wyśle ceny na kasy.`
+          : onlyRemoved
+            ? 'Komputer sklepu usunie kod PLU w Mercalys i wyśle zmiany na kasy. Artykuł i kod 24 zostają, ale waga nie wydrukuje jego etykiety, dopóki nie dostanie nowego kodu PLU.'
+            : onlyEdited
+              ? 'Komputer sklepu zmieni w Mercalys tylko pokazane pola Karty PLU, wydrukuje oczekujące etykiety i wyśle ceny na kasy.'
+              : onlyReplaced
+                ? 'Komputer sklepu odczyta skład, usunie stary kod PLU, założy nowy z tym samym składem, wydrukuje oczekujące etykiety i wyśle ceny na kasy. Numer może być inny, więc wymień cenówkę.'
+                : `Komputer sklepu ${freeCode ? `dopnie ${many ? 'wolne kody' : 'wolny kod'} 24, ` : ''}założy ${many ? 'kody' : 'kod'} PLU, ustawi sprzedaż na kilogramy, wydrukuje oczekujące etykiety i wyśle ceny na kasy.`
       }
     >
       <Rows>
@@ -417,14 +491,16 @@ export function PluQuestion({ messageId, proposals }: { messageId: string; propo
           <View key={proposal.id} style={styles.group}>
             <ArticleName article={proposal} />
             <Muted>
-              {proposal.editedPlu
-                ? `Kod PLU ${proposal.editedPlu} zostaje, zmienią się tylko pola niżej`
-                : [
-                    proposal.scaleEan ? `Kod wagi ${proposal.scaleEan}` : 'Wolny kod 24 wybierze program',
-                    proposal.section ? `sekcja wagi ${proposal.section}` : null,
-                  ]
-                    .filter(Boolean)
-                    .join(', ')}
+              {proposal.removedPlu
+                ? `PLU ${proposal.removedPlu} zostanie usunięte, bez nowego`
+                : proposal.editedPlu
+                  ? `Kod PLU ${proposal.editedPlu} zostaje, zmienią się tylko pola niżej`
+                  : [
+                      proposal.scaleEan ? `Kod wagi ${proposal.scaleEan}` : 'Wolny kod 24 wybierze program',
+                      proposal.section ? `sekcja wagi ${proposal.section}` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(', ')}
             </Muted>
             {proposal.replacedPlu ? (
               <Text style={[styles.line, { color: t.danger, fontWeight: '600' }]}>
@@ -485,11 +561,13 @@ export function LabelsQuestion({ messageId, requests }: { messageId: string; req
 /** Teksty, które trafią na Kartę PLU: do sprawdzenia przed zatwierdzeniem. */
 function LabelTexts({ proposal }: { proposal: PluProposal }) {
   const t = useTheme()
+  if (proposal.removedPlu) return null
+  const cleared = (field: PluCardField) => (proposal.clear?.includes(field) ? 'zostanie wyczyszczone' : null)
   const texts: [string, string | null][] = [
-    ['Skład', proposal.composition],
-    ['Producent', proposal.producer],
-    ['Przechowywanie', proposal.storage],
-    ['Termin spożycia', proposal.shelfLifeDays ? `${proposal.shelfLifeDays} dni` : null],
+    ['Skład', proposal.composition ?? cleared('COMPOSITION')],
+    ['Producent', proposal.producer ?? cleared('PRODUCER')],
+    ['Przechowywanie', proposal.storage ?? cleared('STORAGE')],
+    ['Termin spożycia', proposal.shelfLifeDays ? `${proposal.shelfLifeDays} dni` : cleared('SHELF_LIFE')],
   ]
   const shown = texts.filter(([, value]) => value)
   if (shown.length === 0) {
@@ -511,12 +589,35 @@ function LabelTexts({ proposal }: { proposal: PluProposal }) {
   )
 }
 
+const pluMode = ({ textsOnly, removePlu }: PluCode) => (removePlu ? 'remove' : textsOnly ? 'texts' : 'create')
+
+const PLU_TEXTS = {
+  create: {
+    done: 'Kod PLU założony',
+    failed: 'Nie założono',
+    running: 'Komputer sklepu zakłada kod PLU',
+    cancelled: 'Anulowano zakładanie kodu PLU',
+  },
+  texts: {
+    done: 'Karta PLU zmieniona',
+    failed: 'Nie zmieniono',
+    running: 'Komputer sklepu zmienia Kartę PLU',
+    cancelled: 'Anulowano zmianę Karty PLU',
+  },
+  remove: {
+    done: 'Kod PLU usunięty',
+    failed: 'Nie usunięto',
+    running: 'Komputer sklepu usuwa kod PLU',
+    cancelled: 'Anulowano usunięcie kodu PLU',
+  },
+}
+
 function pluStatus(request: PluCode): { tone: BadgeTone; label: string } {
   switch (request.status) {
     case 'DONE':
-      return { tone: 'ok', label: request.textsOnly ? 'Karta PLU zmieniona' : 'Kod PLU założony' }
+      return { tone: 'ok', label: PLU_TEXTS[pluMode(request)].done }
     case 'FAILED':
-      return { tone: 'danger', label: request.textsOnly ? 'Nie zmieniono' : 'Nie założono' }
+      return { tone: 'danger', label: PLU_TEXTS[pluMode(request)].failed }
     case 'CANCELLED':
       return { tone: 'neutral', label: 'Anulowane' }
     case 'LINKING':
@@ -527,7 +628,7 @@ function pluStatus(request: PluCode): { tone: BadgeTone; label: string } {
     case 'RUNNING':
       return {
         tone: 'info',
-        label: request.textsOnly ? 'Komputer sklepu zmienia Kartę PLU' : 'Komputer sklepu zakłada kod PLU',
+        label: PLU_TEXTS[pluMode(request)].running,
       }
     default:
       return {
@@ -554,7 +655,7 @@ function PluTile({ proposal, request }: { proposal: PluProposal; request: PluCod
         {label}
       </Status>
       {status === 'FAILED' && request.failure ? <Failure>{request.failure}</Failure> : null}
-      {status === 'DONE' ? (
+      {status === 'DONE' && !request.removePlu ? (
         request.pluCode ? (
           <View style={[styles.plu, { backgroundColor: t.background, borderColor: t.border }]}>
             <Muted>Kod PLU</Muted>
@@ -566,7 +667,7 @@ function PluTile({ proposal, request }: { proposal: PluProposal; request: PluCod
           <Muted>Numeru PLU nie udało się odczytać, sprawdź go na karcie artykułu w Mercalys.</Muted>
         )
       ) : null}
-      {canUse && status === 'DONE' && !request.textsOnly ? (
+      {canUse && status === 'DONE' && pluMode(request) === 'create' ? (
         <Actions>
           <Action
             id={id('cenowki')}
@@ -597,7 +698,7 @@ function PluTile({ proposal, request }: { proposal: PluProposal; request: PluCod
               title="Anuluj"
               onPress={() =>
                 run(id('anuluj'), () => proposalApi.cancelPlu(storeId, request.id), {
-                  label: request.textsOnly ? 'Anulowano zmianę Karty PLU' : 'Anulowano zakładanie kodu PLU',
+                  label: PLU_TEXTS[pluMode(request)].cancelled,
                   action: () => proposalApi.restorePlu(storeId, request.id),
                 })
               }

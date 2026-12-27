@@ -1,8 +1,11 @@
 package com.intermanage.backend.assistant.controller;
 
+import java.nio.charset.StandardCharsets;
+
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -73,7 +76,7 @@ public class AssistantController {
         return service.ask(storeId, principal, request.question(), request.conversationId(), List.of());
     }
 
-    /** Pytanie ze zdjęciami produktu; samo zdjęcie bez tekstu też jest pytaniem. */
+    /** Pytanie ze zdjęciami i plikami (PDF, Excel, Word, CSV…); sam plik bez tekstu też jest pytaniem. */
     @PostMapping(value = "/ask", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize(VIEW)
     public AssistantReply askWithPhotos(@PathVariable UUID storeId, @RequestParam("files") List<MultipartFile> files,
@@ -112,7 +115,7 @@ public class AssistantController {
         return service.report(storeId, principal.getId(), conversationId, messageId, index);
     }
 
-    /** Zdjęcie z własnej rozmowy: z prywatnego R2 przekierowanie na podpisany adres, z bazy sam obraz. */
+    /** Zdjęcie albo plik z własnej rozmowy: z prywatnego R2 przekierowanie na podpisany adres, z bazy sam obraz. */
     @GetMapping("/photos/{photoId}")
     @PreAuthorize(VIEW)
     public ResponseEntity<byte[]> photo(@PathVariable UUID storeId, @PathVariable UUID photoId,
@@ -122,7 +125,12 @@ public class AssistantController {
             return ResponseEntity.status(HttpStatus.FOUND).header(HttpHeaders.LOCATION, photo.redirectUrl())
                     .header(HttpHeaders.CACHE_CONTROL, "private, max-age=600").build();
         }
-        return ResponseEntity.ok().header("X-Content-Type-Options", "nosniff")
+        ResponseEntity.BodyBuilder response = ResponseEntity.ok();
+        if (photo.downloadName() != null) {
+            response.header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                    .filename(photo.downloadName(), StandardCharsets.UTF_8).build().toString());
+        }
+        return response.header("X-Content-Type-Options", "nosniff")
                 .header(HttpHeaders.CACHE_CONTROL, "private, max-age=3600")
                 .contentType(MediaType.parseMediaType(photo.contentType())).body(photo.content());
     }

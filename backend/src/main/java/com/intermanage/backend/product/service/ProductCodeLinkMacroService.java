@@ -34,6 +34,7 @@ import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.dataentry.dto.ProductFileRequest;
 import com.intermanage.backend.dataentry.service.DataEntryProductFileService;
 import com.intermanage.backend.dataentry.service.DataEntryService;
+import com.intermanage.backend.product.component.PendingProduct;
 import com.intermanage.backend.product.component.ProductCodeLinkMacro;
 import com.intermanage.backend.product.dto.CodeLinkArticleDraft;
 import com.intermanage.backend.product.dto.CodeLinkArticleRequest;
@@ -125,8 +126,11 @@ public class ProductCodeLinkMacroService {
      */
     public List<ProductCodeLinkResponse> createAll(UUID storeId, List<ProductCodeLinkRequest> codes, UUID userId) {
         List<UUID> ids = transaction.execute(status -> codes.stream()
-                .map(code -> codeLinks.create(storeId, code.itm8(), code.ean(), Boolean.TRUE.equals(code.noDeposit()),
-                        code.salePack(), code.priceFactor(), Boolean.TRUE.equals(code.moved()), userId).getId())
+                .map(code -> (Boolean.TRUE.equals(code.removal())
+                        ? codeLinks.createRemoval(storeId, code.itm8(), code.ean(), userId)
+                        : codeLinks.create(storeId, code.itm8(), code.ean(), Boolean.TRUE.equals(code.noDeposit()),
+                                code.salePack(), code.priceFactor(), Boolean.TRUE.equals(code.moved()), userId))
+                        .getId())
                 .toList());
         start(storeId, userId);
         return ids.stream().map(id -> codeLinks.get(storeId, id)).toList();
@@ -152,7 +156,7 @@ public class ProductCodeLinkMacroService {
         transaction.executeWithoutResult(status -> {
             ProductCodeLink link = active(storeId, id);
             if (link.getJobId() != null) {
-                throw ApiException.conflict("Makro właśnie dopina ten kod");
+                throw ApiException.conflict("Makro właśnie zajmuje się tym kodem");
             }
             if (link.getDoneAt() != null || link.getNoArticleAt() != null || link.getFailure() == null) {
                 throw ApiException.conflict("Ten kod nie czeka na ponowienie");
@@ -188,7 +192,13 @@ public class ProductCodeLinkMacroService {
                 Map<String, List<ProductCodeLink>> grouped = new LinkedHashMap<>();
                 List<ProductCodeLinkMacro.Item> moves = new ArrayList<>();
                 List<ProductCodeLink> moved = new ArrayList<>();
+                List<ProductCodeLinkMacro.Removal> removals = new ArrayList<>();
                 for (ProductCodeLink link : ready) {
+                    if (link.isRemoval()) {
+                        removals.add(removal(storeId, link));
+                        moved.add(link);
+                        continue;
+                    }
                     Product product = link.getArticleEan() == null ? byItm8.get(link.getItm8())
                             : reported(storeId, link.getArticleEan());
                     boolean created = link.getArticleEan() != null && product == null;
@@ -207,7 +217,7 @@ public class ProductCodeLinkMacroService {
                         grouped.computeIfAbsent(product.getItm8(), key -> new ArrayList<>()).add(link);
                     }
                 }
-                if (grouped.isEmpty() && moves.isEmpty()) {
+                if (grouped.isEmpty() && moves.isEmpty() && removals.isEmpty()) {
                     return;
                 }
                 List<ProductCodeLinkMacro.Item> items = new ArrayList<>(grouped.entrySet().stream().map(entry -> {
@@ -221,7 +231,7 @@ public class ProductCodeLinkMacroService {
                 boolean sendPrices = grouped.values().stream().flatMap(List::stream)
                         .anyMatch(link -> !pricesLater.contains(link.getId()));
                 AgentMacroApi.Job job = macros.codeLinks(storeId, title(grouped.values()), ProductCodeLinkMacro
-                        .build(items, sendPrices), count, userId);
+                        .build(items, removals, sendPrices), count, userId);
                 grouped.values().forEach(group -> group.forEach(link -> link.queued(job.id())));
             });
         } catch (ApiException e) {
@@ -265,8 +275,25 @@ public class ProductCodeLinkMacroService {
         return new ProductCodeLinkMacro.Release(from, name, others, spare);
     }
 
+    /**
+     * Samo usunięcie kodu, bez nowego losowego: priorytet może dostać tylko kod, który artykuł już ma. Kody artykułu
+     * czytamy przy każdym makrze od nowa, bo między „Tak” a „Ponów” mogły się zmienić.
+     */
+    private ProductCodeLinkMacro.Removal removal(UUID storeId, ProductCodeLink link) {
+        Product product = link.getArticleEan() == null ? null : reported(storeId, link.getArticleEan());
+        String itm8 = product == null ? link.getItm8() : product.getItm8();
+        boolean created = link.getArticleEan() != null && product == null;
+        return new ProductCodeLinkMacro.Removal(link.getEan(), new ProductCodeLinkMacro.Release(itm8,
+                link.getName(), codeLinks.priorityCandidates(storeId, itm8, link).stream().limit(OTHER_CODES_LIMIT)
+                        .toList(), null, created));
+    }
+
     private static String title(Collection<List<ProductCodeLink>> groups) {
         List<ProductCodeLink> all = groups.stream().flatMap(List::stream).toList();
+        if (all.stream().allMatch(ProductCodeLink::isRemoval)) {
+            return all.size() == 1 ? "Usunięcie kodu: " + ProductCodeLinkMacro.key(all.getFirst().getEan()) + " z "
+                    + all.getFirst().getName() : "Usunięcie kodów (" + all.size() + ")";
+        }
         if (all.size() == 1) {
             return ProductCodeLinkMacro.TITLE + ": " + ProductCodeLinkMacro.key(all.getFirst().getEan()) + " → "
                     + all.getFirst().getName();
@@ -310,6 +337,7 @@ public class ProductCodeLinkMacroService {
             }
             String message = jobs.findById(event.jobId()).map(AgentMacroJob::getResultMessage).orElse(null);
             Map<String, ProductCodeLinkMacro.Result> outcomes = ProductCodeLinkMacro.outcomes(message);
+            Map<String, String> priorities = ProductCodeLinkMacro.newPriorities(message);
             for (ProductCodeLink link : found) {
                 ProductCodeLinkMacro.Result result = outcomes.get(ProductCodeLinkMacro.key(link.getEan()));
                 if (result == null) {
@@ -317,8 +345,16 @@ public class ProductCodeLinkMacroService {
                     failedIds.put(link.getId(), link.getFailure());
                 } else {
                     switch (result.outcome()) {
+                        case REMOVED -> {
+                            link.linked();
+                            linked[0] = true;
+                            linkedIds.add(link.getId());
+                            mainCode(link, link.getItm8(), priorities.get(ProductCodeLinkMacro.key(link.getEan())));
+                        }
                         case LINKED -> {
                             link.linked();
+                            mainCode(link, link.getMovedFromItm8(),
+                                    priorities.get(ProductCodeLinkMacro.key(link.getEan())));
                             linked[0] = true;
                             linkedIds.add(link.getId());
                         }
@@ -351,6 +387,17 @@ public class ProductCodeLinkMacroService {
                 log.info("Multikody po dopięciu kodów w sklepie {} nie ruszyły: {}", event.storeId(), e.getMessage());
             }
         }
+    }
+
+    /** Karta nie otworzy się już po usuniętym kodzie: następne makra mają iść po nowym priorytetowym. */
+    private void mainCode(ProductCodeLink link, String itm8, String newPriority) {
+        if (newPriority == null || itm8 == null) {
+            return;
+        }
+        products.findByStoreIdAndItm8(link.getStoreId(), itm8)
+                .filter(product -> ProductCodeLinkMacro.key(product.getEan())
+                        .equals(ProductCodeLinkMacro.key(link.getEan())))
+                .ifPresent(product -> product.priorityMoved(PendingProduct.thirteen(newPriority)));
     }
 
     private static String unfinished(AgentMacroStatus status) {

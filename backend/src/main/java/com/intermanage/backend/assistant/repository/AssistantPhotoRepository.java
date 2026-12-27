@@ -20,10 +20,13 @@ public interface AssistantPhotoRepository extends JpaRepository<AssistantPhoto, 
         String getReading();
 
         String getContentType();
+
+        String getFileName();
     }
 
     @Query("""
-            select p.id as id, p.messageId as messageId, p.reading as reading, p.contentType as contentType
+            select p.id as id, p.messageId as messageId, p.reading as reading, p.contentType as contentType,
+                p.fileName as fileName
             from AssistantPhoto p join AssistantMessage m on m.id = p.messageId
             where m.conversationId = :conversationId
             order by p.messageId, p.position""")

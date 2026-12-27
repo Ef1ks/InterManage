@@ -33,6 +33,7 @@ import {
 } from '@/components/assistant-parts'
 import {
   CodeQuestion,
+  CodeRemovalQuestion,
   CodeTiles,
   LabelsQuestion,
   NewArticleQuestion,
@@ -113,7 +114,7 @@ import { codesFrom, isCodeColumn, MAX_CODES, splitCodes, withCodes } from '@/lib
 import { declinedQuestions, pendingQuestions, type PendingQuestion } from '@/lib/assistant-questions'
 import { suggestions, type Suggestion } from '@/lib/assistant-suggestions'
 import { useAuth } from '@/lib/auth'
-import { PDF_TYPE, pickImages, pickPdfs } from '@/lib/chat-images'
+import { PDF_TYPE, pickDocuments, pickImages } from '@/lib/chat-images'
 import { chatThemeColors, useChatColors } from '@/lib/chat-themes'
 import { addDays, date, dayOf, shortDate, timeOf } from '@/lib/format'
 import { onLiveMessage } from '@/lib/live'
@@ -127,6 +128,8 @@ const errorText = (error: unknown, fallback: string) => (error instanceof ApiErr
 
 type ViewedPhoto = { uri: string; headers?: Record<string, string> }
 const isPdf = (file: AssistantFile) => file.type === PDF_TYPE
+/** Zdjęcie, które telefon pokaże; reszta stoi jako plik z nazwą. */
+const isImage = (file: AssistantFile) => file.type.startsWith('image/')
 
 /** Wiadomość z pytaniem bywa wyższa niż ekran, więc liczy się zajęty kawałek ekranu, a nie część wiadomości. */
 const VISIBLE = { viewAreaCoveragePercentThreshold: 10 }
@@ -429,11 +432,17 @@ function AssistantChat({ storeId }: { storeId: string }) {
     setText(added.rest)
   }
 
-  const addFiles = async (source: 'camera' | 'library' | 'pdf') => {
+  const addFiles = async (source: 'camera' | 'library' | 'files') => {
     setPicking(true)
     try {
       const limit = MAX_FILES - files.length
-      const picked = source === 'pdf' ? await pickPdfs(limit) : await pickImages(source, limit)
+      if (source === 'files') {
+        const documents = await pickDocuments(limit)
+        if (documents?.tooLarge.length) Alert.alert('Plik jest za duży', documents.tooLarge.join('\n'))
+        setFiles((current) => [...current, ...(documents?.files ?? [])].slice(0, MAX_FILES))
+        return
+      }
+      const picked = await pickImages(source, limit)
       if (picked === null) {
         Alert.alert('Brak zgody', 'Zezwól aplikacji na zdjęcia albo aparat w ustawieniach telefonu.')
         return
@@ -448,12 +457,12 @@ function AssistantChat({ storeId }: { storeId: string }) {
   // Android mieści trzy przyciski, więc rezygnuje się tam dotknięciem obok albo „wstecz”.
   const chooseFiles = () =>
     Alert.alert(
-      'Zdjęcie albo skan',
+      'Dodaj do pytania',
       undefined,
       [
         { text: 'Zrób zdjęcie', onPress: () => void addFiles('camera') },
         { text: 'Galeria', onPress: () => void addFiles('library') },
-        { text: 'Skan PDF', onPress: () => void addFiles('pdf') },
+        { text: 'Plik (PDF, Excel, Word…)', onPress: () => void addFiles('files') },
         ...(Platform.OS === 'ios' ? [{ text: 'Anuluj', style: 'cancel' as const }] : []),
       ],
       { cancelable: true },
@@ -609,8 +618,9 @@ function AssistantChat({ storeId }: { storeId: string }) {
                       <View style={{ gap: 8, paddingTop: 12 }}>
                         <Question
                           text={pending.text}
-                          photos={pending.files.filter((file) => !isPdf(file))}
+                          photos={pending.files.filter(isImage)}
                           documents={pending.files.filter(isPdf).length}
+                          files={pending.files.filter((file) => !isImage(file) && !isPdf(file)).map(({ name }) => name)}
                           onPhoto={setViewed}
                         />
                         <TypingDots
@@ -701,7 +711,7 @@ function AssistantChat({ storeId }: { storeId: string }) {
         <ScrollView horizontal style={{ flexGrow: 0 }} contentContainerStyle={styles.photos}>
           {files.map((file, index) => (
             <View key={file.uri}>
-              {isPdf(file) ? (
+              {!isImage(file) ? (
                 <View style={[styles.photo, styles.pdf, { backgroundColor: t.muted }]}>
                   <FileIcon color={t.text} size={22} />
                   <Text numberOfLines={1} style={{ color: t.text, fontSize: 11 }}>
@@ -951,6 +961,7 @@ const MessageRow = memo(function MessageRow({
           text={message.content}
           photos={message.photos.map((id) => imageSource(assistantPhotoPath(storeId, id)))}
           documents={message.documents?.length ?? 0}
+          files={message.files?.map(({ name }) => name) ?? []}
           onPhoto={onPhoto}
         />
       </View>
@@ -1007,7 +1018,11 @@ const MessageRow = memo(function MessageRow({
         <TransferNoteCards messageId={message.id} transferNotes={message.transferNotes} />
       ) : null}
       {questions.map((question) => (
-        <Pending key={question.kind} question={question} onAnswer={onAnswer} />
+        <Pending
+          key={`${question.kind}-${question.kind === 'CODES' && !!question.proposals[0].removal}`}
+          question={question}
+          onAnswer={onAnswer}
+        />
       ))}
       <Declined message={message} />
       <CheckedData calls={message.toolCalls} />
@@ -1031,7 +1046,11 @@ function Pending({
   const { messageId } = question
   switch (question.kind) {
     case 'CODES':
-      return <CodeQuestion messageId={messageId} proposals={question.proposals} />
+      return question.proposals[0].removal ? (
+        <CodeRemovalQuestion messageId={messageId} proposals={question.proposals} />
+      ) : (
+        <CodeQuestion messageId={messageId} proposals={question.proposals} />
+      )
     case 'ARTICLES':
       return <NewArticleQuestion messageId={messageId} proposals={question.proposals} />
     case 'PLU':
@@ -1078,6 +1097,7 @@ function Question({
   text: content,
   photos,
   documents,
+  files,
   time,
   onPhoto,
 }: {
@@ -1087,6 +1107,8 @@ function Question({
   photos: ViewedPhoto[]
   /** Liczba skanów PDF. */
   documents: number
+  /** Nazwy pozostałych plików. */
+  files: string[]
   onPhoto: (photo: ViewedPhoto) => void
 }) {
   const c = useChatColors()
@@ -1120,6 +1142,12 @@ function Question({
           </Text>
         </View>
       ) : null}
+      {files.map((name, index) => (
+        <View key={index} style={[styles.document, { backgroundColor: c.insetOut }]}>
+          <FileIcon color={c.accent} size={20} />
+          <Text style={{ color: c.text, fontSize: 14, fontWeight: '600', flexShrink: 1 }}>{name}</Text>
+        </View>
+      ))}
       {text ? (
         <Text selectable style={{ color: c.text, fontSize: 16, lineHeight: 21 }}>
           {text}

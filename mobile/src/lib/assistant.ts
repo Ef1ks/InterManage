@@ -55,6 +55,8 @@ export type CodeLink = {
   inMacro: boolean
   failure: string | null
   articleQueued: boolean
+  /** Zlecenie usuwa kod z artykułu, a nie dopina (brak w starszym serwerze). */
+  removal?: boolean
   createdBy?: string | null
   createdAt?: string
 }
@@ -73,6 +75,9 @@ export type CodeProposal = {
   movedFrom: string | null
   /** Artykuł założony po ostatnim raporcie kartoteki: `itm8` to na razie jego EAN. */
   newArticle: boolean | null
+  /** Kod ma zniknąć z artykułu; `newPriority` to kod, na który przejdzie priorytet. */
+  removal?: boolean | null
+  newPriority?: string | null
   link: CodeLink | null
 }
 
@@ -88,8 +93,12 @@ export type PluCode = {
   queuePosition: number | null
   /** Zmiana samej Karty PLU artykułu, który ma już kod PLU (brak w starszym serwerze). */
   textsOnly?: boolean
+  /** Samo usunięcie kodu PLU, bez nowego. */
+  removePlu?: boolean
   createdAt?: string
 }
+
+export type PluCardField = 'COMPOSITION' | 'PRODUCER' | 'STORAGE' | 'SHELF_LIFE'
 
 export type PluProposal = {
   id: string
@@ -107,6 +116,10 @@ export type PluProposal = {
   editedPlu?: string | null
   /** Numer PLU do usunięcia i założenia od nowa; pusty = zwykłe założenie. */
   replacedPlu?: string | null
+  /** Pola Karty PLU do wyczyszczenia. */
+  clear?: PluCardField[] | null
+  /** Numer PLU, który zostanie tylko usunięty. */
+  removedPlu?: string | null
   /** Sekcja wagi: ciasta 2, reszta 1. */
   section?: string | null
 }
@@ -241,7 +254,7 @@ export type QuestionKind =
   | 'LABELS'
   | 'CHOICE'
 
-/** Plik do pytania: zdjęcie po zmniejszeniu albo skan PDF. */
+/** Plik do pytania: zdjęcie po zmniejszeniu, skan PDF albo dowolny dokument. */
 export type AssistantFile = { uri: string; name: string; type: string }
 
 export type AssistantMessage = {
@@ -251,6 +264,8 @@ export type AssistantMessage = {
   photos: string[]
   /** Id skanów PDF przy pytaniu (brak w starszym serwerze). */
   documents?: string[]
+  /** Excel, Word, CSV i inne pliki przy pytaniu (brak w starszym serwerze). */
+  files?: { id: string; name: string }[]
   /** MM do innego sklepu: szkice, utworzone i lista do wycofania. */
   transferNotes?: AssistantTransferNotes | null
   /** W treści odpowiedzi tego pytania nie ma. */
@@ -292,6 +307,7 @@ export type QuickCommand =
   | 'SALES'
   | 'PURCHASES'
   | 'LINK'
+  | 'DELETE_CODE'
   | 'PROMO_CODES'
   | 'PLU'
   | 'PRICE'
@@ -535,6 +551,7 @@ export const proposalApi = {
       salePack: number | null
       priceFactor: number | null
       moved: boolean
+      removal?: boolean
     }[],
   ) => api<CodeLink[]>(`/stores/${storeId}/product-code-links/batch`, { method: 'POST', json: { codes } }),
   retryLink: (storeId: string, id: string) =>
@@ -556,14 +573,16 @@ export const proposalApi = {
     api<PluCode[]>(`/stores/${storeId}/plu-codes/batch`, {
       method: 'POST',
       json: {
-        items: proposals.map(({ id, itm8, composition, producer, storage, shelfLifeDays, replacedPlu }) => ({
-          proposalId: id,
-          itm8,
-          composition,
-          producer,
-          storage,
-          shelfLifeDays,
-          replace: !!replacedPlu,
+        items: proposals.map((proposal) => ({
+          proposalId: proposal.id,
+          itm8: proposal.itm8,
+          composition: proposal.composition,
+          producer: proposal.producer,
+          storage: proposal.storage,
+          shelfLifeDays: proposal.shelfLifeDays,
+          replace: !!proposal.replacedPlu,
+          remove: !!proposal.removedPlu,
+          clear: proposal.clear ?? [],
         })),
       },
     }),

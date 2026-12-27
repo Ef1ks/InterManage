@@ -25,7 +25,9 @@ import com.intermanage.backend.dataentry.dto.PriceControlRequest;
 import com.intermanage.backend.dataentry.entity.DataEntryPriceControlFile;
 import com.intermanage.backend.dataentry.mapper.PriceControlFileMapper;
 import com.intermanage.backend.dataentry.repository.DataEntryPriceControlFileRepository;
+import com.intermanage.backend.product.component.PendingProduct;
 import com.intermanage.backend.product.entity.Product;
+import com.intermanage.backend.product.repository.ProductDraftRepository;
 import com.intermanage.backend.product.repository.ProductRepository;
 import com.intermanage.backend.product.service.PriceMarkdownService;
 import com.intermanage.backend.supplier.entity.Supplier;
@@ -52,12 +54,15 @@ public class DataEntryPriceControlService {
     private final AppUserRepository users;
     private final DataEntryService dataEntry;
     private final ProductRepository products;
+    private final ProductDraftRepository drafts;
     private final PriceMarkdownService markdowns;
     private final AgentMacroJobRepository macroJobs;
 
     public DataEntryPriceControlService(DataEntryPriceControlFileRepository files, PriceControlFileMapper mapper,
             SupplierRepository suppliers, AppUserRepository users, DataEntryService dataEntry,
-            ProductRepository products, PriceMarkdownService markdowns, AgentMacroJobRepository macroJobs) {
+            ProductRepository products, PriceMarkdownService markdowns, AgentMacroJobRepository macroJobs,
+            ProductDraftRepository drafts) {
+        this.drafts = drafts;
         this.macroJobs = macroJobs;
         this.files = files;
         this.mapper = mapper;
@@ -95,7 +100,7 @@ public class DataEntryPriceControlService {
 
     /**
      * Artykuły z kartoteki z nową ceną: każdy z pliku CTRLPRIX trafia na listę cenówek (zmiana ceny), z której powstaje
-     * jeden plik ETIQUETTE ze wszystkimi zmianami dnia. Kod spoza kartoteki (szkic, nieznany EAN) się nie liczy.
+     * jeden plik ETIQUETTE ze wszystkimi zmianami dnia. Artykuł czekający na raport kartoteki też, nieznany EAN nie.
      */
     private Map<Product, BigDecimal> changedProducts(UUID storeId, List<PriceControlRequest.Row> rows) {
         Map<String, BigDecimal> priceByKey = new LinkedHashMap<>();
@@ -118,6 +123,10 @@ public class DataEntryPriceControlService {
         if (!priceByItm8.isEmpty()) {
             products.findByStoreIdAndItm8In(storeId, priceByItm8.keySet())
                     .forEach(product -> result.put(product, priceByItm8.get(product.getItm8())));
+        }
+        if (!priceByKey.isEmpty()) {
+            drafts.findPendingByEans(storeId, priceByKey.keySet())
+                    .forEach(draft -> result.put(PendingProduct.of(draft), priceByKey.get(draft.getEan())));
         }
         return result;
     }

@@ -137,18 +137,6 @@ function splitLarge(files: PickedFile[]) {
 
 export const PDF_TYPE = 'application/pdf'
 
-/** Skany PDF z telefonu (kilka naraz); pusta lista: pracownik zrezygnował. */
-export async function pickPdfs(limit: number): Promise<{ uri: string; name: string; type: string }[]> {
-  const picked = await File.pickFileAsync({ multipleFiles: true, mimeTypes: [PDF_TYPE] })
-  if (picked.canceled) return []
-  return picked.result.slice(0, limit).map((file, index) => ({
-    uri: file.uri,
-    // Z niektórych aplikacji (np. z poczty) plik przychodzi bez rozszerzenia.
-    name: /\.pdf$/i.test(file.name) ? file.name : `skan-${index + 1}.pdf`,
-    type: PDF_TYPE,
-  }))
-}
-
 /** Logo grupy: środek zdjęcia jako kwadrat 256 px (jak w przeglądarce, łącze sklepu jest wolne). {@code null}: brak zgody. */
 export async function pickLogo(source: 'library' | 'camera'): Promise<string | null | undefined> {
   const permission =

@@ -18,12 +18,10 @@ import {
   useSuppliers,
 } from '@/features/documents/api'
 import { formatDocumentDate } from '@/features/documents/format'
+import { MAX_PERIOD_DAYS } from '@/features/sales/periods'
 import { ApiError } from '@/lib/api'
 import { addDays, parseIsoDate, todayIso } from '@/lib/dates'
 import type { DeliveryReportClosing, DeliveryReportExcludedSupplier } from '@/lib/types'
-
-/** Najdłuższy okres raportu, jak `DeliveryReportService.MAX_DAYS`. */
-const MAX_DAYS = 366
 
 const monthStart = (iso: string) => `${iso.slice(0, 8)}01`
 
@@ -72,8 +70,8 @@ export function DeliveryPeriodReport({ storeId }: { storeId: string }) {
   const error =
     period.from && period.to && period.to < period.from
       ? 'Koniec okresu jest przed początkiem'
-      : period.from && period.to && daysInPeriod(period.from, period.to) > MAX_DAYS
-        ? `Raport obejmuje najwyżej ${MAX_DAYS} dni`
+      : period.from && period.to && daysInPeriod(period.from, period.to) > MAX_PERIOD_DAYS
+        ? 'Raport obejmuje najwyżej 5 lat'
         : undefined
   const ready = Boolean(period.from && period.to) && !error
   const closings = overview?.closings ?? []
@@ -154,8 +152,8 @@ export function DeliveryPeriodReport({ storeId }: { storeId: string }) {
           </div>
           {pending > 0 && (
             <FormNote icon={<HistoryIcon />}>
-              Przyjęcia z zamkniętych okresów zmienione po zamknięciu: {pending}. Raport doda je na końcu jako „Zmiany
-              w zamkniętych okresach”, a po zamknięciu okresu przestaną czekać.{' '}
+              Przyjęcia z zamkniętych okresów zmienione po zamknięciu: {pending}. Raport doda je na końcu jako „Zmiany w
+              zamkniętych okresach”, a po zamknięciu okresu przestaną czekać.{' '}
               <Button
                 variant="link"
                 className="h-auto p-0 text-sm"
@@ -190,7 +188,12 @@ export function DeliveryPeriodReport({ storeId }: { storeId: string }) {
               Pobierz podgląd
             </Button>
             {canClose && (
-              <Button size="xl" loading={close.isPending} disabled={!ready || closeBlocked !== null} onClick={closePeriod}>
+              <Button
+                size="xl"
+                loading={close.isPending}
+                disabled={!ready || closeBlocked !== null}
+                onClick={closePeriod}
+              >
                 <LockIcon />
                 Zamknij okres i pobierz
               </Button>
@@ -327,12 +330,7 @@ function ClosedPeriods({
               Pobierz
             </Button>
             {canEdit && closing.cancellable && (
-              <Button
-                size="sm"
-                variant="ghost"
-                loading={cancel.isPending}
-                onClick={() => cancelClosing(closing)}
-              >
+              <Button size="sm" variant="ghost" loading={cancel.isPending} onClick={() => cancelClosing(closing)}>
                 Cofnij
               </Button>
             )}

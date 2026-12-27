@@ -32,8 +32,7 @@ import com.intermanage.backend.document.dto.GratisArticleItem;
 import com.intermanage.backend.document.service.DocumentGratisArticleService;
 import com.intermanage.backend.product.entity.Product;
 import com.intermanage.backend.product.repository.ProductRepository;
-import com.intermanage.backend.promotion.dto.PromotionSetupArticle;
-import com.intermanage.backend.promotion.service.PromotionSetupService;
+import com.intermanage.backend.promotion.component.ArticleLookup;
 import com.intermanage.backend.stocktransfer.dto.StockTransferCreateRequest;
 import com.intermanage.backend.stocktransfer.dto.StockTransferDraft;
 import com.intermanage.backend.stocktransfer.dto.StockTransferResponse;
@@ -66,7 +65,7 @@ public class StockTransferService {
 
     private final StockTransferRepository transfers;
     private final StockTransferLineRepository lines;
-    private final PromotionSetupService articles;
+    private final ArticleLookup articles;
     private final ProductRepository products;
     private final AgentMacroService macros;
     private final AppUserRepository users;
@@ -77,7 +76,7 @@ public class StockTransferService {
     private final TransactionTemplate transaction;
 
     public StockTransferService(StockTransferRepository transfers, StockTransferLineRepository lines,
-            PromotionSetupService articles, ProductRepository products, AgentMacroService macros,
+            ArticleLookup articles, ProductRepository products, AgentMacroService macros,
             AppUserRepository users, StockTransferMapper mapper, TransferArticles matching,
             DocumentGratisArticleService gratis, LiveEvents live, TransactionTemplate transaction) {
         this.transfers = transfers;
@@ -491,22 +490,11 @@ public class StockTransferService {
         }
     }
 
-    /** Artykuł po ITM8 albo dowolnym jego EAN-ie (jak przy promocjach); krótki ITM8 ma pierwszeństwo. */
+    /** Artykuł po ITM8 albo dowolnym jego EAN-ie, też czekający na raport kartoteki. */
     private Article article(UUID storeId, String code) {
-        String digits = key(code);
-        List<PromotionSetupArticle> found = digits.isEmpty() ? List.of()
-                : articles.articles(storeId, List.of(digits)).stream()
-                        .filter(article -> article.itm8() != null && !article.draft()).toList();
-        PromotionSetupArticle match = found.stream().filter(one -> key(one.itm8()).equals(digits)).findFirst()
-                .or(() -> found.stream().findFirst())
-                .orElseThrow(() -> ApiException.notFound("W kartotece nie ma artykułu z kodem " + code));
-        Product product = products.findByStoreIdAndItm8(storeId, match.itm8())
-                .orElseThrow(() -> ApiException.notFound("W kartotece nie ma artykułu z kodem " + code));
-        if (product.getEan() == null || product.getEan().isBlank()) {
-            throw ApiException.conflict("Artykuł " + product.getName() + " nie ma w kartotece EAN-u");
-        }
-        BigDecimal price = match.lastPurchasePrice();
-        return new Article(product, price == null || price.signum() <= 0 ? null : price);
+        ArticleLookup.Found found = articles.find(storeId, code);
+        BigDecimal price = found.prices().lastPurchasePrice();
+        return new Article(found.product(), price == null || price.signum() <= 0 ? null : price);
     }
 
     private static String key(String code) {

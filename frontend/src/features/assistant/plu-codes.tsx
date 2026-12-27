@@ -40,6 +40,8 @@ export type PluCode = {
   withPluCard: boolean
   /** Zmiana samej Karty PLU artykułu, który ma już kod PLU: numer się nie zmienia. */
   textsOnly: boolean
+  /** Samo usunięcie kodu PLU, bez nowego. */
+  removePlu: boolean
   computer: string | null
   queuePosition: number | null
   createdAt: string
@@ -64,7 +66,13 @@ export type PluProposal = {
   section: string | null
   /** Numer PLU, którego Kartę PLU zmieniają same teksty; pusty = zakładanie kodu. */
   editedPlu?: string | null
+  /** Pola Karty PLU do wyczyszczenia. */
+  clear?: PluCardField[]
+  /** Numer PLU, który zostanie tylko usunięty. */
+  removedPlu?: string | null
 }
+
+type PluCardField = 'COMPOSITION' | 'PRODUCER' | 'STORAGE' | 'SHELF_LIFE'
 
 const path = (storeId: string) => `/stores/${storeId}/plu-codes`
 
@@ -80,14 +88,16 @@ function usePluCodeActions(storeId: string) {
       api<PluCode[]>(`${path(storeId)}/batch`, {
         method: 'POST',
         json: {
-          items: proposals.map(({ id, itm8, composition, producer, storage, shelfLifeDays, replacedPlu }) => ({
-            proposalId: id,
-            itm8,
-            composition,
-            producer,
-            storage,
-            shelfLifeDays,
-            replace: !!replacedPlu,
+          items: proposals.map((proposal) => ({
+            proposalId: proposal.id,
+            itm8: proposal.itm8,
+            composition: proposal.composition,
+            producer: proposal.producer,
+            storage: proposal.storage,
+            shelfLifeDays: proposal.shelfLifeDays,
+            replace: !!proposal.replacedPlu,
+            remove: !!proposal.removedPlu,
+            clear: proposal.clear ?? [],
           })),
         },
       }),
@@ -104,7 +114,7 @@ function usePluCodeActions(storeId: string) {
   const cancel = useMutation({
     mutationFn: (id: string) => api<PluCode>(`${path(storeId)}/${id}/cancel`, { method: 'POST' }),
     onSuccess: (request) =>
-      toast.success(request.textsOnly ? 'Anulowano zmianę Karty PLU' : 'Anulowano zakładanie kodu PLU', {
+      toast.success(CANCELLED[mode(request)], {
         description: request.name ?? undefined,
         action: { label: 'Przywróć', onClick: () => restore.mutate(request.id) },
       }),
@@ -126,6 +136,27 @@ export function PluTiles({ storeId, proposals }: { storeId: string; proposals: P
       {ordered.length > 1 && <PluGroupActions storeId={storeId} requests={ordered} />}
     </>
   )
+}
+
+type Mode = 'create' | 'texts' | 'remove'
+
+const mode = ({ textsOnly, removePlu }: PluCode): Mode => (removePlu ? 'remove' : textsOnly ? 'texts' : 'create')
+
+const CANCELLED: Record<Mode, string> = {
+  create: 'Anulowano zakładanie kodu PLU',
+  texts: 'Anulowano zmianę Karty PLU',
+  remove: 'Anulowano usunięcie kodu PLU',
+}
+const DONE: Record<Mode, string> = {
+  create: 'Kod PLU założony',
+  texts: 'Karta PLU zmieniona',
+  remove: 'Kod PLU usunięty',
+}
+const FAILED: Record<Mode, string> = { create: 'Nie założono', texts: 'Nie zmieniono', remove: 'Nie usunięto' }
+const RUNNING: Record<Mode, string> = {
+  create: 'Komputer sklepu zakłada kod PLU',
+  texts: 'Komputer sklepu zmienia Kartę PLU',
+  remove: 'Komputer sklepu usuwa kod PLU',
 }
 
 const TILE = 'rounded-lg bg-chat-in p-4 shadow-xs'
@@ -164,45 +195,58 @@ export function PluQuestion({
   const freeCode = proposals.some((proposal) => !proposal.scaleEan)
   const onlyReplaced = proposals.every((proposal) => proposal.replacedPlu)
   const onlyEdited = proposals.every((proposal) => proposal.editedPlu)
+  const onlyRemoved = proposals.every((proposal) => proposal.removedPlu)
   return (
     <QuestionPanel
       title={
-        onlyEdited
-          ? many
-            ? `Zmienić Karty PLU (${proposals.length})?`
-            : `Zmienić Kartę PLU ${proposals[0].editedPlu}?`
-          : onlyReplaced
-            ? `Usunąć ${many ? codeCount(proposals.length) : 'kod PLU'} i założyć od nowa?`
-            : many
-              ? `Założyć ${codeCount(proposals.length)}?`
-              : 'Założyć kod PLU?'
+        onlyRemoved
+          ? `Usunąć ${many ? codeCount(proposals.length) : `kod PLU ${proposals[0].removedPlu}`}?`
+          : onlyEdited
+            ? many
+              ? `Zmienić Karty PLU (${proposals.length})?`
+              : `Zmienić Kartę PLU ${proposals[0].editedPlu}?`
+            : onlyReplaced
+              ? `Usunąć ${many ? codeCount(proposals.length) : 'kod PLU'} i założyć od nowa?`
+              : many
+                ? `Założyć ${codeCount(proposals.length)}?`
+                : 'Założyć kod PLU?'
       }
       onDecline={onDecline}
       actions={
         canEdit && (
-          <Button loading={create.isPending} onClick={() => create.mutate(proposals)}>
-            {onlyEdited
+          <Button
+            variant={onlyRemoved ? 'destructive' : 'default'}
+            loading={create.isPending}
+            onClick={() => create.mutate(proposals)}
+          >
+            {onlyRemoved
               ? many
-                ? 'Tak, zmień wszystkie'
-                : 'Tak, zmień'
-              : onlyReplaced
-                ? 'Tak, usuń i załóż'
-                : many
-                  ? 'Tak, załóż wszystkie'
-                  : 'Tak, załóż'}
+                ? 'Tak, usuń wszystkie'
+                : 'Tak, usuń'
+              : onlyEdited
+                ? many
+                  ? 'Tak, zmień wszystkie'
+                  : 'Tak, zmień'
+                : onlyReplaced
+                  ? 'Tak, usuń i załóż'
+                  : many
+                    ? 'Tak, załóż wszystkie'
+                    : 'Tak, załóż'}
           </Button>
         )
       }
       note={
         !canEdit
-          ? `${onlyEdited ? 'Kartę PLU zmienia' : `${many ? 'Kody' : 'Kod'} PLU zakłada`} osoba z edycją Wprowadzania danych.`
-          : onlyEdited
-            ? 'Komputer sklepu wpisze w Mercalys tylko pokazane pola, reszta Karty PLU i numer PLU zostają. Na końcu wydrukuje oczekujące etykiety i wyśle ceny na kasy, więc waga dostanie nowe teksty.'
-            : onlyReplaced
-              ? 'Komputer sklepu odczyta skład, usunie stary kod PLU, założy nowy z tym samym składem, wydrukuje oczekujące etykiety i wyśle ceny na kasy. Numer może być inny, więc wymień cenówkę.'
-              : many
-                ? `Komputer sklepu ${freeCode ? 'dopnie wolne kody 24, ' : ''}założy kody PLU po kolei, ustawi sprzedaż na kilogramy, a na końcu raz wydrukuje oczekujące etykiety i wyśle ceny na kasy.`
-                : `Komputer sklepu ${freeCode ? 'dopnie artykułowi wolny kod 24, ' : ''}założy kod PLU w Mercalys, ustawi sprzedaż na kilogramy, wydrukuje oczekujące etykiety i wyśle ceny na kasy.`
+          ? `${onlyEdited ? 'Kartę PLU zmienia' : `${many ? 'Kody' : 'Kod'} PLU ${onlyRemoved ? 'usuwa' : 'zakłada'}`} osoba z edycją Wprowadzania danych.`
+          : onlyRemoved
+            ? 'Komputer sklepu usunie kod PLU w Mercalys i wyśle zmiany na kasy. Artykuł i kod 24 zostają, ale waga nie wydrukuje jego etykiety, dopóki nie dostanie nowego kodu PLU.'
+            : onlyEdited
+              ? 'Komputer sklepu zmieni w Mercalys tylko pokazane pola, reszta Karty PLU i numer PLU zostają. Na końcu wydrukuje oczekujące etykiety i wyśle ceny na kasy, więc waga dostanie nowe teksty.'
+              : onlyReplaced
+                ? 'Komputer sklepu odczyta skład, usunie stary kod PLU, założy nowy z tym samym składem, wydrukuje oczekujące etykiety i wyśle ceny na kasy. Numer może być inny, więc wymień cenówkę.'
+                : many
+                  ? `Komputer sklepu ${freeCode ? 'dopnie wolne kody 24, ' : ''}założy kody PLU po kolei, ustawi sprzedaż na kilogramy, a na końcu raz wydrukuje oczekujące etykiety i wyśle ceny na kasy.`
+                  : `Komputer sklepu ${freeCode ? 'dopnie artykułowi wolny kod 24, ' : ''}założy kod PLU w Mercalys, ustawi sprzedaż na kilogramy, wydrukuje oczekujące etykiety i wyśle ceny na kasy.`
       }
     >
       <div className={cn(many && 'divide-y rounded-lg border bg-background dark:bg-input/20')}>
@@ -211,9 +255,11 @@ export function PluQuestion({
             <ScaleLine ean={proposal.scaleEan} />
             <ArticleLine article={proposal} className="mt-2" />
             <p className="mt-1 text-sm">
-              {proposal.editedPlu
-                ? `Zmiana Karty PLU ${proposal.editedPlu}, numer zostaje`
-                : proposal.section && `Sekcja wagi ${proposal.section}`}
+              {proposal.removedPlu
+                ? `PLU ${proposal.removedPlu} zostanie usunięte, bez nowego`
+                : proposal.editedPlu
+                  ? `Zmiana Karty PLU ${proposal.editedPlu}, numer zostaje`
+                  : proposal.section && `Sekcja wagi ${proposal.section}`}
               {proposal.replacedPlu && (
                 <strong className="font-semibold text-amber-900 dark:text-amber-200">
                   {proposal.section && ' · '}PLU {proposal.replacedPlu} zostanie usunięte
@@ -295,7 +341,7 @@ function PluGroupActions({ storeId, requests }: { storeId: string; requests: Plu
   const { retry } = usePluCodeActions(storeId)
   const labels = useCreateLabels(storeId)
   const failed = requests.filter((request) => request.status === 'FAILED')
-  const done = requests.filter((request) => request.status === 'DONE' && !request.textsOnly)
+  const done = requests.filter((request) => request.status === 'DONE' && mode(request) === 'create')
   const canRetry = canEdit && failed.length > 1
   if (!canRetry && done.length < 2) return null
   return (
@@ -321,11 +367,16 @@ function PluGroupActions({ storeId, requests }: { storeId: string; requests: Plu
 
 /** Teksty, które trafią na Kartę PLU: osoba sprawdza je przed zatwierdzeniem. */
 function LabelTexts({ proposal }: { proposal: PluProposal }) {
+  if (proposal.removedPlu) return null
+  const cleared = (field: PluCardField) => (proposal.clear?.includes(field) ? 'zostanie wyczyszczone' : null)
   const texts = [
-    { label: 'Skład', value: proposal.composition },
-    { label: 'Producent', value: proposal.producer },
-    { label: 'Przechowywanie', value: proposal.storage },
-    { label: 'Termin spożycia', value: proposal.shelfLifeDays ? `${proposal.shelfLifeDays} dni` : null },
+    { label: 'Skład', value: proposal.composition ?? cleared('COMPOSITION') },
+    { label: 'Producent', value: proposal.producer ?? cleared('PRODUCER') },
+    { label: 'Przechowywanie', value: proposal.storage ?? cleared('STORAGE') },
+    {
+      label: 'Termin spożycia',
+      value: proposal.shelfLifeDays ? `${proposal.shelfLifeDays} dni` : cleared('SHELF_LIFE'),
+    },
   ].filter((text) => text.value)
   if (texts.length === 0) {
     return (
@@ -355,16 +406,17 @@ const TONES: Record<Tone, string> = {
   done: 'bg-emerald-200 text-emerald-950 dark:bg-emerald-900/70 dark:text-emerald-100',
 }
 
-function statusOf({ status, queuePosition, newScaleCode, textsOnly }: PluCode): {
+function statusOf(request: PluCode): {
   tone: Tone
   icon: LucideIcon
   label: string
 } {
+  const { status, queuePosition, newScaleCode } = request
   switch (status) {
     case 'DONE':
-      return { tone: 'done', icon: CircleCheckIcon, label: textsOnly ? 'Karta PLU zmieniona' : 'Kod PLU założony' }
+      return { tone: 'done', icon: CircleCheckIcon, label: DONE[mode(request)] }
     case 'FAILED':
-      return { tone: 'failed', icon: CircleAlertIcon, label: textsOnly ? 'Nie zmieniono' : 'Nie założono' }
+      return { tone: 'failed', icon: CircleAlertIcon, label: FAILED[mode(request)] }
     case 'CANCELLED':
       return { tone: 'waiting', icon: CircleAlertIcon, label: 'Anulowane' }
     case 'LINKING':
@@ -377,7 +429,7 @@ function statusOf({ status, queuePosition, newScaleCode, textsOnly }: PluCode): 
       return {
         tone: 'working',
         icon: LoaderCircleIcon,
-        label: textsOnly ? 'Komputer sklepu zmienia Kartę PLU' : 'Komputer sklepu zakłada kod PLU',
+        label: RUNNING[mode(request)],
       }
     default:
       return {
@@ -492,6 +544,7 @@ function useCreateLabels(storeId: string) {
 /** Numer PLU i cenówka z kodem 24; pytanie o nią jest też nad polem tekstu. Po zmianie Karty PLU sam numer. */
 function PluDone({ storeId, request }: { storeId: string; request: PluCode }) {
   const { saving, created, create } = useCreateLabels(storeId)
+  if (request.removePlu) return null
   if (request.textsOnly) {
     return request.pluCode ? (
       <p className="flex items-center gap-1.5">

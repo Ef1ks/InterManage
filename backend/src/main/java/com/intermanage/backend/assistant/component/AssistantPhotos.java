@@ -3,6 +3,7 @@ package com.intermanage.backend.assistant.component;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 import org.slf4j.Logger;
@@ -20,8 +21,9 @@ import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.plucard.component.LabelBarcodes;
 
 /**
- * Zdjęcia produktów i skany (PDF) w rozmowie z asystentem: sprawdzenie pliku, odczyt modelu jako tekst, zapis
- * i pokazanie. PDF to zawsze dokument, więc odczytu etykiety nie ma.
+ * Zdjęcia produktów, skany (PDF) i inne pliki w rozmowie z asystentem: sprawdzenie pliku, odczyt modelu jako tekst,
+ * zapis i pokazanie. PDF to zawsze dokument, więc odczytu etykiety nie ma, a Excel, Word i CSV są od razu tekstem
+ * ({@link AssistantFiles}).
  */
 @Component
 public class AssistantPhotos {
@@ -41,33 +43,36 @@ public class AssistantPhotos {
     public record Prepared(AssistantPhotoReader.Photo photo, String reading) {
     }
 
-    public record Stored(String contentType, byte[] content, String redirectUrl) {
+    /** {@code downloadName}: plik do zapisania na dysku, a nie do pokazania w przeglądarce. */
+    public record Stored(String contentType, byte[] content, String redirectUrl, String downloadName) {
     }
 
     private final AssistantPhotoReader reader;
     private final AssistantPhotoRepository photos;
     private final PrivateObjectStorage storage;
+    private final AssistantFiles converter;
 
     public AssistantPhotos(AssistantPhotoReader reader, AssistantPhotoRepository photos,
-            PrivateObjectStorage storage) {
+            PrivateObjectStorage storage, AssistantFiles converter) {
+        this.converter = converter;
         this.reader = reader;
         this.photos = photos;
         this.storage = storage;
     }
 
-    /** Pliki z żądania: tylko JPG, PNG, WEBP i PDF po pierwszych bajtach. */
-    public static List<AssistantPhotoReader.Photo> files(List<MultipartFile> files) {
+    /** Pliki z żądania, rozpoznane po zawartości; ZIP i wielostronicowy TIFF liczą się jako kilka. */
+    public List<AssistantPhotoReader.Photo> files(List<MultipartFile> files) {
         if (files.size() > LIMIT) {
             throw ApiException.badRequest("Do pytania można dodać najwyżej " + LIMIT + " plików");
         }
         List<AssistantPhotoReader.Photo> result = new ArrayList<>();
         for (MultipartFile file : files) {
             byte[] content = ScanFiles.content(file);
-            String type = ScanFiles.contentType(content);
-            if (type == null) {
-                throw ApiException.badRequest("Zdjęcie musi być plikiem JPG, PNG albo WEBP, a skan także PDF");
-            }
-            result.add(new AssistantPhotoReader.Photo(content, type));
+            result.addAll(converter.read(file.getOriginalFilename(), content));
+        }
+        if (result.size() > LIMIT) {
+            throw ApiException.badRequest("Razem to " + result.size() + " plików i stron, a do pytania można dodać "
+                    + "najwyżej " + LIMIT);
         }
         if (result.stream().mapToLong(photo -> photo.content().length).sum() > MAX_TOTAL_BYTES) {
             throw ApiException.badRequest("Pliki są za duże (razem najwyżej 12 MB)");
@@ -80,7 +85,7 @@ public class AssistantPhotos {
         if (files.isEmpty()) {
             return List.of();
         }
-        List<AssistantPhotoReader.Photo> images = files.stream().filter(file -> !isPdf(file)).toList();
+        List<AssistantPhotoReader.Photo> images = files.stream().filter(AssistantPhotos::isImage).toList();
         List<AssistantPhotoReader.Reading> readings = List.of();
         try {
             readings = images.isEmpty() ? List.of() : reader.read(images);
@@ -92,6 +97,10 @@ public class AssistantPhotos {
         for (AssistantPhotoReader.Photo file : files) {
             if (isPdf(file)) {
                 result.add(new Prepared(file, PDF_READING));
+                continue;
+            }
+            if (file.text() != null) {
+                result.add(new Prepared(file, "plik „" + file.name() + "”, treść:\n" + file.text()));
                 continue;
             }
             // Inna liczba odczytów niż zdjęć: nie wiadomo, który jest którego zdjęcia.
@@ -115,6 +124,15 @@ public class AssistantPhotos {
 
     public static boolean isPdf(AssistantPhotoReader.Photo file) {
         return PDF.equals(file.contentType());
+    }
+
+    public static boolean isImage(AssistantPhotoReader.Photo file) {
+        return file.contentType().startsWith("image/");
+    }
+
+    /** Zdjęcie, które pokaże każda przeglądarka; HEIC z iPhone'a jest plikiem do pobrania. */
+    public static boolean isShown(String contentType) {
+        return contentType.startsWith("image/") && !AssistantFiles.HEIC.equals(contentType);
     }
 
     /** Odczyt jako tekst dla modelu: kody ze złą cyfrą kontrolną są zaznaczone, bo model myli cyfry. */
@@ -151,7 +169,7 @@ public class AssistantPhotos {
                 keys.add(null);
                 continue;
             }
-            String key = KEY_PREFIX + storeId + "/" + UUID.randomUUID() + extension(photo.photo().contentType());
+            String key = KEY_PREFIX + storeId + "/" + UUID.randomUUID() + extension(photo.photo());
             try {
                 storage.put(key, photo.photo().contentType(), photo.photo().content());
             } catch (ObjectStorage.ObjectStorageException e) {
@@ -169,7 +187,7 @@ public class AssistantPhotos {
         for (int i = 0; i < prepared.size(); i++) {
             AssistantPhotoReader.Photo photo = prepared.get(i).photo();
             ids.add(photos.save(new AssistantPhoto(messageId, i, photo.contentType(), photo.content().length,
-                    keys.get(i), keys.get(i) == null ? photo.content() : null, prepared.get(i).reading())).getId());
+                    photo.name(), keys.get(i), keys.get(i) == null ? photo.content() : null, prepared.get(i).reading())).getId());
         }
         return ids;
     }
@@ -177,22 +195,26 @@ public class AssistantPhotos {
     public Stored find(UUID storeId, UUID userId, UUID photoId) {
         AssistantPhoto photo = photos.findOwn(storeId, userId, photoId)
                 .orElseThrow(() -> ApiException.notFound("Nie znaleziono zdjęcia"));
+        String download = isShown(photo.getContentType()) || PDF.equals(photo.getContentType()) ? null
+                : photo.getFileName() == null ? "plik" : photo.getFileName();
         if (photo.getStorageKey() == null) {
-            return new Stored(photo.getContentType(), photo.getContent(), null);
+            return new Stored(photo.getContentType(), photo.getContent(), null, download);
         }
         if (!storage.enabled()) {
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "Serwer nie ma połączenia z plikami zdjęć");
         }
         return new Stored(photo.getContentType(), null,
-                storage.signedUrl(photo.getStorageKey(), URL_VALIDITY, null));
+                storage.signedUrl(photo.getStorageKey(), URL_VALIDITY, download), download);
     }
 
-    private static String extension(String contentType) {
-        return switch (contentType) {
+    private static String extension(AssistantPhotoReader.Photo photo) {
+        return switch (photo.contentType()) {
             case "image/png" -> ".png";
             case "image/webp" -> ".webp";
             case PDF -> ".pdf";
-            default -> ".jpg";
+            case "image/jpeg" -> ".jpg";
+            default -> photo.name() != null && photo.name().matches(".*\\.[A-Za-z0-9]{1,5}")
+                    ? photo.name().substring(photo.name().lastIndexOf('.')).toLowerCase(Locale.ROOT) : ".bin";
         };
     }
 }

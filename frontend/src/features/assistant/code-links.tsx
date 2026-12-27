@@ -48,6 +48,8 @@ export type ProductCodeLink = {
   articleQueued: boolean
   /** Artykuł założony po ostatnim raporcie kartoteki: `itm8` to na razie jego EAN. */
   newArticle: boolean
+  /** Zlecenie usuwa kod z artykułu, a nie dopina. */
+  removal: boolean
   createdBy: string | null
   createdAt: string
   doneAt: string | null
@@ -69,6 +71,9 @@ export type CodeProposal = {
   movedFrom: string | null
   /** Artykuł założony po ostatnim raporcie kartoteki: `itm8` to na razie jego EAN. */
   newArticle: boolean | null
+  /** Kod ma zniknąć z artykułu; `newPriority` to kod, na który przejdzie priorytet. */
+  removal?: boolean | null
+  newPriority?: string | null
   link: ProductCodeLink | null
 }
 
@@ -79,6 +84,7 @@ type CodeToLink = {
   salePack: number | null
   priceFactor: number | null
   moved: boolean
+  removal?: boolean
 }
 
 /** Opis kodu: obniżka kodu promocyjnego, opakowanie inne niż 1, brak kaucji, artykuł wskazany ręcznie. */
@@ -89,6 +95,9 @@ const discount = (factor: number) => Math.round((1 - factor) * 100)
 const packLabel = (pack: number) => pack.toLocaleString('pl-PL', { maximumFractionDigits: 3 })
 
 const path = (storeId: string) => `/stores/${storeId}/product-code-links`
+
+const verb = (links: ProductCodeLink[]) =>
+  links.every(({ removal }) => removal) ? 'usuwa' : links.some(({ removal }) => removal) ? 'zmienia' : 'dopina'
 
 const codeCount = (count: number) => `${count} ${plural(count, 'kod', 'kody', 'kodów')}`
 
@@ -115,9 +124,12 @@ function useCodeLinkActions(storeId: string) {
           description: failed.failure ?? undefined,
         })
       } else if (links.length === 1) {
-        toast.success('Komputer sklepu dopina kod', { description: `${links[0].ean} → ${links[0].name}` })
+        const [link] = links
+        toast.success(link.removal ? 'Komputer sklepu usuwa kod' : 'Komputer sklepu dopina kod', {
+          description: link.removal ? `${link.ean} z ${link.name}` : `${link.ean} → ${link.name}`,
+        })
       } else {
-        toast.success(`Komputer sklepu dopina ${codeCount(links.length)} jednym makrem`)
+        toast.success(`Komputer sklepu ${verb(links)} ${codeCount(links.length)} jednym makrem`)
       }
     },
     onError: showError,
@@ -131,7 +143,7 @@ function useCodeLinkActions(storeId: string) {
     onSuccess: (links) => {
       const failed = links.find((link) => link.status === 'FAILED')
       if (failed) toast.error('Makro nie ruszyło', { description: failed.failure ?? undefined })
-      else toast.success(`Komputer sklepu dopina ${codeCount(links.length)} jednym makrem`)
+      else toast.success(`Komputer sklepu ${verb(links)} ${codeCount(links.length)} jednym makrem`)
     },
     onError: showError,
   })
@@ -142,8 +154,8 @@ function useCodeLinkActions(storeId: string) {
   const cancel = useMutation({
     mutationFn: (link: ProductCodeLink) => api<void>(`${path(storeId)}/${link.id}`, { method: 'DELETE' }),
     onSuccess: (_, link) =>
-      toast.success('Anulowano dopięcie kodu', {
-        description: `${link.ean} → ${link.name}`,
+      toast.success(link.removal ? 'Anulowano usunięcie kodu' : 'Anulowano dopięcie kodu', {
+        description: link.removal ? `${link.ean} z ${link.name}` : `${link.ean} → ${link.name}`,
         action: { label: 'Przywróć', onClick: () => restore.mutate(link.id) },
       }),
     onError: showError,
@@ -161,8 +173,11 @@ type CodeGroup = { ean: string; proposals: CodeProposal[] }
 /** Propozycje tego samego kodu razem: osoba wybiera z nich jeden artykuł. */
 function byCode(proposals: CodeProposal[]): CodeGroup[] {
   const groups = new Map<string, CodeProposal[]>()
-  proposals.forEach((proposal) => groups.set(proposal.ean, [...(groups.get(proposal.ean) ?? []), proposal]))
-  return [...groups.entries()].map(([ean, group]) => ({ ean, proposals: group }))
+  proposals.forEach((proposal) => {
+    const key = proposal.removal ? `${proposal.ean} ${proposal.itm8}` : proposal.ean
+    groups.set(key, [...(groups.get(key) ?? []), proposal])
+  })
+  return [...groups.values()].map((group) => ({ ean: group[0].ean, proposals: group }))
 }
 
 /** Zatwierdzone kody w rozmowie ze stanem dopięcia; pytanie o niezatwierdzone jest nad polem tekstu. */
@@ -174,7 +189,7 @@ export function CodeTiles({ storeId, proposals }: { storeId: string; proposals: 
   return (
     <>
       {linked.map((group) => (
-        <LinkedCode key={group.ean} storeId={storeId} {...group} />
+        <LinkedCode key={`${group.ean}-${group.link.removal}`} storeId={storeId} {...group} />
       ))}
       <RetryAllCodes storeId={storeId} links={linked.map(({ link }) => link)} />
     </>
@@ -211,7 +226,7 @@ function LinkedCode({
   const actions = useCodeLinkActions(storeId)
   const own = proposals.find((proposal) => proposal.itm8 === link.itm8)
   return (
-    <section aria-label={`Dopięcie kodu ${ean}`} className={TILE}>
+    <section aria-label={`${link.removal ? 'Usunięcie' : 'Dopięcie'} kodu ${ean}`} className={TILE}>
       <CodeLine ean={ean} traits={{ ...link, manual: own?.manual }} />
       {own ? (
         <ArticleLine article={own} className="mt-2" />
@@ -345,6 +360,70 @@ export function CodeQuestion({
   )
 }
 
+/** „Usunąć kod?” nad polem tekstu: wszystkie kody odpowiedzi jednym „Tak”, artykuły zostają. */
+export function CodeRemovalQuestion({
+  storeId,
+  proposals,
+  onDecline,
+}: {
+  storeId: string
+  proposals: CodeProposal[]
+  onDecline: () => void
+}) {
+  const canEdit = useCan('DATA_ENTRY', 'EDIT')
+  const { create } = useCodeLinkActions(storeId)
+  const many = proposals.length > 1
+  return (
+    <QuestionPanel
+      title={many ? `Usunąć ${codeCount(proposals.length)} EAN?` : 'Usunąć kod EAN?'}
+      onDecline={onDecline}
+      actions={
+        canEdit && (
+          <Button
+            variant="destructive"
+            loading={create.isPending}
+            onClick={() =>
+              create.mutate(
+                proposals.map(({ itm8, ean }) => ({
+                  itm8,
+                  ean,
+                  noDeposit: false,
+                  salePack: null,
+                  priceFactor: null,
+                  moved: false,
+                  removal: true,
+                })),
+              )
+            }
+          >
+            {many ? 'Tak, usuń wszystkie' : 'Tak, usuń'}
+          </Button>
+        )
+      }
+      note={
+        canEdit
+          ? `Komputer sklepu usunie ${many ? 'kody' : 'kod'} w Mercalys i wyśle zmiany na kasy. ${many ? 'Artykuły zostają' : 'Artykuł zostaje'}, a usunięty kod przestanie się czytać.`
+          : `${many ? 'Kody' : 'Kod'} usuwa osoba z edycją Wprowadzania danych.`
+      }
+    >
+      <div className={cn(many && 'divide-y rounded-lg border bg-background dark:bg-input/20')}>
+        {proposals.map((proposal) => (
+          <div key={`${proposal.itm8}-${proposal.ean}`} className={cn(many && 'px-3 py-2.5')}>
+            <CodeLine ean={proposal.ean} traits={{ noDeposit: false }} />
+            <ArticleLine article={proposal} className="mt-2" />
+            {proposal.newPriority && (
+              <p className="mt-2 text-sm">
+                To kod priorytetowy. Priorytet przejdzie na{' '}
+                <strong className="font-semibold tabular-nums">{proposal.newPriority}</strong>.
+              </p>
+            )}
+          </div>
+        ))}
+      </div>
+    </QuestionPanel>
+  )
+}
+
 /** Kod przenoszony z innego artykułu: zatwierdzający ma wiedzieć, skąd zniknie. */
 function MovedFrom({ proposal }: { proposal: CodeProposal }) {
   return proposal.movedFrom ? (
@@ -432,18 +511,18 @@ function statusOf(link: ProductCodeLink): { tone: Tone; icon: LucideIcon; label:
       return {
         tone: 'done',
         icon: CircleCheckIcon,
-        label: link.confirmed ? 'Kod jest przy artykule' : 'Kod dopięty',
+        label: link.removal ? 'Kod usunięty' : link.confirmed ? 'Kod jest przy artykule' : 'Kod dopięty',
       }
     case 'FAILED':
-      return { tone: 'failed', icon: CircleAlertIcon, label: 'Nie dopięto' }
+      return { tone: 'failed', icon: CircleAlertIcon, label: link.removal ? 'Nie usunięto' : 'Nie dopięto' }
     case 'NO_ARTICLE':
       return link.articleQueued && !link.failure
         ? { tone: 'working', icon: LoaderCircleIcon, label: 'Komputer sklepu zakłada artykuł' }
         : { tone: 'failed', icon: PackagePlusIcon, label: 'Artykułu nie ma w Mercalys' }
     default:
       return link.inMacro
-        ? { tone: 'working', icon: LoaderCircleIcon, label: 'Komputer sklepu dopina kod' }
-        : { tone: 'waiting', icon: ClockIcon, label: 'Czeka na dopięcie' }
+        ? { tone: 'working', icon: LoaderCircleIcon, label: `Komputer sklepu ${verb([link])} kod` }
+        : { tone: 'waiting', icon: ClockIcon, label: link.removal ? 'Czeka na usunięcie' : 'Czeka na dopięcie' }
   }
 }
 
@@ -479,7 +558,7 @@ function LinkState({
   const [articleOpen, setArticleOpen] = useState(false)
   const { retry, cancel, done } = actions
   const busy = retry.isPending || cancel.isPending || done.isPending
-  const needsArticle = link.status === 'NO_ARTICLE' && (!link.articleQueued || link.failure !== null)
+  const needsArticle = !link.removal && link.status === 'NO_ARTICLE' && (!link.articleQueued || link.failure !== null)
   return (
     <div className={cn('grid gap-2', className)}>
       <div className="flex flex-wrap items-center gap-2">
@@ -502,7 +581,7 @@ function LinkState({
         )}
         {canEdit && (link.status === 'FAILED' || link.status === 'WAITING') && (
           <Button size="sm" variant="ghost" disabled={busy} onClick={() => done.mutate({ id: link.id, value: true })}>
-            Dopięte ręcznie
+            {link.removal ? 'Usunięte ręcznie' : 'Dopięte ręcznie'}
           </Button>
         )}
         {canEdit && link.status === 'DONE' && !link.confirmed && (
@@ -516,7 +595,7 @@ function LinkState({
           </Button>
         )}
       </div>
-      {link.status === 'NO_ARTICLE' && !link.failure && !link.articleQueued && (
+      {!link.removal && link.status === 'NO_ARTICLE' && !link.failure && !link.articleQueued && (
         <p className="text-sm text-muted-foreground">
           Karta artykułu w Mercalys jest pusta. Załóż artykuł, a komputer sklepu od razu dopnie kod.
         </p>
@@ -547,10 +626,10 @@ export function CodeLinksDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Kody do dopięcia</DialogTitle>
+          <DialogTitle>Zmiany kodów EAN</DialogTitle>
           <DialogDescription>
-            Kod dopina w Mercalys komputer sklepu zaraz po zatwierdzeniu. Kod, który przyjdzie z raportem multikodów,
-            oznaczy się jako będący przy artykule.
+            Kod dopina albo usuwa w Mercalys komputer sklepu zaraz po zatwierdzeniu. Kod, który przyjdzie z raportem
+            multikodów, oznaczy się jako będący przy artykule.
           </DialogDescription>
         </DialogHeader>
         {links.isPending ? (

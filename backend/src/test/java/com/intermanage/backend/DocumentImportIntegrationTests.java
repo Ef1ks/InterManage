@@ -489,7 +489,7 @@ class DocumentImportIntegrationTests {
         mvc.perform(get(url(store, "/pz/period-report")).param("from", "2026-10-21").param("to", "2026-10-20")
                         .cookie(owner))
                 .andExpect(status().isBadRequest());
-        mvc.perform(get(url(store, "/pz/period-report")).param("from", "2025-01-01").param("to", "2026-10-21")
+        mvc.perform(get(url(store, "/pz/period-report")).param("from", "2020-01-01").param("to", "2026-10-21")
                         .cookie(owner))
                 .andExpect(status().isBadRequest());
 

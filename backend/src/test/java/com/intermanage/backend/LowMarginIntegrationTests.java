@@ -158,7 +158,7 @@ class LowMarginIntegrationTests {
                 .andExpect(jsonPath("$.deliveries[*].lines[*].itm8", containsInAnyOrder(ON_THRESHOLD, OLD)));
         mvc.perform(get(url()).cookie(owner))
                 .andExpect(jsonPath("$.deliveries[*].lines[*].itm8", containsInAnyOrder(ON_THRESHOLD)));
-        mvc.perform(get(url() + "?days=366").cookie(owner)).andExpect(status().isBadRequest());
+        mvc.perform(get(url() + "?days=1828").cookie(owner)).andExpect(status().isBadRequest());
         mvc.perform(put(url() + "/settings").cookie(owner).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"lowGap\":-1,\"highGap\":15}"))
                 .andExpect(status().isBadRequest());

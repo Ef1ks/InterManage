@@ -12,7 +12,7 @@
 - **Stan** (`PluCardResponse.status`, telefon odświeża co 3-4 s, póki coś trwa): `TO_CONFIRM`, `WAITING` (kolejka albo odliczanie, z powodem), `RUNNING`, `FAILED` (wynik makra), `LABELS`, `DONE`, `LABELS_FAILED`, `CANCELLED`. `POST .../{id}/cancel` anuluje też makro, które nie ruszyło (działające: 409), `POST .../{id}/restore` przywraca kartę i jej makro do kolejki. `GET ...` = ostatnie 20 kart sklepu.
 - Testy: `PluCardMacroTests` (tekst, makro), `PluCardIntegrationTests` (pewny odczyt → makro → etykiety, niepewny → wybór, anulowanie, kod z etykiety przed propozycjami AI, kod producenta z multikodów, wyszukiwarka po kodzie; odczyt AI podmieniony).
 
-Kod PLU na prośbę w asystencie (`PluCodeService`, wolny kod 24 i to samo makro Karty PLU) opisuje `asystent-ai.md`.
+Kod PLU na prośbę w asystencie (`PluCodeService`, wolny kod 24 i to samo makro Karty PLU), usunięcie PLU i czyszczenie Karty PLU opisuje `asystent-ai.md`.
 
 ## PLU na kodach priorytetowych (rejony 32 i 33)
 

@@ -469,7 +469,7 @@ class PurchasePriceComparisonIntegrationTests {
         String base = "/api/stores/" + ours + "/reports/purchase-prices?from=" + today.minusDays(10) + "&to=" + today;
         mvc.perform(get(base + "&stores=" + UUID.randomUUID()).cookie(owner))
                 .andExpect(status().isForbidden());
-        mvc.perform(get("/api/stores/" + ours + "/reports/purchase-prices?from=" + today.minusDays(400) + "&to="
+        mvc.perform(get("/api/stores/" + ours + "/reports/purchase-prices?from=" + today.minusDays(2000) + "&to="
                         + today).cookie(owner))
                 .andExpect(status().isBadRequest());
     }

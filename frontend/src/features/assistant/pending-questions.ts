@@ -128,10 +128,14 @@ export function pendingQuestions(messages: AssistantMessage[]): PendingQuestion[
     }
     const codes = fresh(
       message.codeProposals,
-      (proposal) => `code:${proposal.ean}`,
+      (proposal) => (proposal.removal ? `remove:${proposal.itm8}:${proposal.ean}` : `code:${proposal.ean}`),
       (proposal) => !proposal.link,
     )
-    if (codes.length > 0 && open('CODES')) result.push({ messageId, kind: 'CODES', proposals: codes })
+    // Dopięcie i usunięcie to osobne pytania, także gdy przyszły w jednej odpowiedzi.
+    const [removals, links] = [codes.filter(({ removal }) => removal), codes.filter(({ removal }) => !removal)]
+    for (const proposals of [removals, links]) {
+      if (proposals.length > 0 && open('CODES')) result.push({ messageId, kind: 'CODES', proposals })
+    }
     const articles = fresh(
       message.articleProposals,
       (proposal) => `article:${proposal.ean ?? `${proposal.name} ${proposal.brand ?? ''}`}`,
@@ -150,6 +154,7 @@ export function pendingQuestions(messages: AssistantMessage[]): PendingQuestion[
       (request) =>
         request.status === 'DONE' &&
         !request.textsOnly &&
+        !request.removePlu &&
         Date.now() - new Date(request.createdAt).getTime() < LABELS_WINDOW_MS,
     )
     if (done.length > 0 && open('LABELS') && !requests.some(({ status }) => IN_PROGRESS.has(status))) {

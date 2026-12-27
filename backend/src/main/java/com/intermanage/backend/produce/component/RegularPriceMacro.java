@@ -8,6 +8,7 @@ import java.util.List;
 
 import com.intermanage.backend.agent.component.PendingLabelsMacro;
 import com.intermanage.backend.importguide.component.ReportSaveMacro;
+import com.intermanage.backend.product.component.PendingProduct;
 
 /**
  * Cena zwykła artykułów w trwającej promocji, składana przez serwer: plik zmiany cen ich nie obejmuje, więc taryfa
@@ -126,7 +127,13 @@ public final class RegularPriceMacro {
         String price = amount.setScale(2, RoundingMode.HALF_UP).toPlainString().replace('.', ',');
         out.add(web("WEBWAIT", EAN_FIELD, "", PAGE_TIMEOUT_MS));
         out.add(web("WEBKEY", EAN_FIELD, "^a" + ean + "{Enter}"));
-        out.add(web("WEBVALUE", ITM8_FIELD, "^0*" + itm8.replaceFirst("^0+", "") + "$", PAGE_TIMEOUT_MS));
+        if (PendingProduct.isPending(itm8, ean)) {
+            // Artykuł sprzed raportu kartoteki: ITM8 nieznany, karta musi pokazać jego EAN.
+            out.add(web("WEBVALUE", ITM8_FIELD, "^0*[1-9]\\d*$", PAGE_TIMEOUT_MS));
+            out.add(web("WEBVALUE", EAN_FIELD, "^0*" + ean.replaceFirst("^0+", "") + "$", PAGE_TIMEOUT_MS));
+        } else {
+            out.add(web("WEBVALUE", ITM8_FIELD, "^0*" + itm8.replaceFirst("^0+", "") + "$", PAGE_TIMEOUT_MS));
+        }
         out.add(web("WEBCLICK", SALES_TARIFFS));
         out.add(web("WEBWAIT", DATE_FROM, "", PAGE_TIMEOUT_MS));
         out.add(web("WEBKEY", DATE_FROM, "^a" + mercalysDate(from) + "{Tab}"));

@@ -616,6 +616,7 @@ public interface DataEntryCatalogRepository extends Repository<Product, UUID> {
                 select c.ean from product_codes c where c.store_id = :storeId
                 union all
                 select l.ean from product_code_links l where l.store_id = :storeId and l.cancelled_at is null
+                  and not l.removal
                 union all
                 select pe.ean from product_eans pe join products p on p.id = pe.product_id and p.store_id = :storeId
                 union all

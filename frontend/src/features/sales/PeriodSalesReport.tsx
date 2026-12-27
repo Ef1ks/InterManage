@@ -37,7 +37,7 @@ import {
   ReportStats,
   ReportToolbar,
 } from '@/features/sales/report-layout'
-import { dayCount, daysLabel, formatRange, PERIOD_MODES, PERIOD_SALES_MAX_DAYS } from '@/features/sales/periods'
+import { dayCount, daysLabel, formatRange, PERIOD_MODES } from '@/features/sales/periods'
 import { ChartButton, FilterGroup, formatPercent, nomenclatureName, StatTile } from '@/features/sales/report-parts'
 import {
   lastCompleteDay,
@@ -181,7 +181,6 @@ export function PeriodSalesReport({ storeId }: { storeId: string }) {
     lastDate: lastSaleDate,
     defaultMode: 'month',
     customDays: 30,
-    maxDays: PERIOD_SALES_MAX_DAYS,
   })
   const { mode, customError, range } = period
 

@@ -1,7 +1,7 @@
-import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { Fragment, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react'
 
-import { addDays, parseIsoDate, toIsoDate, todayIso } from '@/lib/dates'
+import { addDays, isoWeek, parseIsoDate, toIsoDate, todayIso } from '@/lib/dates'
 import { cn } from '@/lib/utils'
 
 const WEEKDAYS = ['Pn', 'Wt', 'Śr', 'Cz', 'Pt', 'So', 'Nd']
@@ -28,7 +28,8 @@ type View = 'days' | 'months' | 'years'
 
 /**
  * Kalendarz w barwach marki: wybrany dzień na czerwieni Intermarché, dzisiejszy oznaczony kropką.
- * Tydzień od poniedziałku, polskie nazwy. W nagłówku klik w miesiąc daje siatkę miesięcy, a klik w rok siatkę lat
+ * Tydzień od poniedziałku, polskie nazwy, po lewej numer tygodnia (ISO).
+ * W nagłówku klik w miesiąc daje siatkę miesięcy, a klik w rok siatkę lat
  * (wybrany rok przechodzi do miesięcy). Klawiatura: strzałki (dzień/tydzień), PageUp/PageDown (miesiąc),
  * Home/End (początek/koniec tygodnia), Enter lub spacja wybiera.
  */
@@ -103,7 +104,7 @@ export function Calendar({ value, onChange, min, max, className }: CalendarProps
         : { label: 'Późniejsze lata', disabled: false, go: () => setYearsFrom(yearsFrom + 12) }
 
   return (
-    <div className={cn('w-72 select-none', className)}>
+    <div className={cn('w-76 select-none', className)}>
       <div className="mb-3 flex items-center justify-between gap-2 px-1">
         <div aria-live="polite" className="-mx-1.5 flex items-center gap-0.5">
           {view === 'years' ? (
@@ -181,8 +182,16 @@ export function Calendar({ value, onChange, min, max, className }: CalendarProps
         role="grid"
         ref={gridRef}
         onKeyDown={onKeyDown}
-        className={cn('grid grid-cols-7 gap-y-1', view !== 'days' && 'hidden')}
+        className={cn('grid grid-cols-[1.75rem_repeat(7,minmax(0,1fr))] gap-y-1', view !== 'days' && 'hidden')}
       >
+        <div
+          role="columnheader"
+          aria-label="Numer tygodnia"
+          title="Numer tygodnia"
+          className="pb-1 text-center text-xs text-faint-foreground"
+        >
+          Tyg.
+        </div>
         {WEEKDAYS.map((weekday, index) => (
           <div
             key={weekday}
@@ -192,42 +201,56 @@ export function Calendar({ value, onChange, min, max, className }: CalendarProps
             {weekday}
           </div>
         ))}
-        {days.map((day) => {
+        {days.map((day, index) => {
           const inMonth = monthStart(day) === month
           const selected = day === value
           const disabled = isDisabled(day)
           return (
-            <button
-              key={day}
-              type="button"
-              role="gridcell"
-              data-day={day}
-              tabIndex={day === focused ? 0 : -1}
-              aria-selected={selected}
-              aria-current={day === today ? 'date' : undefined}
-              aria-label={dayLabel.format(parseIsoDate(day))}
-              disabled={disabled}
-              onClick={() => {
-                setFocused(day)
-                onChange(day)
-              }}
-              className={cn(
-                'relative mx-auto flex size-9 items-center justify-center rounded-full text-sm tabular-nums transition-[background-color,color,transform] duration-150 ease-out outline-none',
-                'hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 active:scale-95 motion-reduce:active:scale-100',
-                !inMonth && 'text-muted-foreground/60',
-                disabled && 'pointer-events-none text-muted-foreground/35 line-through decoration-muted-foreground/30',
-                selected &&
-                  'bg-brand font-semibold text-brand-foreground shadow-[0_2px_8px_-2px_var(--brand)] hover:bg-brand',
+            <Fragment key={day}>
+              {index % 7 === 0 && (
+                <div
+                  role="rowheader"
+                  aria-label={`Tydzień ${isoWeek(day)}`}
+                  className="flex items-center justify-center text-xs text-faint-foreground tabular-nums"
+                >
+                  {isoWeek(day)}
+                </div>
               )}
-            >
-              {parseIsoDate(day).getDate()}
-              {day === today && (
-                <span
-                  aria-hidden
-                  className={cn('absolute bottom-1 size-1 rounded-full', selected ? 'bg-brand-foreground' : 'bg-brand')}
-                />
-              )}
-            </button>
+              <button
+                type="button"
+                role="gridcell"
+                data-day={day}
+                tabIndex={day === focused ? 0 : -1}
+                aria-selected={selected}
+                aria-current={day === today ? 'date' : undefined}
+                aria-label={dayLabel.format(parseIsoDate(day))}
+                disabled={disabled}
+                onClick={() => {
+                  setFocused(day)
+                  onChange(day)
+                }}
+                className={cn(
+                  'relative mx-auto flex size-9 items-center justify-center rounded-full text-sm tabular-nums transition-[background-color,color,transform] duration-150 ease-out outline-none',
+                  'hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 active:scale-95 motion-reduce:active:scale-100',
+                  !inMonth && 'text-muted-foreground/60',
+                  disabled &&
+                    'pointer-events-none text-muted-foreground/35 line-through decoration-muted-foreground/30',
+                  selected &&
+                    'bg-brand font-semibold text-brand-foreground shadow-[0_2px_8px_-2px_var(--brand)] hover:bg-brand',
+                )}
+              >
+                {parseIsoDate(day).getDate()}
+                {day === today && (
+                  <span
+                    aria-hidden
+                    className={cn(
+                      'absolute bottom-1 size-1 rounded-full',
+                      selected ? 'bg-brand-foreground' : 'bg-brand',
+                    )}
+                  />
+                )}
+              </button>
+            </Fragment>
           )
         })}
       </div>

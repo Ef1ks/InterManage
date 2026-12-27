@@ -40,7 +40,8 @@ public class PromotionSetupService {
         Map<String, ArticlePrices> prices = itm8s.isEmpty() ? Map.of()
                 : repository.findPrices(storeId, itm8s, LocalDate.now(StoreTime.ZONE)).stream()
                         .collect(Collectors.toMap(ArticlePrices::getItm8, Function.identity()));
-        return products.stream().map(product -> article(product, prices.get(product.itm8()))).toList();
+        return products.stream().map(product -> article(product, product.itm8() != null ? prices.get(product.itm8()) : null))
+                .toList();
     }
 
     /** Cena zwykła i ostatni zakup jednego artykułu po ITM8 (okno przeceny na karcie artykułu); {@code null} spoza kartoteki. */

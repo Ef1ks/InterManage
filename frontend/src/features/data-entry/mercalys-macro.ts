@@ -519,7 +519,13 @@ function salesTariffLines({
   return [
     `WEBWAIT|${WINDOW}|${screen.eanField}||${PAGE_TIMEOUT_MS}`,
     `WEBKEY|${WINDOW}|${screen.eanField}|^a${ean}{Enter}`,
-    `WEBVALUE|${WINDOW}|${screen.itm8Field}|^0*${withoutLeadingZeros(itm8)}$|${PAGE_TIMEOUT_MS}`,
+    // Artykuł sprzed raportu kartoteki ma u nas w miejscu ITM8 swój EAN: karta wczytana i z tym EAN-em.
+    ...(withoutLeadingZeros(itm8) === withoutLeadingZeros(ean)
+      ? [
+          `WEBVALUE|${WINDOW}|${screen.itm8Field}|^0*[1-9]\\d*$|${PAGE_TIMEOUT_MS}`,
+          `WEBVALUE|${WINDOW}|${screen.eanField}|^0*${withoutLeadingZeros(ean)}$|${PAGE_TIMEOUT_MS}`,
+        ]
+      : [`WEBVALUE|${WINDOW}|${screen.itm8Field}|^0*${withoutLeadingZeros(itm8)}$|${PAGE_TIMEOUT_MS}`]),
     `WEBCLICK|${WINDOW}|${screen.salesTariffsButton}`,
     `WEBWAIT|${WINDOW}|${screen.dateFromField}||${PAGE_TIMEOUT_MS}`,
     `WEBKEY|${WINDOW}|${screen.dateFromField}|^a${mercalysDate(from)}{Tab}`,

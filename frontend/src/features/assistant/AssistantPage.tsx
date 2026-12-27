@@ -72,8 +72,8 @@ const MAX_PHOTOS = 10
 const SCANNER_KEY_GAP_MS = 35
 /** Najkrótszy kod ze skanera (EAN-8). */
 const SCANNER_MIN_LENGTH = 8
-/** Bez HEIC: z tą listą iPhone sam oddaje zdjęcie jako JPEG. */
-const PHOTO_TYPES = 'image/jpeg,image/png,image/webp,application/pdf'
+/** Cały plik na serwerze może mieć tyle (`ScanFiles.MAX_FILE_BYTES`); zdjęcia przeglądarka wcześniej zmniejsza. */
+const MAX_FILE_BYTES = 15 * 1024 * 1024
 const NO_PHOTOS: File[] = []
 const NO_CODES: string[] = []
 const NO_COMMANDS: QuickCommand[] = []
@@ -99,7 +99,7 @@ const codesOpenAtStart = () => wideScreen() && localStorage.getItem(CODES_CLOSED
 
 const ROUND_BUTTON = "size-10 rounded-full text-muted-foreground [&_svg:not([class*='size-'])]:size-5"
 
-const isPhoto = (file: File) => PHOTO_TYPES.split(',').includes(file.type)
+const isPdf = (file: File) => file.type === 'application/pdf'
 
 /**
  * Asystent AI: rozmowy po lewej, czat w środku, a karta artykułu, o który pytano, po prawej na 1/3 ekranu. Rozmowa
@@ -374,14 +374,14 @@ function ChatPanel({
   }, [quickOpen])
 
   const addPhotos = async (files: File[]) => {
-    const images = files.filter(isPhoto)
-    if (images.length < files.length) toast.error('Można dodać tylko zdjęcia JPG, PNG, WEBP i skany PDF')
-    if (images.length === 0 || !configured) return
-    if (photos.length + images.length > MAX_PHOTOS) toast.error(`Do pytania można dodać najwyżej ${MAX_PHOTOS} plików`)
+    if (files.length === 0 || !configured) return
+    if (photos.length + files.length > MAX_PHOTOS) toast.error(`Do pytania można dodać najwyżej ${MAX_PHOTOS} plików`)
     setPreparing(true)
     try {
-      const prepared = await prepareChatFiles(images.slice(0, MAX_PHOTOS))
-      setPhotos((current) => [...current, ...prepared].slice(0, MAX_PHOTOS))
+      const prepared = await prepareChatFiles(files.slice(0, MAX_PHOTOS))
+      const fitting = prepared.filter((file) => file.size <= MAX_FILE_BYTES)
+      if (fitting.length < prepared.length) toast.error('Plik może mieć najwyżej 15 MB')
+      setPhotos((current) => [...current, ...fitting].slice(0, MAX_PHOTOS))
     } finally {
       setPreparing(false)
       input.current?.focus()
@@ -533,7 +533,7 @@ function ChatPanel({
     >
       {dragging && (
         <div className="pointer-events-none absolute inset-2 z-10 flex items-center justify-center rounded-lg border-2 border-dashed border-ring bg-card/90 font-medium">
-          Upuść zdjęcie albo skan
+          Upuść pliki
         </div>
       )}
       <header className="flex items-center gap-1 border-b bg-card px-2 py-1.5 sm:px-3">
@@ -642,6 +642,7 @@ function ChatPanel({
                             time={message.createdAt}
                             photos={message.photos.map((id) => assistantPhotoUrl(storeId, id))}
                             documents={message.documents.map((id) => assistantPhotoUrl(storeId, id))}
+                            files={message.files.map(({ id, name }) => ({ url: assistantPhotoUrl(storeId, id), name }))}
                           >
                             {message.content}
                           </UserBubble>
@@ -679,7 +680,10 @@ function ChatPanel({
                         <div data-asked>
                           <UserBubble
                             photos={pendingUrls}
-                            documents={pending.photos.filter((file) => !isChatImage(file)).map(() => '')}
+                            documents={pending.photos.filter(isPdf).map(() => '')}
+                            files={pending.photos
+                              .filter((file) => !isChatImage(file) && !isPdf(file))
+                              .map(({ name }) => ({ url: '', name }))}
                           >
                             {pending.text}
                           </UserBubble>
@@ -861,7 +865,6 @@ function ChatPanel({
                 <input
                   ref={picker}
                   type="file"
-                  accept={PHOTO_TYPES}
                   multiple
                   hidden
                   onChange={(event) => {
@@ -876,8 +879,8 @@ function ChatPanel({
                   variant="ghost"
                   size="icon-lg"
                   className={ROUND_BUTTON}
-                  aria-label="Dodaj zdjęcie albo skan"
-                  title="Dodaj zdjęcie albo skan"
+                  aria-label="Dodaj pliki"
+                  title="Dodaj zdjęcia, PDF, Excel albo inne pliki"
                   loading={preparing}
                   disabled={!configured || photos.length >= MAX_PHOTOS}
                   onClick={() => picker.current?.click()}

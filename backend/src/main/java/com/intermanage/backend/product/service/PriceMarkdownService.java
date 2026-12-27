@@ -20,6 +20,7 @@ import com.intermanage.backend.common.component.StoreTime;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.dataentry.component.LabelFile;
 import com.intermanage.backend.dataentry.service.DataEntryProtocolService.ProtocolFile;
+import com.intermanage.backend.product.component.PendingProduct;
 import com.intermanage.backend.product.dto.PriceMarkdownItem;
 import com.intermanage.backend.product.dto.PriceMarkdownRequest;
 import com.intermanage.backend.product.entity.PriceLabelKind;
@@ -27,6 +28,7 @@ import com.intermanage.backend.product.entity.PriceMarkdown;
 import com.intermanage.backend.product.entity.Product;
 import com.intermanage.backend.product.mapper.PriceMarkdownMapper;
 import com.intermanage.backend.product.repository.PriceMarkdownRepository;
+import com.intermanage.backend.product.repository.ProductDraftRepository;
 import com.intermanage.backend.product.repository.ProductRepository;
 
 /**
@@ -39,11 +41,13 @@ public class PriceMarkdownService {
 
     private final PriceMarkdownRepository markdowns;
     private final ProductRepository products;
+    private final ProductDraftRepository drafts;
     private final PriceMarkdownMapper mapper;
     private final AppUserRepository users;
 
     public PriceMarkdownService(PriceMarkdownRepository markdowns, ProductRepository products,
-            PriceMarkdownMapper mapper, AppUserRepository users) {
+            PriceMarkdownMapper mapper, AppUserRepository users, ProductDraftRepository drafts) {
+        this.drafts = drafts;
         this.markdowns = markdowns;
         this.products = products;
         this.mapper = mapper;
@@ -74,7 +78,10 @@ public class PriceMarkdownService {
         if (request.validTo().isBefore(request.validFrom())) {
             throw ApiException.badRequest("Koniec przeceny nie może być przed początkiem");
         }
+        // Artykuł sprzed raportu kartoteki ma w miejscu ITM8 swój EAN.
         Product product = products.findByStoreIdAndItm8(storeId, request.itm8())
+                .or(() -> drafts.findPendingByEans(storeId, List.of(request.itm8().replaceFirst("^0+", ""))).stream()
+                        .findFirst().map(PendingProduct::of))
                 .orElseThrow(() -> ApiException.notFound("Artykułu nie ma w kartotece sklepu: " + request.itm8()));
         if (product.getEan() == null || product.getEan().isBlank()) {
             throw ApiException.badRequest("Artykuł nie ma EAN-u, więc nie można go przecenić");

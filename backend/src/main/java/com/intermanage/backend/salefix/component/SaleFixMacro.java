@@ -12,6 +12,7 @@ import java.util.stream.Collectors;
 import com.intermanage.backend.agent.component.PendingLabelsMacro;
 import com.intermanage.backend.common.component.MacroSteps;
 import com.intermanage.backend.importguide.component.ReportSaveMacro;
+import com.intermanage.backend.product.component.PendingProduct;
 
 /**
  * Naprawa karty artykułu w Mercalys, składana przez serwer (makro {@code SALE_FIX}): towar czyta się na sztuki zamiast
@@ -277,7 +278,7 @@ public final class SaleFixMacro {
         out.add(web("WEBKEY", CARD_TILL, "^a" + item.tillCode() + "{Tab}"));
         out.add(web("WEBVALUE", CARD_TILL, is("0*" + item.tillCode()), FIELD_MS));
         out.add("LABEL|" + tillReady);
-        out.add(web("WEBVALUE", CARD_ITM8, is("0*" + card)));
+        out.add(web("WEBVALUE", identity(item.ean(), item.itm8()), is("0*" + card)));
         out.add(web("WEBCLICK", CARD_APPROVE));
         out.add(closeAlert());
         out.add(dialog("WEBDIALOG", SAVE_QUESTIONS, "Oui", OPTIONAL_DIALOG_MS));
@@ -402,7 +403,12 @@ public final class SaleFixMacro {
                 closeAlert(),
                 closeAlert(),
                 web("WEBIFVALUE", CARD_NAME, "\\S", noCard, FIELD_MS),
-                web("WEBIFVALUE", CARD_ITM8, is("0*" + key(itm8)), noCard, FIELD_MS));
+                web("WEBIFVALUE", identity(ean, itm8), is("0*" + key(itm8)), noCard, FIELD_MS));
+    }
+
+    /** Pole, po którym poznaje się kartę: artykuł sprzed raportu kartoteki nie ma u nas ITM8, więc jego EAN. */
+    private static String identity(String ean, String itm8) {
+        return PendingProduct.isPending(itm8, ean) ? CARD_EAN : CARD_ITM8;
     }
 
     /** ZER. (na pustej karcie jest wyłączony). */

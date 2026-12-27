@@ -2,6 +2,8 @@ package com.intermanage.backend.product.service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Collection;
@@ -23,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.intermanage.backend.auth.repository.AppUserRepository;
 import com.intermanage.backend.common.component.PairEan;
 import com.intermanage.backend.common.component.ScaleCode;
+import com.intermanage.backend.common.component.StoreTime;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.plucard.component.LabelBarcodes;
 import com.intermanage.backend.product.dto.ProductCodeLinkResponse;
@@ -496,7 +499,7 @@ public class ProductCodeLinkService {
             String ean = linkCode(rawEan);
             check(storeId, itm8, ean);
             return links.findActiveByEans(storeId, List.of(ean)).stream().filter(link -> link.getDoneAt() == null)
-                    .findFirst().map(link -> "Kod " + ean + " czeka już na dopięcie do artykułu " + link.getName())
+                    .findFirst().map(link -> waiting(ean, link))
                     .orElse(null);
         } catch (ApiException e) {
             return e.getMessage();
@@ -512,7 +515,7 @@ public class ProductCodeLinkService {
         String code = itm8.strip();
         String padded = code.length() < ITM8_LENGTH ? "0".repeat(ITM8_LENGTH - code.length()) + code : code;
         Product product = products.findByStoreIdAndItm8(storeId, padded).orElse(null);
-        Target target = product != null ? Target.of(product) : storeCode ? null : newArticle(storeId, code);
+        Target target = product != null ? Target.of(product) : newArticle(storeId, code);
         if (target == null) {
             throw ApiException.notFound("W kartotece nie ma artykułu " + code);
         }
@@ -536,6 +539,140 @@ public class ProductCodeLinkService {
                     : "Kod " + ean + " ma już inny artykuł: " + owner.name() + " (ITM8 " + owner.itm8() + ")");
         }
         return target;
+    }
+
+    /**
+     * Usunięcie kodu z artykułu. {@code priority}: to jego kod priorytetowy, więc priorytet przejdzie na
+     * {@code newPriority}; {@code only}: innego zwykłego kodu artykuł nie ma, więc kodu nie da się usunąć bez artykułu.
+     * {@code others}: pozostałe zwykłe kody, kandydaci na priorytetowy. {@code stock} z kartoteki ({@code null} =
+     * nieznany).
+     */
+    public record RemovalPlan(Target article, String ean, boolean priority, String newPriority, boolean only,
+            List<String> others, BigDecimal stock) {
+    }
+
+    /**
+     * Co się stanie przy usunięciu kodu {@code rawEan}; nic nie zapisuje. {@code itm8} (albo EAN świeżo założonego)
+     * wskazuje artykuł, gdy kod ma ich kilka; puste = jedyny artykuł z tym kodem. Kod może być też wagi albo
+     * promocyjny: takie nie dostają priorytetu.
+     */
+    @Transactional(readOnly = true)
+    public RemovalPlan removalPlan(UUID storeId, String rawEan, String itm8) {
+        String digits = rawEan == null ? "" : rawEan.replaceAll("\\s", "");
+        if (!digits.matches("\\d{4,14}")) {
+            throw ApiException.badRequest("Podaj kod EAN do usunięcia (same cyfry)");
+        }
+        String ean = thirteen(digits);
+        Target article = removalArticle(storeId, ean, itm8 == null || itm8.isBlank() ? null : itm8.strip());
+        String key = key(ean);
+        Set<String> removed = new HashSet<>();
+        Map<String, Boolean> codes = new LinkedHashMap<>();
+        LocalDateTime report = imports.findNewestReportGeneratedAt(storeId).orElse(null);
+        for (ProductCodeLink link : links.findActiveByItm8(storeId, article.itm8())) {
+            if (link.isRemoval() && (link.getDoneAt() == null || after(link.getDoneAt(), report))) {
+                removed.add(key(link.getEan()));
+            } else if (!link.isRemoval() && link.getDoneAt() != null && link.getPriceFactor() == null
+                    && (article.isNew() || after(link.getDoneAt(), report))) {
+                codes.putIfAbsent(key(link.getEan()), false);
+            }
+        }
+        productCodes.findCurrentByItm8s(storeId, List.of(article.itm8())).stream()
+                .filter(code -> code.getPriceFactor() == null || code.getPriceFactor().compareTo(BigDecimal.ONE) >= 0)
+                .sorted(Comparator.comparing((ProductCode code) -> !code.isPrio()).thenComparing(ProductCode::getEan))
+                .forEach(code -> codes.merge(key(code.getEan()), code.isPrio(), Boolean::logicalOr));
+        String main = article.isNew() ? article.articleEan() : article.product().getEan();
+        if (main != null && !main.isBlank()) {
+            codes.merge(key(main), codes.values().stream().noneMatch(prio -> prio), Boolean::logicalOr);
+        }
+        if (removed.contains(key)) {
+            throw ApiException.conflict("Usunięcie kodu " + ean + " jest już zlecone");
+        }
+        boolean priority = Boolean.TRUE.equals(codes.get(key));
+        // Priorytet dostaje najpierw zwykły EAN z opakowania, potem kod wagi.
+        List<String> others = codes.keySet().stream().filter(code -> !code.equals(key) && !removed.contains(code))
+                .sorted(Comparator.comparing((String code) -> !isOfficial(thirteen(code)))).toList();
+        if (article.isNew() && key.equals(key(main)) && !others.isEmpty()) {
+            // Raport kartoteki dopasowuje świeży artykuł po tym kodzie.
+            throw ApiException.conflict("Kod " + ean + " to główny kod artykułu " + article.name()
+                    + ", którego nie ma jeszcze w raporcie kartoteki. Usuniesz go po następnym raporcie");
+        }
+        return new RemovalPlan(article, ean, priority, priority && !others.isEmpty() ? thirteen(others.getFirst())
+                : null, others.isEmpty(), others, article.isNew() ? null : article.product().getStock());
+    }
+
+    /** Kody, na które makro może przenieść priorytet z usuwanego; najpierw te z opakowania. */
+    @Transactional(readOnly = true)
+    public List<String> priorityCandidates(UUID storeId, String itm8, ProductCodeLink removal) {
+        Set<String> skipped = links.findActiveByItm8(storeId, itm8).stream()
+                .filter(link -> link.isRemoval() && link.getDoneAt() == null).map(link -> key(link.getEan()))
+                .collect(Collectors.toCollection(HashSet::new));
+        skipped.add(key(removal.getEan()));
+        Set<String> found = new java.util.LinkedHashSet<>();
+        baseCodes(storeId, itm8).forEach(code -> found.add(key(code.getEan())));
+        products.findByStoreIdAndItm8(storeId, itm8).map(Product::getEan).filter(ean -> !ean.isBlank())
+                .ifPresent(ean -> found.add(key(ean)));
+        links.findActiveByItm8(storeId, itm8).stream().filter(link -> !link.isRemoval() && link.getDoneAt() != null
+                && link.getPriceFactor() == null).forEach(link -> found.add(key(link.getEan())));
+        if (removal.getArticleEan() != null) {
+            found.add(key(removal.getArticleEan()));
+        }
+        return found.stream().filter(code -> !skipped.contains(code))
+                .sorted(Comparator.comparing((String code) -> !isOfficial(thirteen(code)))).toList();
+    }
+
+    private Target removalArticle(UUID storeId, String ean, String itm8) {
+        List<CodeOwner> found = owners(storeId, ean);
+        String wanted = itm8 == null ? null : thirteen(itm8);
+        if (wanted != null && found.stream().noneMatch(owner -> owner.itm8().equals(wanted))) {
+            // Osoba mogła podać artykuł jego EAN-em, a nie ITM8.
+            String owner = owners(storeId, wanted).stream().map(CodeOwner::itm8)
+                    .filter(one -> found.stream().anyMatch(other -> other.itm8().equals(one))).findFirst().orElse(null);
+            if (owner != null) {
+                return Target.of(products.findByStoreIdAndItm8(storeId, owner).orElseThrow());
+            }
+        } else if (wanted != null) {
+            return Target.of(products.findByStoreIdAndItm8(storeId, wanted)
+                    .orElseThrow(() -> ApiException.notFound("W kartotece nie ma artykułu " + itm8)));
+        }
+        if (wanted == null && found.size() > 1) {
+            throw ApiException.conflict("Kod " + ean + " ma kilka artykułów: " + found.stream()
+                    .map(owner -> owner.name() + " (ITM8 " + owner.itm8() + ")").collect(Collectors.joining(", "))
+                    + ". Podaj, z którego go usunąć");
+        }
+        if (wanted == null && found.size() == 1) {
+            String owner = found.getFirst().itm8();
+            return Target.of(products.findByStoreIdAndItm8(storeId, owner).orElseThrow(() -> ApiException
+                    .notFound("Artykułu " + owner + " z kodem " + ean + " nie ma w kartotece")));
+        }
+        // Świeżo założony artykuł: jego główny kod albo kod dopięty mu już przez makro.
+        Target created = newArticle(storeId, ean);
+        if (created == null) {
+            created = links.findActiveByEans(storeId, List.of(ean)).stream()
+                    .filter(link -> !link.isRemoval() && link.getDoneAt() != null && link.getArticleEan() != null)
+                    .findFirst().map(link -> newArticle(storeId, link.getArticleEan())).orElse(null);
+        }
+        if (created != null && (wanted == null || created.itm8().equals(wanted))) {
+            return created;
+        }
+        throw ApiException.notFound("Kodu " + ean + (wanted == null ? " nie ma przy żadnym artykule sklepu"
+                : " nie ma przy tym artykule"));
+    }
+
+    private static boolean after(Instant done, LocalDateTime report) {
+        return report == null || done.isAfter(report.atZone(StoreTime.ZONE).toInstant());
+    }
+
+    /** Zlecenie usunięcia kodu; makro rusza osobno. Jedyny kod artykułu zostaje: usuwa się wtedy cały artykuł. */
+    @Transactional
+    public ProductCodeLink createRemoval(UUID storeId, String itm8, String rawEan, UUID userId) {
+        RemovalPlan plan = removalPlan(storeId, rawEan, itm8);
+        if (plan.only()) {
+            throw ApiException.conflict("Kod " + plan.ean() + " to jedyny kod artykułu " + plan.article().name()
+                    + ". Bez niego artykuł nie może zostać, więc trzeba usunąć cały artykuł");
+        }
+        requireFree(storeId, plan.ean(), null);
+        return links.saveAndFlush(ProductCodeLink.removal(storeId, plan.article().itm8(), plan.ean(),
+                plan.article().name(), plan.article().articleEan(), users.getReferenceById(userId)));
     }
 
     /** Artykuł założony po ostatnim raporcie kartoteki, po swoim EAN-ie; {@code null}, gdy takiego nie ma. */
@@ -582,8 +719,19 @@ public class ProductCodeLinkService {
         if (eans.isEmpty()) {
             return Map.of();
         }
+        return byEans(storeId, eans, false);
+    }
+
+    /** Najnowsze zlecenie usunięcia każdego z kodów, bez anulowanych. */
+    @Transactional(readOnly = true)
+    public Map<String, ProductCodeLinkResponse> removalsByEans(UUID storeId, Collection<String> eans) {
+        return eans.isEmpty() ? Map.of() : byEans(storeId, eans, true);
+    }
+
+    private Map<String, ProductCodeLinkResponse> byEans(UUID storeId, Collection<String> eans, boolean removal) {
         Map<String, ProductCodeLinkResponse> result = new LinkedHashMap<>();
-        responses(storeId, links.findActiveByEans(storeId, eans))
+        responses(storeId, links.findActiveByEans(storeId, eans).stream()
+                .filter(link -> link.isRemoval() == removal).toList())
                 .forEach(link -> result.putIfAbsent(link.ean(), link));
         return result;
     }
@@ -627,7 +775,7 @@ public class ProductCodeLinkService {
         Target product = check(storeId, itm8, code, true, false);
         requireFree(storeId, code, null);
         return links.saveAndFlush(new ProductCodeLink(storeId, product.itm8(), code, product.name(), false, null,
-                null, users.getReferenceById(userId)));
+                null, null, product.articleEan(), users.getReferenceById(userId)));
     }
 
     /** Współczynnik ceny kodu promocyjnego: obniżka o {@code percent}% (30 → 0,7). */
@@ -807,7 +955,7 @@ public class ProductCodeLinkService {
         return response(storeId, find(storeId, id));
     }
 
-    /** Osoba dopisała kod w Mercalys; raport multikodów potwierdzi to później. */
+    /** Osoba dopisała (albo usunęła) kod w Mercalys; raport multikodów potwierdzi to później. */
     @Transactional
     public ProductCodeLinkResponse markDone(UUID storeId, UUID id, UUID userId) {
         ProductCodeLink link = active(storeId, id);
@@ -855,11 +1003,16 @@ public class ProductCodeLinkService {
                 .toList();
         for (ProductCodeLink link : waiting) {
             if (!confirmed(link, owners(storeId, List.of(ean)))) {
-                throw ApiException.conflict("Kod " + ean + " czeka już na dopięcie do artykułu " + link.getName());
+                throw ApiException.conflict(waiting(ean, link));
             }
             link.done(null);
         }
         links.flush();
+    }
+
+    private static String waiting(String ean, ProductCodeLink link) {
+        return "Kod " + ean + (link.isRemoval() ? " czeka już na usunięcie z artykułu "
+                : " czeka już na dopięcie do artykułu ") + link.getName();
     }
 
     private List<ProductCodeLinkResponse> responses(UUID storeId, List<ProductCodeLink> found) {
@@ -887,6 +1040,11 @@ public class ProductCodeLinkService {
     }
 
     private static boolean confirmed(ProductCodeLink link, Map<String, List<CodeOwner>> owners) {
+        if (link.isRemoval()) {
+            // Świeżo założonego artykułu nie ma jeszcze w danych: o usunięciu mówi tylko makro.
+            return link.getArticleEan() == null && owners.getOrDefault(key(link.getEan()), List.of()).stream()
+                    .noneMatch(owner -> owner.itm8().equals(link.getItm8()));
+        }
         return owners.getOrDefault(key(link.getEan()), List.of()).stream()
                 // Nowy artykuł dostał ITM8 dopiero w raporcie: kod był wolny, więc ma go teraz właśnie on.
                 .anyMatch(owner -> link.getArticleEan() != null ? !owner.itm8().equals(link.getMovedFromItm8())
@@ -901,7 +1059,17 @@ public class ProductCodeLinkService {
         eans.forEach(ean -> keys.add(key(ean)));
         UUID newestReport = newestReport(storeId);
         // Sklep bez kartoteki: pusty import nie pasuje do żadnego artykułu, zostają same multikody.
-        return links.findOwners(storeId, keys, newestReport == null ? new UUID(0, 0) : newestReport).stream()
+        List<ProductCodeLinkRepository.Owner> found = links.findOwners(storeId, keys,
+                newestReport == null ? new UUID(0, 0) : newestReport);
+        if (found.isEmpty()) {
+            return Map.of();
+        }
+        // Kod usunięty makrem zostaje w kartotece do następnego raportu, a w programie sklepu go już nie ma.
+        LocalDateTime report = imports.findNewestReportGeneratedAt(storeId).orElse(null);
+        Set<String> gone = links.findDoneRemovals(storeId, keys.stream().map(ProductCodeLinkService::thirteen)
+                .toList()).stream().filter(link -> after(link.getDoneAt(), report))
+                .map(link -> key(link.getEan()) + " " + link.getItm8()).collect(Collectors.toSet());
+        return found.stream().filter(row -> !gone.contains(row.getEanKey() + " " + row.getItm8()))
                 .collect(Collectors.groupingBy(ProductCodeLinkRepository.Owner::getEanKey,
                         Collectors.mapping(row -> new CodeOwner(row.getItm8(), row.getName()), Collectors.toList())));
     }

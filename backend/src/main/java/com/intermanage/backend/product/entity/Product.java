@@ -23,6 +23,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 
 /**
  * Artykuł z kartoteki jednego sklepu w stanie z ostatniego importu, w którym wystąpił. Kluczem jest sklep + ITM8;
@@ -182,6 +183,9 @@ public class Product {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    @Transient
+    private boolean pending;
+
     protected Product() {
     }
 
@@ -191,6 +195,52 @@ public class Product {
         this.firstSeenImport = productImport;
         this.lastSeenImport = productImport;
         apply(row);
+    }
+
+    /**
+     * Artykuł ze szkicu, którego nie ma jeszcze w raporcie kartoteki: tylko do odczytu, nigdy do zapisu.
+     * {@code code}: EAN na 13 cyfrach w miejscu nieznanego ITM8.
+     */
+    public static Product pending(ProductDraft draft, String code) {
+        Product product = new Product();
+        product.pending = true;
+        product.itm8 = code;
+        product.ean = code;
+        product.name = draft.getName();
+        product.brand = draft.getBrand();
+        product.supplier = draft.getSupplierName();
+        product.unit = draft.getUnit();
+        product.netContent = draft.getNetContent();
+        product.purchasePrice = draft.getPurchasePrice();
+        product.salePrice = draft.getSalePrice();
+        product.active = true;
+        product.vatCode = draft.getVatPercent() == null ? null : switch (draft.getVatPercent().intValue()) {
+            case 23 -> (short) 1;
+            case 8 -> (short) 2;
+            case 5 -> (short) 6;
+            default -> null;
+        };
+        // Kod wagi sklepu albo producenta (od 2) ma tylko towar na wagę.
+        product.saleUnitCode = (short) (code.startsWith("2") ? 2 : 1);
+        String subfamily = draft.getSubfamilyCode() == null ? "" : draft.getSubfamilyCode().replaceAll("\\D", "");
+        if (subfamily.length() == 6) {
+            product.regionCode = subfamily.substring(0, 2);
+            product.familyCode = subfamily.substring(0, 4);
+            product.subfamilyCode = subfamily;
+            product.nomenclature = subfamily;
+        }
+        return product;
+    }
+
+    /** Artykuł potwierdzony po ostatnim raporcie kartoteki: w {@link #itm8} ma EAN i nie jest w bazie. */
+    public boolean isPending() {
+        return pending;
+    }
+
+    /** Makro usunęło główny kod i dało priorytet innemu; raport kartoteki potwierdzi to później. */
+    public void priorityMoved(String newEan) {
+        ean = newEan;
+        updatedAt = Instant.now();
     }
 
     @PrePersist

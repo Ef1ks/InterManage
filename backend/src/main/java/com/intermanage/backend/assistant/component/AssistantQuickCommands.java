@@ -83,7 +83,8 @@ public class AssistantQuickCommands {
                     AssistantQuickCommand.PURCHASES));
         }
         if (principal.isOwner() || principal.has("DATA_ENTRY:EDIT")) {
-            result.addAll(List.of(AssistantQuickCommand.LINK, AssistantQuickCommand.PROMO_CODES,
+            result.addAll(List.of(AssistantQuickCommand.LINK, AssistantQuickCommand.DELETE_CODE,
+                    AssistantQuickCommand.PROMO_CODES,
                     AssistantQuickCommand.PLU));
             if (promotions.allowed(storeId, principal.getId())) {
                 result.addAll(List.of(AssistantQuickCommand.PRICE, AssistantQuickCommand.PROMOTION));
@@ -101,10 +102,14 @@ public class AssistantQuickCommands {
         if (request.command() == AssistantQuickCommand.LINK) {
             return link(storeId, principal, request, context);
         }
+        if (request.command() == AssistantQuickCommand.DELETE_CODE) {
+            return deleteCode(storeId, request, context);
+        }
         ProductCodeLinkService.Target article = codeLinks.scanned(storeId, request.code());
-        if (article.isNew() && request.command() != AssistantQuickCommand.PROMO_CODES) {
-            throw ApiException.conflict("Artykuł " + name(article) + " założono po ostatnim raporcie kartoteki. "
-                    + "Spróbuj po następnym raporcie");
+        if (article.isNew() && (request.command() == AssistantQuickCommand.SALES
+                || request.command() == AssistantQuickCommand.PURCHASES)) {
+            throw ApiException.conflict("Artykuł " + name(article) + " założono po ostatnim raporcie kartoteki, więc "
+                    + "jego sprzedaży i dostaw nie ma jeszcze w danych");
         }
         return switch (request.command()) {
             case ARTICLE -> article(article, context);
@@ -116,7 +121,7 @@ public class AssistantQuickCommands {
             case PROMOTION -> promotion(request, article, context);
             case SALE_FIX -> saleFix(request, article, context);
             case BLOCK -> block(article, context);
-            case LINK -> throw new IllegalStateException();
+            case LINK, DELETE_CODE -> throw new IllegalStateException();
         };
     }
 
@@ -278,6 +283,38 @@ public class AssistantQuickCommands {
         }
         return done("Kod się nie czyta", ean, "Kod " + ean + " pasuje do artykułu **" + name(target)
                 + "**. Zatwierdź dopięcie, resztę zrobi komputer sklepu.");
+    }
+
+    /** Kod znika z artykułu; gdy ma go kilka artykułów, najpierw wybór, z którego. */
+    private Outcome deleteCode(UUID storeId, AssistantQuickRequest request, AssistantTools.Context context) {
+        String code = request.code().replaceAll("\\s", "");
+        String target = request.target() == null || request.target().isBlank() ? null : request.target();
+        if (target == null && code.matches("\\d{4,14}")) {
+            List<ProductCodeLinkService.CodeOwner> owners = codeLinks.owners(storeId, code);
+            if (owners.size() > 1) {
+                return Outcome.ask("Kod " + code + " ma kilka artykułów. Z którego go usunąć?", owners.stream()
+                        .limit(SIMILAR_LIMIT).map(owner -> new Option(owner.name(),
+                                Map.<String, Object>of("target", owner.itm8()))).toList());
+            }
+        }
+        Map<String, Object> args = new LinkedHashMap<>(Map.of("ean", code));
+        if (target != null) {
+            args.put("article", target);
+        }
+        JsonNode item = item(call("propose_code_delete", Map.of("items", List.of(args)), context));
+        String ean = item.path("ean").asString(code);
+        String name = item.path("name").asString();
+        String answer;
+        if (item.path("onlyCode").asBoolean(false)) {
+            answer = "Kod " + ean + " to jedyny kod artykułu **" + name + "**, więc można usunąć tylko cały artykuł. "
+                    + (item.hasNonNull("stock") ? "Stan wynosi 0." : "Stanu jeszcze nie znamy: sprawdź go w Mercalys.");
+        } else if (item.hasNonNull("newPriority")) {
+            answer = "Kod " + ean + " jest priorytetowy w artykule **" + name + "**. Priorytet przejdzie na "
+                    + item.path("newPriority").asString() + ", a potem kod zostanie usunięty.";
+        } else {
+            answer = "Kod " + ean + " zniknie z artykułu **" + name + "**. Kod priorytetowy się nie zmieni.";
+        }
+        return done("Usuń kod EAN", ean, answer);
     }
 
     private Outcome promoCodes(AssistantQuickRequest request, ProductCodeLinkService.Target article,

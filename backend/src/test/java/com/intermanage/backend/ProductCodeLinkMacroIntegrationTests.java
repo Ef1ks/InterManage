@@ -195,6 +195,47 @@ class ProductCodeLinkMacroIntegrationTests {
         }
     }
 
+    /** Usunięcie kodu priorytetowego: najpierw priorytet na inny kod, potem kod znika, a kartoteka zna nowy główny. */
+    @Test
+    void removedPriorityCodeGivesPriorityToOtherCode() throws Exception {
+        String codes = codeImport();
+        code(codes, MIX, MIX_EAN, true, "1", "1");
+        code(codes, MIX, CHERRY, false, "1", "1");
+        String linkId = JsonPath.read(mvc.perform(post(links("/batch")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"codes\":[{\"itm8\":\"" + MIX + "\",\"ean\":\"" + MIX_EAN + "\",\"removal\":true}]}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$[0].removal").value(true))
+                .andExpect(jsonPath("$[0].inMacro").value(true))
+                .andReturn().getResponse().getContentAsString(), "$[0].id");
+        String job = jobOf(linkId);
+        String macro = jdbc.queryForObject("select macro from agent_macro_jobs where id = ?::uuid", String.class, job);
+        assertThat(macro).containsSubsequence("WEBKEY|Mercalys|txtZ4_CodeEAN_TxtBox|^a" + MIX_EAN + "{Enter}",
+                "WEBIFDBLROW|Mercalys|dgDetail|" + CHERRY + "|", "Nowy priorytet zamiast " + MIX_EAN + ": " + CHERRY,
+                "WEBCLICK|Mercalys|btnB2_Supprimer_LnkBouton", "Usunięto " + MIX_EAN)
+                .doesNotContain("^a" + MIX_EAN + "{Tab}");
+        // Każdy przeskok ma etykietę dalej w makrze.
+        List<String> lines = List.of(macro.split("\r\n"));
+        for (int i = 0; i < lines.size(); i++) {
+            String[] parts = lines.get(i).split("\\|", -1);
+            String label = switch (parts[0]) {
+                case "WEBIFSEEN" -> parts[3];
+                case "WEBIFVALUE", "IFDIALOG", "WEBIFDBLROW" -> parts[4];
+                default -> null;
+            };
+            if (label != null) {
+                assertThat(lines.subList(i, lines.size())).contains("LABEL|" + label);
+            }
+        }
+
+        agentPost(agent, "/macro-jobs/" + job + "/start", "").andExpect(status().isOk());
+        agentPost(agent, "/macro-jobs/" + job + "/finish", "{\"ok\":true,\"message\":\"Nowy priorytet zamiast " + MIX_EAN
+                + ": " + CHERRY + "\\r\\nUsunięto " + MIX_EAN + "\"}").andExpect(status().isNoContent());
+        await(() -> jdbc.queryForObject("select done_at is not null from product_code_links where id = ?::uuid",
+                Boolean.class, linkId));
+        assertThat(jdbc.queryForObject("select ean from products where store_id = ?::uuid and itm8 = ?", String.class,
+                storeId, MIX)).isEqualTo(CHERRY);
+    }
+
     @Test
     void skippedCodeWaitsForRetryWithReason() throws Exception {
         String linkId = create(CHERRY);
