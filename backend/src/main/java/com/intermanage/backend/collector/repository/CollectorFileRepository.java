@@ -1,18 +1,21 @@
 package com.intermanage.backend.collector.repository;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 import com.intermanage.backend.collector.entity.CollectorFile;
 import com.intermanage.backend.collector.entity.CollectorFileLine;
+
+import jakarta.persistence.LockModeType;
 
 public interface CollectorFileRepository extends JpaRepository<CollectorFile, UUID> {
 
@@ -32,9 +35,50 @@ public interface CollectorFileRepository extends JpaRepository<CollectorFile, UU
             where f.storeId = :storeId and f.origin = :origin and f.status = 'WAITING' and f.deletedAt is null""")
     Optional<CollectorFile> findOpen(UUID storeId, CollectorFile.Origin origin);
 
-    /** Które z pozycji powstały z list kolektora. */
-    @Query(value = "select distinct file_id from collector_file_sources where file_id in (:ids)", nativeQuery = true)
-    Set<UUID> findWithSources(Collection<UUID> ids);
+    /** Pozycja z blokadą wiersza (wgranie inwentaryzacji). */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select f from CollectorFile f where f.id = :id and f.storeId = :storeId and f.deletedAt is null")
+    Optional<CollectorFile> findForUpdate(UUID storeId, UUID id);
+
+    @Query("""
+            select f from CollectorFile f left join fetch f.createdBy left join fetch f.loadedBy
+            where f.storeId = :storeId and f.kind = 'INVENTORY' and f.status = 'WAITING' and f.deletedAt is null
+            order by f.createdAt desc""")
+    List<CollectorFile> findWaitingInventories(UUID storeId, Limit limit);
+
+    /** Inwentaryzacje wgrane w tym czasie, od najnowszej. */
+    @Query("""
+            select f from CollectorFile f left join fetch f.createdBy left join fetch f.loadedBy
+            where f.storeId = :storeId and f.kind = 'INVENTORY' and f.status = 'LOADED' and f.deletedAt is null
+              and f.loadedAt >= :from and f.loadedAt < :to order by f.loadedAt desc""")
+    List<CollectorFile> findLoadedInventories(UUID storeId, Instant from, Instant to, Limit limit);
+
+    @Query("""
+            select f.id from CollectorFile f
+            where f.storeId = :storeId and f.kind = 'INVENTORY' and f.fileName = :fileName and f.deletedAt is null""")
+    List<UUID> findInventoryByFileName(UUID storeId, String fileName);
+
+    /** Inwentaryzacje (nieusunięte) z tych list kolektora. */
+    @Query(value = """
+            select distinct f.id from collector_files f join collector_file_sources s on s.file_id = f.id
+            where s.list_id in (:listIds) and f.kind = 'INVENTORY' and f.deleted_at is null""", nativeQuery = true)
+    List<UUID> findInventoriesOfLists(Collection<UUID> listIds);
+
+    /** Listy kolektora, które złożyły się na pozycje: nazwa listy, a bez niej nazwa kolektora. */
+    @Query(value = """
+            select s.file_id as fileId, s.list_id as listId, coalesce(l.name, c.name) as name
+            from collector_file_sources s join collector_lists l on l.id = s.list_id
+            join store_collectors c on c.id = l.collector_id
+            where s.file_id in (:ids) order by l.received_at""", nativeQuery = true)
+    List<Source> findSources(Collection<UUID> ids);
+
+    interface Source {
+        UUID getFileId();
+
+        UUID getListId();
+
+        String getName();
+    }
 
     @Query("select l from CollectorFileLine l where l.fileId = :fileId order by l.position")
     List<CollectorFileLine> findLines(UUID fileId);

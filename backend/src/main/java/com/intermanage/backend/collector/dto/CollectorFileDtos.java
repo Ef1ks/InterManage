@@ -8,6 +8,8 @@ import java.util.UUID;
 import com.intermanage.backend.collector.entity.CollectorFile;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
@@ -22,9 +24,25 @@ public final class CollectorFileDtos {
         COLLECTOR, TABLE, PRODUCE_RECOUNT
     }
 
-    /** {@code lineCount}: artykułów w pliku; {@code skipped}: pominiętych przy tworzeniu (bez EAN-u, ujemna ilość). */
+    /** Czy wgrany plik inwentaryzacji wolno wczytać jeszcze raz: tak, po sprawdzeniu w Mercalys, nie. */
+    public enum Again {
+        ALLOWED, CONFIRM, BLOCKED
+    }
+
+    /**
+     * Wczytanie inwentaryzacji do Mercalys: ostatnie makro pliku ({@code status} jak w makrach sklepu; bez makra
+     * wszystko puste, plik tylko zapisano w folderze sklepu).
+     */
+    public record Load(UUID jobId, String status, String message, Again again) {
+    }
+
+    /**
+     * {@code lineCount}: artykułów w pliku; {@code skipped}: pominiętych przy tworzeniu (bez EAN-u, ujemna ilość);
+     * {@code lists}: nazwy list z kolektora, z których powstał; {@code load}: tylko przy wgranej inwentaryzacji.
+     */
     public record Response(UUID id, CollectorFile.Kind kind, CollectorFile.Status status, Source source, String note,
-            String fileName, Instant createdAt, String createdBy, Instant loadedAt, String loadedBy, long lineCount) {
+            String fileName, Instant createdAt, String createdBy, Instant loadedAt, String loadedBy, long lineCount,
+            List<String> lists, Load load) {
     }
 
     public record Created(Response file, int skipped) {
@@ -49,6 +67,13 @@ public final class CollectorFileDtos {
 
     /** Kartony zamówienia. */
     public record OrderLine(@NotNull String ean, @NotNull BigDecimal quantity) {
+    }
+
+    /**
+     * Wczytanie inwentaryzacji makrem; {@code copies} 0 = bez wydruku, {@code confirmed}: osoba sprawdziła w Mercalys,
+     * że pliku tam nie ma.
+     */
+    public record LoadRequest(@Min(0) @Max(9) int copies, UUID agentId, boolean confirmed) {
     }
 
     public record LoadedRequest(@NotNull @Size(min = 1, max = 200) String fileName) {

@@ -6,18 +6,18 @@ import { toast } from 'sonner'
 import { TextField } from '@/components/form'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { LoadInventoryPanel } from '@/features/store-inventory/LoadInventoryDialog'
 import { ApiError } from '@/lib/api'
-import { useProtoFolder } from '@/lib/proto-files'
-import { ensureFolderAccess } from '@/lib/saved-folders'
+import type { CollectorFile } from '@/lib/types'
 
-import { markLoaded, useCreateCollectorFile, writeCollectorFile, type InventoryItem } from './files-api'
+import { useCreateCollectorFile, type InventoryItem } from './files-api'
 import { collectorPaths } from './paths'
 
 const errorMessage = (error: unknown, fallback: string) => (error instanceof ApiError ? error.message : fallback)
 
 /**
- * Inwentaryzacja z listy kolektora: „Zrób teraz” zapisuje plik inwentaryzacji dla programu sklepu od razu (w historii
- * jako wgrana), „Na przyszłość” zostawia ją w historii jako czekającą, a plik robi się stamtąd w wybranym dniu.
+ * Inwentaryzacja z listy kolektora albo z tabeli: „Zrób teraz” pyta o wydruk i wczytuje ją makrem do trwającej
+ * inwentury, „Na przyszłość” zostawia ją w historii jako czekającą i wczytuje się stamtąd w wybranym dniu.
  */
 export function InventoryDialog({
   storeId,
@@ -33,63 +33,35 @@ export function InventoryDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
-  const folder = useProtoFolder(storeId)
   const create = useCreateCollectorFile(storeId)
   const navigate = useNavigate()
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState<'now' | 'later' | null>(null)
+  /** Zapisana w historii i czeka na wybór wydruku; zamknięcie okna niczego nie gubi. */
+  const [created, setCreated] = useState<CollectorFile | null>(null)
   const openHistory = { label: 'Historia', onClick: () => navigate(collectorPaths.inventories) }
 
-  const skippedNote = (skipped: number) =>
-    skipped > 0 ? ` Pominięto bez EAN-u albo z ilością na minusie: ${skipped}.` : ''
-
-  const now = async () => {
-    setBusy('now')
-    try {
-      // Zgoda na folder zaraz po kliknięciu, zanim cokolwiek pójdzie do serwera.
-      const folderReady = await ensureFolderAccess(folder.key)
-      const { file, skipped } = await create.mutateAsync({ kind: 'INVENTORY', listIds, items, note })
-      const { fileName, downloaded } = await writeCollectorFile(storeId, folder.key, file.id, folderReady)
-      if (downloaded) {
-        toast.success('Pobrano plik inwentaryzacji', {
-          description:
-            'Folder protokołów nie jest wybrany w tej przeglądarce. Gdy skopiujesz plik, oznacz go.' +
-            skippedNote(skipped),
-          duration: 15_000,
-          action: {
-            label: 'Oznacz jako wgrany',
-            onClick: () =>
-              void markLoaded(storeId, file.id, fileName).catch(() => toast.error('Nie udało się oznaczyć')),
-          },
-        })
-      } else {
-        toast.success('Inwentaryzacja wgrana do programu sklepu', {
-          description: fileName + skippedNote(skipped),
-          action: openHistory,
-        })
-      }
-      onOpenChange(false)
-      setNote('')
-    } catch (error) {
-      toast.error(errorMessage(error, 'Nie udało się zrobić inwentaryzacji'), {
-        description: 'Jeśli lista trafiła już do historii, wgrasz ją stamtąd.',
-        action: openHistory,
-      })
-    } finally {
-      setBusy(null)
-    }
+  const close = () => {
+    onOpenChange(false)
+    setCreated(null)
+    setNote('')
   }
 
-  const later = async () => {
-    setBusy('later')
+  const save = async (when: 'now' | 'later') => {
+    setBusy(when)
     try {
-      const { skipped } = await create.mutateAsync({ kind: 'INVENTORY', listIds, items, note })
+      const { file, skipped } = await create.mutateAsync({ kind: 'INVENTORY', listIds, items, note })
+      const description = skipped > 0 ? `Pominięto bez EAN-u albo z ilością na minusie: ${skipped}.` : undefined
+      if (when === 'now') {
+        if (description) toast.warning('Nie wszystko weszło do inwentaryzacji', { description })
+        setCreated(file)
+        return
+      }
       toast.success('Inwentaryzacja czeka w historii', {
-        description: 'Plik zrobisz w Kolektory → Inwentaryzacje.' + skippedNote(skipped),
+        description: ['Wgrasz ją w Kolektory, Inwentaryzacje.', description].filter(Boolean).join(' '),
         action: openHistory,
       })
-      onOpenChange(false)
-      setNote('')
+      close()
     } catch (error) {
       toast.error(errorMessage(error, 'Nie udało się przygotować inwentaryzacji'))
     } finally {
@@ -98,40 +70,46 @@ export function InventoryDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>
-            {items ? `Inwentaryzacja z tabeli (${items.length})` : 'Inwentaryzacja z kolektora'}
-          </DialogTitle>
-          <DialogDescription>
-            Policzone ilości {items ? 'z tabeli' : 'z listy'} trafią do programu sklepu jako stan. Każda inwentaryzacja
-            zostaje w historii.
-          </DialogDescription>
-        </DialogHeader>
-        <TextField
-          label="Notatka (np. dział albo dzień wgrania)"
-          value={note}
-          maxLength={200}
-          autoComplete="off"
-          onChange={(event) => setNote(event.target.value)}
-        />
-        <div className="grid gap-2 sm:grid-cols-2">
-          <Button size="lg" loading={busy === 'now'} disabled={busy !== null} onClick={() => void now()}>
-            <UploadIcon />
-            Zrób teraz
-          </Button>
-          <Button
-            size="lg"
-            variant="outline"
-            loading={busy === 'later'}
-            disabled={busy !== null}
-            onClick={() => void later()}
-          >
-            <CalendarClockIcon />
-            Na przyszłość
-          </Button>
-        </div>
+    <Dialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : close())}>
+      <DialogContent className={created ? 'sm:max-w-lg' : 'sm:max-w-md'}>
+        {created ? (
+          <LoadInventoryPanel storeId={storeId} file={created} onClose={close} />
+        ) : (
+          <>
+            <DialogHeader>
+              <DialogTitle>
+                {items ? `Inwentaryzacja z tabeli (${items.length})` : 'Inwentaryzacja z kolektora'}
+              </DialogTitle>
+              <DialogDescription>
+                Policzone ilości {items ? 'z tabeli' : 'z listy'} trafią do Mercalys jako stan. Ten sam EAN z kilku
+                wierszy wejdzie raz, z sumą.
+              </DialogDescription>
+            </DialogHeader>
+            <TextField
+              label="Notatka (np. dział albo dzień wgrania)"
+              value={note}
+              maxLength={200}
+              autoComplete="off"
+              onChange={(event) => setNote(event.target.value)}
+            />
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Button size="lg" loading={busy === 'now'} disabled={busy !== null} onClick={() => void save('now')}>
+                <UploadIcon />
+                Zrób teraz
+              </Button>
+              <Button
+                size="lg"
+                variant="outline"
+                loading={busy === 'later'}
+                disabled={busy !== null}
+                onClick={() => void save('later')}
+              >
+                <CalendarClockIcon />
+                Na przyszłość
+              </Button>
+            </div>
+          </>
+        )}
       </DialogContent>
     </Dialog>
   )

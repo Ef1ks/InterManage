@@ -378,6 +378,8 @@ POST /promotions | Kolektor: wysłanie promocji @user
 GET /program | Kolektor: sprawdzenie aktualizacji @auto
 GET /program/{name} | Kolektor: pobranie aktualizacji @auto
 GET /setup | Kolektor: instalator
+GET /android | Kolektor: aplikacja na Androida
+GET /android/qr | Kolektor: kod QR aplikacji @auto
 GET /shelf/status | Kolektor: mapa sklepu, stan @auto
 GET /shelf/data | Kolektor: mapa sklepu, dane @auto
 GET /shelf/rounds/{id} | Kolektor: obchód dat ważności
@@ -391,10 +393,21 @@ POST | Nowy plik
 GET /{id} | Plik z kolektora
 GET /{id}/file | Pobranie pliku dla programu sklepu
 POST /{id}/loaded | Plik wgrany
+POST /{id}/load | Makro: inwentaryzacja do Mercalys
 GET /{id}/xlsx | Plik w Excelu
 GET /{id}/pdf | Wydruk pliku
 DELETE /{id} | Usunięcie pliku
 POST /{id}/restore | Przywrócenie pliku
+
+== Inwentaryzacja | ~/inventories
+GET | Inwentury sklepu
+GET /current | Trwająca inwentura
+POST | Nowa inwentura
+PUT /{id} | Zmiana inwentury
+POST /{id}/close | Zakończenie inwentury
+POST /{id}/reopen | Ponowne otwarcie inwentury
+GET /{id} | Pliki inwentury
+GET /{id}/articles | Policzone artykuły inwentury
 
 == Listy z kolektora | ~/collector-lists
 GET | Listy

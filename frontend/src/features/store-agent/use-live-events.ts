@@ -174,6 +174,7 @@ export function useLiveEvents() {
             invalidate('collector-lists')
             // Inwentaryzacja i zamówienie z kolektora robią plik dla programu sklepu (licznik w menu).
             invalidate('collector-files')
+            invalidate('inventories')
             if (message.action === 'received' && hearsCollectors) {
               announce(
                 `Dane z kolektora: ${text(message.name) ?? text(message.collector) ?? ''}`,
@@ -285,6 +286,10 @@ export function useLiveEvents() {
             break
           case 'agent-macro':
             invalidate('agent-macros', 'recent')
+            if (message.kind === 'INVENTORY_LOAD') {
+              invalidate('inventories')
+              invalidate('collector-files')
+            }
             if (message.kind === 'PRODUCT_FILES' && message.status === 'DRAFTS') {
               invalidate()
               emitDraftsChanged(messageStore, eansOf(message))
@@ -296,6 +301,10 @@ export function useLiveEvents() {
             } else if (hearsAgent) {
               notifyMacro(messageStore, message, resumes)
             }
+            break
+          case 'inventory':
+            invalidate('inventories')
+            invalidate('collector-files')
             break
           case 'cad-priority':
             invalidate('cadencier-priorities')

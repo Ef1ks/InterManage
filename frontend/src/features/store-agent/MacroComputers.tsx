@@ -30,6 +30,7 @@ const KIND_LABELS: Record<AgentMacroJob['kind'], string> = {
   PLU_CODES: 'Kody PLU z Wprowadzania danych',
   REGULAR_PRICE: 'Ceny zwykłe artykułów w promocji (Kontrola cen zakupów świeżych, mięso z bazy)',
   PROTOCOL: 'Protokoły (likwidacje, potrzeby sklepu, MM…) z kolektora i ze strony',
+  INVENTORY_LOAD: 'Inwentaryzacja do Mercalys (z kolektora i ze strony)',
   MARKDOWN: 'Przeceny z karty artykułu',
   CODE_LINK: 'Dopięcie kodów (asystent, przyjęcie dostaw)',
   SALE_FIX: 'Naprawa kart artykułów z czatu asystenta',

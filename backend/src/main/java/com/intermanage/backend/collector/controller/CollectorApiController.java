@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import com.intermanage.backend.agent.service.ProtocolMacroService;
 import com.intermanage.backend.collector.component.CollectorProgram;
@@ -34,13 +35,16 @@ import com.intermanage.backend.collector.service.CollectorPromotionService;
 import com.intermanage.backend.collector.service.StoreCollectorService;
 import com.intermanage.backend.collector.service.StorePrinterService;
 import com.intermanage.backend.collector.service.StoreCollectorService.CollectorContext;
+import com.intermanage.backend.common.component.QrSvg;
 import com.intermanage.backend.common.component.StoreTime;
 import com.intermanage.backend.common.exception.ApiException;
+import com.intermanage.backend.inventory.service.InventoryLoadService;
+import com.intermanage.backend.inventory.service.StoreInventoryService;
 import com.intermanage.backend.store.entity.ProtocolKind;
 import com.intermanage.backend.shelf.service.ShelfCollectorService;
 
 /**
- * API kolektora (Windows CE, {@code collector/}): bez logowania i CSRF (wyjątek w {@code SecurityConfig}), kolektor
+ * API kolektora (Windows CE {@code collector/} i Android {@code collector-android/}): bez logowania i CSRF (wyjątek w {@code SecurityConfig}), kolektor
  * przedstawia się kluczem {@code Authorization: Bearer <klucz>}. Odpowiedzi to zwykły tekst {@code klucz=wartość} w
  * liniach, bo Compact Framework nie ma JSON-a.
  *
@@ -61,6 +65,8 @@ import com.intermanage.backend.shelf.service.ShelfCollectorService;
  * POST /api/collector/promotions id, started, start, macro (1 = ustaw makrem), lines: promocje → macro=ok|opis
  * GET  /api/collector/program  → version, files i przy każdym pliku .size i .sha256 (nowa wersja programu)
  * GET  /api/collector/program/{plik}?version=  plik tej wersji (409, gdy serwer ma już inną)
+ *                              (Android przedstawia się wersją android/1.0.0 i dostaje swój program)
+ * GET  /api/collector/android  aplikacja na Androida, bez klucza; /android/qr = kod QR z tym adresem
  * GET  /api/collector/setup    instalator, bez klucza (pobiera się go na komputerze, zanim kolektor jest połączony)
  * </pre>
  */
@@ -73,6 +79,9 @@ public class CollectorApiController {
     private static final String VERSION_HEADER = "X-Collector-Version";
     /** Czas sklepu: po wyczyszczeniu kolektor ma zły zegar i ustawia go z tej odpowiedzi. */
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+    /** Bez tego typu przeglądarka Androida nie otworzy pobranego pliku jako aplikacji. */
+    private static final MediaType ANDROID_APP = MediaType.parseMediaType("application/vnd.android.package-archive");
+    private static final MediaType SVG = MediaType.parseMediaType("image/svg+xml");
     private static final MediaType TEXT = new MediaType(MediaType.TEXT_PLAIN, StandardCharsets.UTF_8);
     /**
      * Co ile minut kolektor na podstawce sprawdza serwer (kolektor od 1.16.0; starszy co 5 minut). Kartoteka zmienia się
@@ -92,11 +101,16 @@ public class CollectorApiController {
     private final CollectorNightSyncService nights;
     private final ShelfCollectorService shelf;
     private final ProtocolMacroService protocolMacros;
+    private final InventoryLoadService inventoryLoads;
+    private final StoreInventoryService inventories;
 
     public CollectorApiController(StoreCollectorService collectors, CollectorCatalogService catalog,
             CollectorProgram program, CollectorListService lists, CollectorPromotionService promotions,
             StorePrinterService printers, CollectorLogService logs, CollectorFileService files,
-            CollectorNightSyncService nights, ShelfCollectorService shelf, ProtocolMacroService protocolMacros) {
+            CollectorNightSyncService nights, ShelfCollectorService shelf, ProtocolMacroService protocolMacros,
+            InventoryLoadService inventoryLoads, StoreInventoryService inventories) {
+        this.inventoryLoads = inventoryLoads;
+        this.inventories = inventories;
         this.protocolMacros = protocolMacros;
         this.nights = nights;
         this.shelf = shelf;
@@ -128,11 +142,13 @@ public class CollectorApiController {
         values.put("catalog", catalog.version(collector.storeId()));
         values.put("printers", printers.version(collector.storeId()));
         values.put("night", nights.forCollector(collector.storeId()));
+        // Trwająca inwentura na ekran trybu inwentaryzacji (numer i nazwa; pusta = żadna nie trwa).
+        values.put("inventory", inventories.label(collector.storeId()));
         String shelfVersion = shelf.dataVersion(collector);
         values.put("shelf", shelfVersion.isEmpty() ? "0" : "1");
         values.put("shelfv", shelfVersion);
         values.put("check", String.valueOf(CHECK_MINUTES));
-        program.version().ifPresent(latest -> values.put("program", latest));
+        program.forCollector(version).ifPresent(latest -> values.put("program", latest.version()));
         return text(values);
     }
 
@@ -218,11 +234,16 @@ public class CollectorApiController {
             // ponawiałby ją bez końca; dostaje opis, a plik da się zrobić w Danych z kolektorów.
             String outcome;
             String protocolFile = null;
+            UUID inventory = null;
+            boolean macro = print != null && !print.isBlank();
             try {
                 if (protocol != null) {
                     protocolFile = lists.protocolFromCollector(collector, id, protocol);
                 } else {
-                    files.fromCollector(collector, id, file);
+                    // Kolektor od 1.20.0: inwentaryzacja od razu do trwającej inwentury makrem.
+                    boolean waiting = file == CollectorFile.Kind.INVENTORY && macro;
+                    UUID created = files.fromCollector(collector, id, file, waiting);
+                    inventory = waiting ? created : null;
                 }
                 outcome = "ok";
             } catch (ApiException e) {
@@ -231,8 +252,11 @@ public class CollectorApiController {
             values.put("output", outcome.replaceAll("\\s+", " "));
             // Kolektor od 1.17.0: protokół od razu w Mercalys na komputerze sklepu, `print` = liczba kopii (0 = bez
             // wydruku). Powtórzona wysyłka (plik już był) nie zleca drugiego makra.
-            if (protocolFile != null && print != null && !print.isBlank()) {
+            if (protocolFile != null && macro) {
                 values.put("macro", protocolMacro(collector, protocolFile, print));
+            }
+            if (inventory != null) {
+                values.put("macro", inventoryMacro(collector, inventory, print));
             }
         }
         return text(values);
@@ -242,6 +266,19 @@ public class CollectorApiController {
         try {
             int copies = Integer.parseInt(print.strip());
             protocolMacros.fromCollector(collector.storeId(), fileName, copies, collector.name());
+            return "ok";
+        } catch (NumberFormatException e) {
+            return "nieznana liczba kopii";
+        } catch (ApiException e) {
+            return e.getMessage().replaceAll("\\s+", " ");
+        }
+    }
+
+    /** „ok” albo powód, dla którego plik czeka w Intermanage (np. brak trwającej inwentury). */
+    private String inventoryMacro(CollectorContext collector, UUID fileId, String print) {
+        try {
+            inventoryLoads.fromCollector(collector.storeId(), fileId, Integer.parseInt(print.strip()),
+                    collector.name());
             return "ok";
         } catch (NumberFormatException e) {
             return "nieznana liczba kopii";
@@ -286,10 +323,11 @@ public class CollectorApiController {
             @RequestHeader(value = VERSION_HEADER, required = false) String version) {
         collector(authorization, version);
         Map<String, String> values = new LinkedHashMap<>();
-        values.put("version", program.version()
-                .orElseThrow(() -> ApiException.notFound("Nie ma programu do pobrania")));
-        values.put("files", String.join(",", program.files().keySet()));
-        program.files().forEach((name, file) -> {
+        CollectorProgram.Release release = program.forCollector(version)
+                .orElseThrow(() -> ApiException.notFound("Nie ma programu do pobrania"));
+        values.put("version", release.version());
+        values.put("files", String.join(",", release.files().keySet()));
+        release.files().forEach((name, file) -> {
             values.put(name + ".size", String.valueOf(file.content().length));
             values.put(name + ".sha256", file.sha256());
         });
@@ -302,10 +340,10 @@ public class CollectorApiController {
             @RequestHeader(value = VERSION_HEADER, required = false) String programVersion,
             @PathVariable String name, @RequestParam String version) {
         collector(authorization, programVersion);
-        if (!program.version().filter(version::equals).isPresent()) {
-            throw ApiException.conflict("Jest już inna wersja programu");
-        }
-        CollectorProgram.ProgramFile file = program.files().get(name);
+        CollectorProgram.Release release = program.forCollector(programVersion)
+                .filter(latest -> latest.version().equals(version))
+                .orElseThrow(() -> ApiException.conflict("Jest już inna wersja programu"));
+        CollectorProgram.ProgramFile file = release.files().get(name);
         if (file == null) {
             throw ApiException.notFound("Nie ma takiego pliku programu");
         }
@@ -319,6 +357,30 @@ public class CollectorApiController {
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
                         .filename(CollectorProgram.SETUP).build().toString())
                 .body(content);
+    }
+
+    /** Aplikacja na Androida: kolektor otwiera ten adres z kodu QR, zanim jest połączony ze sklepem. */
+    @GetMapping("/android")
+    public ResponseEntity<byte[]> android() {
+        byte[] content = program.androidApp().orElseThrow(() -> ApiException.notFound("Nie ma aplikacji"));
+        return ResponseEntity.ok().contentType(ANDROID_APP).contentLength(content.length)
+                .header(HttpHeaders.CACHE_CONTROL, "no-store, no-transform")
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                        .filename(CollectorProgram.ANDROID).build().toString())
+                .body(content);
+    }
+
+    /** Kod QR z adresem aplikacji na tym serwerze (beta daje swoją). */
+    @GetMapping("/android/qr")
+    public ResponseEntity<String> androidQr(
+            @RequestHeader(value = "X-Forwarded-Proto", required = false) String scheme) {
+        // Przed serwerem stoi nginx: bez jego nagłówka adres miałby http.
+        ServletUriComponentsBuilder address = ServletUriComponentsBuilder.fromCurrentContextPath();
+        if ("https".equals(scheme)) {
+            address.scheme(scheme).port(null);
+        }
+        return ResponseEntity.ok().contentType(SVG).header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .body(QrSvg.of(address.path("/api/collector/android").toUriString()));
     }
 
     private static ResponseEntity.BodyBuilder binary(byte[] content) {

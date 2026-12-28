@@ -22,6 +22,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.intermanage.backend.agent.dto.AgentMacroApi;
 import com.intermanage.backend.auth.security.Access;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.collector.component.CollectorListPdf;
@@ -29,6 +30,7 @@ import com.intermanage.backend.collector.dto.CollectorFileDtos;
 import com.intermanage.backend.collector.dto.CollectorListDetails;
 import com.intermanage.backend.collector.entity.CollectorFile;
 import com.intermanage.backend.collector.service.CollectorFileService;
+import com.intermanage.backend.inventory.service.InventoryLoadService;
 
 import jakarta.validation.Valid;
 
@@ -42,8 +44,10 @@ public class CollectorFileController {
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
 
     private final CollectorFileService service;
+    private final InventoryLoadService inventoryLoads;
 
-    public CollectorFileController(CollectorFileService service) {
+    public CollectorFileController(CollectorFileService service, InventoryLoadService inventoryLoads) {
+        this.inventoryLoads = inventoryLoads;
         this.service = service;
     }
 
@@ -84,6 +88,14 @@ public class CollectorFileController {
             @Valid @RequestBody CollectorFileDtos.LoadedRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return service.loaded(storeId, id, request.fileName(), principal.getId());
+    }
+
+    /** Inwentaryzacja wczytana makrem do trwającej inwentury; wgranej drugi raz tylko, gdy na pewno nie weszła. */
+    @PostMapping("/{id}/load")
+    public AgentMacroApi.Job load(@PathVariable UUID storeId, @PathVariable UUID id,
+            @Valid @RequestBody CollectorFileDtos.LoadRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return inventoryLoads.load(storeId, id, request, principal.getId(), principal.getUsername());
     }
 
     @GetMapping("/{id}/xlsx")

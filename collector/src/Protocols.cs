@@ -81,6 +81,12 @@ namespace Intermanage.Collector
         public bool Cadencier;
         public decimal Entered;
         public decimal Sent;
+        /// <summary>
+        /// Pozycja listy z trybu inwentaryzacji (od 1.20.0): policzone 0 to też wynik, więc taka pozycja zostaje na liście
+        /// i idzie na serwer. Niewysłana ma {@code Sent} równe {@link #NotSent}, bo 0 znaczyłoby „wysłano 0”.
+        /// </summary>
+        public bool Counting;
+        public const int NotSent = -1;
         public int Numerator = 1;
         public int Denominator = 1;
 
@@ -107,7 +113,7 @@ namespace Intermanage.Collector
 
         public override bool Unsent { get { return Entered != Sent; } }
 
-        public override bool Hidden { get { return Entered == 0; } }
+        public override bool Hidden { get { return Entered == 0 && !Counting; } }
 
         private string Text(decimal entered)
         {
@@ -122,7 +128,7 @@ namespace Intermanage.Collector
 
         public override string Change()
         {
-            return Text(Entered - Sent);
+            return Text(Counting ? Entered : Entered - Sent);
         }
 
         public override void MarkSent()
@@ -648,6 +654,9 @@ namespace Intermanage.Collector
         private int number = 1;
         private DateTime created = DateTime.MinValue;
         private DateTime removed = DateTime.MinValue;
+        private bool inventory;
+        private bool counted;
+        private bool failed;
 
         public ProtocolStore(string listKey)
         {
@@ -672,6 +681,18 @@ namespace Intermanage.Collector
         public DateTime Created { get { return created; } }
         public DateTime Removed { get { return removed; } }
 
+        /// <summary>Lista z trybu inwentaryzacji (od 1.20.0): same policzone ilości, także 0.</summary>
+        public bool Inventory { get { return inventory; } }
+
+        /// <summary>
+        /// Wysłana jako inwentaryzacja: zamknięta, bo do Mercalys wchodzi raz, a dopisana ilość policzyłaby towar drugi
+        /// raz. Dalsze liczenie idzie na nową listę.
+        /// </summary>
+        public bool Locked { get { return counted; } }
+
+        /// <summary>Ostatnia wysyłka doszła, ale plik albo makro nie ruszyło (powód w {@link #LastNote}).</summary>
+        public bool LastFailed { get { return failed; } }
+
         /// <summary>
         /// Menu → Wyślij listę jeszcze raz: wysłana i niezmieniona lista nie ma czego wysłać (idą same zmiany), więc
         /// wszystkie widoczne pozycje wracają do wysłania w pełnej ilości, a usunięte po wysyłce wypadają (poszłyby
@@ -695,7 +716,7 @@ namespace Intermanage.Collector
                     }
                     else
                     {
-                        line.Sent = 0;
+                        line.Sent = line.Counting ? ProtocolLine.NotSent : 0;
                         count++;
                     }
                 }
@@ -808,11 +829,13 @@ namespace Intermanage.Collector
         }
 
         /// <summary>Nowa, pusta lista z numerem.</summary>
-        public void Begin(int listNumber)
+        public void Begin(int listNumber, bool forInventory)
         {
             lock (gate)
             {
                 number = listNumber;
+                inventory = forInventory;
+                counted = false;
                 name = "";
                 created = DateTime.Now;
                 removed = DateTime.MinValue;
@@ -836,11 +859,26 @@ namespace Intermanage.Collector
         /// <summary>
         /// Wysyłka zmian z nazwą listy z tej chwili. {@code output} (ListOutputs: 1-6 protokół, zamówienie,
         /// inwentaryzacja) = serwer od razu robi z niej plik na komputer sklepu; pusty = sama lista. {@code print}
-        /// (od 1.17.0, tylko z protokołem): liczba kopii wydruku, 0 = bez; protokół od razu wprowadza w Mercalys komputer
-        /// sklepu; pusty = sam plik.
+        /// (od 1.17.0 z protokołem, od 1.20.0 z inwentaryzacją): liczba kopii wydruku, 0 = bez; do Mercalys od razu
+        /// wprowadza go komputer sklepu; pusty = sam plik. Inwentaryzacja to zawsze cała lista i tylko raz.
         /// </summary>
         public void PrepareSend(string output, string print)
         {
+            if (output == ListOutputs.Inventory)
+            {
+                lock (gate)
+                {
+                    if (counted)
+                    {
+                        return;
+                    }
+                    if (MarkAllUnsent() == 0)
+                    {
+                        return;
+                    }
+                    counted = true;
+                }
+            }
             Dictionary<string, string> extra = new Dictionary<string, string>();
             extra["name"] = Title;
             if (output.Length > 0)
@@ -877,6 +915,14 @@ namespace Intermanage.Collector
                     number = 1;
                 }
             }
+            else if (field == "inventory")
+            {
+                inventory = value == "1";
+            }
+            else if (field == "counted")
+            {
+                counted = value == "1";
+            }
             else if (field == "created")
             {
                 created = Stamp(value);
@@ -891,6 +937,8 @@ namespace Intermanage.Collector
         {
             writer.WriteLine("name=" + name.Replace('\r', ' ').Replace('\n', ' '));
             writer.WriteLine("number=" + number);
+            writer.WriteLine("inventory=" + (inventory ? "1" : ""));
+            writer.WriteLine("counted=" + (counted ? "1" : ""));
             writer.WriteLine("created=" + Stamp(created));
             writer.WriteLine("removed=" + Stamp(removed));
         }
@@ -909,7 +957,13 @@ namespace Intermanage.Collector
 
         protected override ListLine ParseLine(string text)
         {
-            return ProtocolLine.Parse(text);
+            ProtocolLine line = ProtocolLine.Parse(text);
+            if (line != null)
+            {
+                // Nagłówek z rodzajem listy jest w pliku przed pozycjami.
+                line.Counting = inventory;
+            }
+            return line;
         }
 
         public List<ProtocolLine> Lines
@@ -942,10 +996,16 @@ namespace Intermanage.Collector
             {
                 Started();
                 removed = DateTime.MinValue;
+                if (lines.Count == 0)
+                {
+                    counted = false;
+                }
                 ProtocolLine line = Find(added);
                 if (line == null)
                 {
                     line = added;
+                    line.Counting = inventory;
+                    line.Sent = inventory ? ProtocolLine.NotSent : 0;
                 }
                 else
                 {
@@ -955,6 +1015,20 @@ namespace Intermanage.Collector
                 }
                 lines.Insert(0, line);
                 Save();
+            }
+        }
+
+        /// <summary>Zdejmuje pozycję z listy inwentaryzacji (tam 0 to policzona ilość).</summary>
+        public void Remove(ProtocolLine target)
+        {
+            lock (gate)
+            {
+                ProtocolLine line = Find(target);
+                if (line != null)
+                {
+                    lines.Remove(line);
+                    Save();
+                }
             }
         }
 
@@ -968,7 +1042,7 @@ namespace Intermanage.Collector
                 {
                     return;
                 }
-                if (entered == 0 && line.Sent == 0)
+                if (entered == 0 && line.Sent == 0 && !line.Counting)
                 {
                     lines.Remove(line);
                 }
@@ -991,6 +1065,16 @@ namespace Intermanage.Collector
                 + (print.Length > 0 ? "&print=" + print : "") + "&lines=" + Http.Encode(body));
             string outcome = Pairs.Get(answer, "output");
             string macro = Pairs.Get(answer, "macro");
+            failed = output.Length > 0 && (outcome != "ok" || (macro.Length > 0 && macro != "ok"));
+            if (output == ListOutputs.Inventory && outcome == "ok" && macro.Length > 0)
+            {
+                // Bez makra plik nie idzie na komputer sklepu: czeka w retilo, aż ktoś go wgra.
+                note = macro == "ok"
+                    ? "Komputer sklepu wczyta ją do Mercalys" + (print == "0" ? "." : " i wydrukuje.")
+                    : "Nie wczytano do Mercalys: " + macro.TrimEnd('.')
+                        + ". Lista czeka w retilo: Kolektory, Inwentaryzacje.";
+                return;
+            }
             note = output.Length == 0 ? ""
                 : outcome == "ok" ? ListOutputs.Label(output) + ": plik poszedł na komputer sklepu."
                 : ListOutputs.Label(output) + ": pliku nie zrobiono, " + outcome

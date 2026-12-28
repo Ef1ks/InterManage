@@ -7,7 +7,8 @@ namespace Intermanage.Collector
     /// <summary>
     /// Kilka list protokołu naraz (od 1.11.0): np. pięć działów zeskanowanych osobno i wysłanych razem na podstawce.
     /// Każda lista ma swój folder z wysyłkami, więc pytania o wysyłkę i usunięcie dotyczą jej samej. Wysyła się je jak
-    /// dotąd jako osobne listy w Kolektory → Dane z kolektorów, z nazwą listy.
+    /// dotąd jako osobne listy w Kolektory → Dane z kolektorów, z nazwą listy. Listy trybu inwentaryzacji (od 1.20.0) są
+    /// osobne: w trybie widać tylko je, a poza nim tylko zwykłe.
     /// </summary>
     internal class ProtocolLists
     {
@@ -114,7 +115,7 @@ namespace Intermanage.Collector
                 ProtocolStore first = all[0];
                 ProtocolStore created = first.Gone && !first.CanRestore ? first
                     : new ProtocolStore(DateTime.Now.ToString("yyyyMMddHHmmss") + "-" + Guid.NewGuid().ToString("N").Substring(0, 6));
-                created.Begin(number);
+                created.Begin(number, Settings.InventoryMode);
                 if (!all.Contains(created))
                 {
                     all.Add(created);
@@ -134,7 +135,7 @@ namespace Intermanage.Collector
                     ProtocolStore found = null;
                     foreach (ProtocolStore list in all)
                     {
-                        if (list.Gone && list.CanRestore && (found == null || list.Removed > found.Removed))
+                        if (InMode(list) && list.Gone && list.CanRestore && (found == null || list.Removed > found.Removed))
                         {
                             found = list;
                         }
@@ -144,12 +145,45 @@ namespace Intermanage.Collector
             }
         }
 
+        /// <summary>Lista tego trybu, który jest teraz włączony.</summary>
+        public static bool InMode(ProtocolStore list)
+        {
+            return list.Inventory == Settings.InventoryMode;
+        }
+
+        /// <summary>Niewysłane listy z pozycjami w bieżącym trybie.</summary>
+        public int UnsentCount
+        {
+            get
+            {
+                int count = 0;
+                foreach (ProtocolStore list in Visible)
+                {
+                    count += list.Unsent ? 1 : 0;
+                }
+                return count;
+            }
+        }
+
+        /// <summary>Po przełączeniu trybu bieżącą jest pierwsza lista z tego trybu.</summary>
+        public void ModeChanged()
+        {
+            lock (gate)
+            {
+                List<ProtocolStore> visible = VisibleUnlocked();
+                if (visible.Count > 0)
+                {
+                    current = visible[0];
+                }
+            }
+        }
+
         private List<ProtocolStore> VisibleUnlocked()
         {
             List<ProtocolStore> result = new List<ProtocolStore>();
             foreach (ProtocolStore list in all)
             {
-                if (!list.Gone)
+                if (InMode(list) && !list.Gone)
                 {
                     result.Add(list);
                 }

@@ -20,6 +20,7 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { usePdfColumnsDialog } from '@/features/collectors/PdfColumnsDialog'
+import { InventoryFileState, LoadInventoryButton } from '@/features/store-inventory/InventoryFileState'
 import { storeLabel, useCurrentStore } from '@/features/stores/current-store'
 import { ApiError, downloadFile } from '@/lib/api'
 import { useProtoFolder } from '@/lib/proto-files'
@@ -213,12 +214,16 @@ function FileRow({ storeId, file }: { storeId: string; file: CollectorFile }) {
         <Badge className={SOURCES[file.source].className}>{SOURCES[file.source].label}</Badge>
       </TableCell>
       <TableCell className="text-right tabular-nums">{file.lineCount}</TableCell>
-      <TableCell>
+      <TableCell className="whitespace-normal">
         {file.status === 'LOADED' ? (
           <span className="grid gap-0.5">
-            <Badge className="w-fit bg-emerald-200 text-emerald-950 dark:bg-emerald-900/70 dark:text-emerald-100">
-              wgrana do Mercalys
-            </Badge>
+            {file.kind === 'INVENTORY' ? (
+              <InventoryFileState file={file} />
+            ) : (
+              <Badge className="w-fit bg-emerald-200 text-emerald-950 dark:bg-emerald-900/70 dark:text-emerald-100">
+                wgrana do Mercalys
+              </Badge>
+            )}
             <span className="text-xs text-muted-foreground tabular-nums">
               {file.loadedAt && dateTime.format(new Date(file.loadedAt))}
               {file.loadedBy && `, ${file.loadedBy}`}
@@ -228,23 +233,29 @@ function FileRow({ storeId, file }: { storeId: string; file: CollectorFile }) {
           <Badge className="bg-amber-200 text-amber-950 dark:bg-amber-900/70 dark:text-amber-100">czeka</Badge>
         )}
       </TableCell>
-      <TableCell className="max-w-64 whitespace-normal text-sm">{file.note}</TableCell>
+      <TableCell className="max-w-64 whitespace-normal text-sm">
+        {file.note ?? (file.kind === 'INVENTORY' ? file.lists.join(', ') : null)}
+      </TableCell>
       <TableCell>
         <div className="flex flex-wrap justify-end gap-1">
-          <Button
-            size="sm"
-            variant={file.status === 'WAITING' ? 'default' : 'outline'}
-            loading={writing}
-            title={
-              file.status === 'WAITING'
-                ? 'Zapisze plik w folderze programu sklepu'
-                : 'Zapisze plik jeszcze raz (program sklepu wczyta go drugi raz)'
-            }
-            onClick={() => void write()}
-          >
-            <UploadIcon aria-hidden />
-            {file.status === 'WAITING' ? 'Wgraj do Mercalys' : 'Wgraj ponownie'}
-          </Button>
+          {file.kind === 'INVENTORY' ? (
+            <LoadInventoryButton storeId={storeId} file={file} />
+          ) : (
+            <Button
+              size="sm"
+              variant={file.status === 'WAITING' ? 'default' : 'outline'}
+              loading={writing}
+              title={
+                file.status === 'WAITING'
+                  ? 'Zapisze plik w folderze programu sklepu'
+                  : 'Zapisze plik jeszcze raz (program sklepu wczyta go drugi raz)'
+              }
+              onClick={() => void write()}
+            >
+              <UploadIcon aria-hidden />
+              {file.status === 'WAITING' ? 'Wgraj do Mercalys' : 'Wgraj ponownie'}
+            </Button>
+          )}
           <Button
             size="icon-sm"
             variant="ghost"

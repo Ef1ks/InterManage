@@ -416,6 +416,7 @@ function Actions({
   }
 
   // Zwrot trafia do Zakupów; dostawcę podpowiada ostatnia dostawa artykułów.
+  const counted = done.some((item) => item.protocol.kind === 'INVENTORY')
   const createReturn = () =>
     returns.fromCollector.mutate(
       { listIds: ids },
@@ -498,10 +499,13 @@ function Actions({
         </Button>
         <Button
           variant="outline"
-          disabled={pending !== null}
-          onClick={() =>
-            done.some((item) => item.protocol.kind === 'INVENTORY') ? setRepeating('INVENTORY') : setInventory(true)
+          disabled={pending !== null || counted}
+          title={
+            counted
+              ? 'Z tej listy jest już inwentaryzacja. Druga policzyłaby towar podwójnie, a wgranie jest w Kolektory, Inwentaryzacje.'
+              : undefined
           }
+          onClick={() => setInventory(true)}
         >
           <ClipboardCheckIcon aria-hidden />
           Inwentaryzacja
@@ -574,11 +578,9 @@ function Actions({
             <AlertDialogDescription>
               {repeating === 'ORDER'
                 ? 'Z tej listy jest już zamówienie. Program sklepu zamówi te artykuły drugi raz.'
-                : repeating === 'INVENTORY'
-                  ? 'Z tej listy jest już inwentaryzacja. Nowa trafi do historii jako kolejna.'
-                  : repeating === 'SUPPLIER_RETURN'
-                    ? 'Z tej listy jest już zwrot do dostawcy. Powstanie drugi zwrot z tymi artykułami.'
-                    : `Z tej listy jest już protokół ${repeating ? protocolLabel(repeating) : ''}. Program sklepu wczyta ilości drugi raz.`}
+                : repeating === 'SUPPLIER_RETURN'
+                  ? 'Z tej listy jest już zwrot do dostawcy. Powstanie drugi zwrot z tymi artykułami.'
+                  : `Z tej listy jest już protokół ${repeating ? protocolLabel(repeating) : ''}. Program sklepu wczyta ilości drugi raz.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -586,7 +588,6 @@ function Actions({
             <AlertDialogAction
               onClick={() => {
                 if (repeating === 'ORDER') setOrdering(true)
-                else if (repeating === 'INVENTORY') setInventory(true)
                 else if (repeating === 'SUPPLIER_RETURN') createReturn()
                 else if (repeating) void save(repeating as ProtocolKind)
                 setRepeating(null)

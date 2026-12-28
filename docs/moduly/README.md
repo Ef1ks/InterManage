@@ -5,6 +5,7 @@
 - Aplikacja mobilna: `docs/moduly/aplikacja-mobilna.md`
 - Kiosk czasu pracy: `docs/moduly/kiosk.md`
 - Kolektory: `docs/moduly/kolektory.md`
+- Kolektor na Androida (Zebra): `docs/moduly/kolektor-android.md`
 - Agent sklepu: `docs/moduly/agent-sklepu.md`
 - Maile: `docs/moduly/maile.md`
 - Kopia zapasowa: `docs/moduly/kopia-zapasowa.md`
@@ -20,6 +21,7 @@
 - Dokumenty: `docs/moduly/dokumenty.md`
 - Raporty sprzedaży: `docs/moduly/raporty-sprzedazy.md`
 - Magazyn i inwentura (Magazyn i produkty, Weryfikacja inwentury): `docs/moduly/magazyn.md`
+- Inwentaryzacja (trwająca inwentura, tryb kolektora, wczytywanie list do Mercalys): `docs/moduly/inwentaryzacja.md`
 - Zakup mięsa: `docs/moduly/zakup-miesa.md`
 - Zamówienie warzyw (propozycja ilości, kalendarz sezonowości z AI, liczenie strat): `docs/moduly/zamowienie-warzyw.md`
 - Produkcja (garmaż, rzeźnia, kalkulator cen) (Karty produkcji garmażu, Karty HACCP rzeźni, Receptury rzeźni, Kalkulator cen garmażu (Receptury kuchni)): `docs/moduly/produkcja.md`

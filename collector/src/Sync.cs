@@ -237,6 +237,7 @@ namespace Intermanage.Collector
                 // Serwer od 1.16.0 podaje w /status, czy daty ważności są włączone (shelf=1|0): bez osobnego pytania.
                 SyncExpiry(Pairs.Get(answer, "shelf"), Pairs.Get(answer, "shelfv"));
                 Settings.NightSync = Pairs.Get(answer, "night");
+                Settings.Inventory = Pairs.Get(answer, "inventory");
                 string printers = Pairs.Get(answer, "printers");
                 if (printers.Length > 0 && printers != Printers.Version)
                 {

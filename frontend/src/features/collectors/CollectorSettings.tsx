@@ -42,6 +42,10 @@ const printInstallerCode = () =>
 
 const errorMessage = (error: unknown, fallback: string) => (error instanceof ApiError ? error.message : fallback)
 
+/** Kolektor z Androidem przedstawia się serwerowi jako „android/1.0.0”, stary samym numerem. */
+const ANDROID = 'android/'
+const isAndroid = (collector: StoreCollector) => !!collector.lastVersion?.startsWith(ANDROID)
+
 type ShownCode = { id: string; code: string; expiresAt: string; pairedBefore: string | null }
 
 /**
@@ -120,37 +124,35 @@ export function CollectorSettings({ storeId }: { storeId: string }) {
   return (
     <div className="grid gap-4">
       <CollectorLogsDialog storeId={storeId} collector={logsOf} onClose={() => setLogsOf(null)} />
-      {shown && pairing && (
-        <Card className="grid gap-3 p-4" aria-live="polite">
-          <h3 className="font-medium">{justPaired ? `${pairing.name} jest połączony` : `Kod dla: ${pairing.name}`}</h3>
-          {justPaired ? (
-            <p className="rounded-lg bg-emerald-200 px-3 py-2 text-sm text-emerald-950 dark:bg-emerald-900/60 dark:text-emerald-100">
-              Zostaw go na podstawce, aż pobierze dane sklepu.
-            </p>
-          ) : (
-            <>
-              <p className="text-4xl font-semibold tracking-wide tabular-nums">
-                {shown.code.slice(0, 4)} {shown.code.slice(4)}
-              </p>
-              <Code128 value={shown.code} />
-              <p className="max-w-prose text-sm text-muted-foreground">
-                Postaw kolektor na podstawce, uruchom na nim retilo i zeskanuj ten kod albo go wpisz. Działa raz,
-                do {time.format(new Date(shown.expiresAt))}.
-              </p>
-            </>
-          )}
+      <Card className="grid gap-4 p-4 sm:grid-cols-[1fr_auto]">
+        <div className="grid content-start gap-3">
+          <h3 className="font-medium">Kolektor z Androidem (Zebra)</h3>
+          <ol className="grid max-w-prose list-decimal gap-1 pl-5 text-sm text-muted-foreground">
+            <li>Połącz kolektor z Wi-Fi i zeskanuj kod aparatem, albo otwórz ten adres w przeglądarce: retilo.app/k</li>
+            <li>Otwórz pobrany plik i zgódź się na instalację. Google może przy tym zaproponować skan aplikacji.</li>
+            <li>Dodaj kolektor na liście poniżej i wpisz na nim kod, który się pokaże.</li>
+          </ol>
+          <p className="max-w-prose text-sm text-muted-foreground">
+            Nowe wersje kolektor pobiera sam, a instaluje po dotknięciu „Zainstaluj”.
+          </p>
           <div>
-            <Button variant="outline" size="sm" onClick={() => setShown(null)}>
-              Gotowe
-            </Button>
+            <a href="/api/collector/android" download className={buttonVariants({ variant: 'outline' })}>
+              <DownloadIcon aria-hidden />
+              Pobierz aplikację
+            </a>
           </div>
-        </Card>
-      )}
+        </div>
+        <img
+          src="/api/collector/android/qr"
+          alt="Kod QR z adresem aplikacji na kolektor z Androidem"
+          className="size-40 rounded-lg border"
+        />
+      </Card>
 
       <Card className="grid gap-4 p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="grid max-w-prose min-w-0 flex-1 basis-64 gap-1">
-            <h3 className="font-medium">Instalator</h3>
+            <h3 className="font-medium">Kolektor z Windows (Motorola)</h3>
             <p className="text-sm text-muted-foreground">
               Na kolektorze otwórz przeglądarkę, wpisz adres{' '}
               <span className="font-mono font-medium text-foreground">http://intermanage.pl/k</span> i uruchom pobrany
@@ -177,6 +179,33 @@ export function CollectorSettings({ storeId }: { storeId: string }) {
         </div>
       </Card>
 
+      {shown && pairing && (
+        <Card className="grid gap-3 p-4" aria-live="polite">
+          <h3 className="font-medium">{justPaired ? `${pairing.name} jest połączony` : `Kod dla: ${pairing.name}`}</h3>
+          {justPaired ? (
+            <p className="rounded-lg bg-emerald-200 px-3 py-2 text-sm text-emerald-950 dark:bg-emerald-900/60 dark:text-emerald-100">
+              Zostaw go w zasięgu Wi-Fi (stary kolektor na podstawce), aż pobierze dane sklepu.
+            </p>
+          ) : (
+            <>
+              <p className="text-4xl font-semibold tracking-wide tabular-nums">
+                {shown.code.slice(0, 4)} {shown.code.slice(4)}
+              </p>
+              <Code128 value={shown.code} />
+              <p className="max-w-prose text-sm text-muted-foreground">
+                Uruchom retilo na kolektorze i wpisz ten kod albo go zeskanuj. Kolektor z Androidem musi mieć Wi-Fi, a
+                stary z Windows ma stać na podstawce. Kod działa raz, do {time.format(new Date(shown.expiresAt))}.
+              </p>
+            </>
+          )}
+          <div>
+            <Button variant="outline" size="sm" onClick={() => setShown(null)}>
+              Gotowe
+            </Button>
+          </div>
+        </Card>
+      )}
+
       <Card className="grid gap-3 p-4">
         <h3 className="font-medium">Kolektory sklepu</h3>
         {active.length === 0 ? (
@@ -195,7 +224,11 @@ export function CollectorSettings({ storeId }: { storeId: string }) {
                     {collector.newVersion && (
                       <Badge
                         className="bg-sky-200 text-sky-950 dark:bg-sky-900/70 dark:text-sky-100"
-                        title="Kolektor pobierze ją sam, gdy stanie na podstawce"
+                        title={
+                          isAndroid(collector)
+                            ? 'Kolektor pobierze ją sam przez Wi-Fi, potem trzeba dotknąć „Zainstaluj”'
+                            : 'Kolektor pobierze ją sam, gdy stanie na podstawce'
+                        }
                       >
                         czeka na wersję {collector.newVersion}
                       </Badge>
@@ -206,8 +239,9 @@ export function CollectorSettings({ storeId }: { storeId: string }) {
                       ? `Dane pobrane ${dateTime.format(new Date(collector.catalogSyncedAt))}`
                       : 'Jeszcze nie pobrał danych'}
                     {collector.lastSeenAt &&
-                      `, ostatnio na podstawce ${dateTime.format(new Date(collector.lastSeenAt))}`}
-                    {collector.lastVersion && `, wersja ${collector.lastVersion}`}
+                      `, ostatnio ${isAndroid(collector) ? 'w sieci' : 'na podstawce'} ${dateTime.format(new Date(collector.lastSeenAt))}`}
+                    {collector.lastVersion &&
+                      `, ${isAndroid(collector) ? 'Android, ' : ''}wersja ${collector.lastVersion.replace(ANDROID, '')}`}
                   </p>
                 </div>
                 <Button

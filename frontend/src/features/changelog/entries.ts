@@ -35,6 +35,42 @@ export const CHANGELOG: Release[] = [
     changes: [
       {
         kind: 'added',
+        area: 'Kolektor',
+        topic: 'Android',
+        text: 'Nowy kolektor na urządzenia z Androidem (Zebra) robi to samo co stary: sprawdzanie artykułów, listy, promocje, cenówki, naklejki, daty ważności i inwentaryzację. Działa bez sieci, a listy wysyła dopiero po dotknięciu „Wyślij”.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Kolektory',
+        text: 'W Urządzeniach jest kod QR i plik do zainstalowania retilo na kolektorze z Androidem.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Inwentaryzacja',
+        text: 'Nowa strona w Magazyn i dane: wpisujesz numer inwentury z Mercalys i początek liczenia, a potem widzisz wszystkie wgrane listy i policzone artykuły, także z podziałem na listy.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Inwentaryzacja',
+        text: 'Inwentaryzacja z kolektora i z Wprowadzania danych wczytuje się do Mercalys sama na komputerze sklepu, z wydrukiem w wybranej liczbie kopii. Kilka list czeka w kolejce i wczytuje się po kolei.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Inwentaryzacja',
+        text: 'Każda lista wchodzi do Mercalys tylko raz, żeby towar nie policzył się podwójnie. Po nieudanym wczytaniu jest „Spróbuj ponownie”, a gdy nie wiadomo, czy ilości weszły, trzeba to najpierw sprawdzić w Mercalys.',
+      },
+      {
+        kind: 'added',
+        area: 'Kolektor',
+        topic: 'Inwentaryzacja',
+        text: 'Tryb inwentaryzacji (Menu albo Ustawienia): na ekranie są tylko listy do liczenia, można wpisać ilość 0, a po odstawieniu na podstawkę kolektor pyta tylko o wgranie i wydruk.',
+      },
+      {
+        kind: 'added',
         area: 'Aplikacja',
         topic: 'Pulpit',
         text: 'Nowy panel „Dzisiaj”: obrót, liczba klientów i średni koszyk w trakcie dnia, obok tych samych godzin tydzień temu, oraz największe działy. Widzą go osoby z uprawnieniem „Pełny pulpit”.',

@@ -358,10 +358,14 @@ public class CollectorListService {
     @Transactional
     public List<CollectorListResponse> undoProtocol(UUID storeId, UUID listId, UUID protocolId, UUID actorId) {
         find(storeId, List.of(listId));
-        protocols.findById(protocolId)
+        CollectorListProtocol done = protocols.findById(protocolId)
                 .filter(found -> found.getListId().equals(listId) && found.getUndoneAt() == null)
-                .orElseThrow(() -> ApiException.notFound("Nie znaleziono protokołu"))
-                .undo(users.getReferenceById(actorId));
+                .orElseThrow(() -> ApiException.notFound("Nie znaleziono protokołu"));
+        if (done.getKind() == CollectorListOutput.INVENTORY && lists.countInventories(listId) > 0) {
+            throw ApiException.conflict("Z tej listy jest już inwentaryzacja, a drugi raz policzyłaby towar podwójnie. "
+                    + "Czekającą da się usunąć w Kolektory, Inwentaryzacje.");
+        }
+        done.undo(users.getReferenceById(actorId));
         protocols.flush();
         return list(storeId);
     }

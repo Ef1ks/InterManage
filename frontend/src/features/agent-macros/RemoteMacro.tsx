@@ -39,6 +39,7 @@ const SHOWN_RESULTS: AgentMacroJob['kind'][] = [
   'INVOICE_CLOSE',
   'CORRECTION',
   'PROTOCOL',
+  'INVENTORY_LOAD',
 ]
 
 type Restore = {

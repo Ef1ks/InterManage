@@ -12,7 +12,8 @@ namespace Intermanage.Collector
     internal partial class MainForm
     {
         private enum CalendarFor { Start, DefaultEnd, LineEnd }
-        private enum AskFor { None, SendProtocol, OutputKind, ProtocolKind, ProtocolPrint, SendPromo, DeleteProtocol, DeletePromo }
+        private enum AskFor { None, SendProtocol, OutputKind, ProtocolKind, ProtocolPrint, SendInventory, InventoryPrint,
+            SendPromo, DeleteProtocol, DeletePromo, Problem }
 
         /// <summary>Protokół wybrany przed pytaniem o wydruk (numer pliku PROTO, 1-6).</summary>
         private string askedProtocol = "";
@@ -394,6 +395,13 @@ namespace Intermanage.Collector
                 FocusInput();
                 return;
             }
+            if (list.Locked)
+            {
+                Dialog.Info("Lista „" + list.Title + "” poszła już jako inwentaryzacja i drugi raz jej nie wyślę, bo towar "
+                    + "policzyłby się podwójnie. Wczytanie ponowisz w retilo: Kolektory, Inwentaryzacje.", "Listy");
+                FocusInput();
+                return;
+            }
             if (list.Waiting.Length > 0)
             {
                 Dialog.Info("Lista „" + list.Title + "” czeka już na wysłanie. Postaw kolektor na podstawce.", "Listy");
@@ -557,6 +565,11 @@ namespace Intermanage.Collector
             foreach (ProtocolStore list in protocolLists.All)
             {
                 sending = sending || list.Waiting.Length > 0;
+                if (!ProtocolLists.InMode(list))
+                {
+                    // Listy drugiego trybu czekają na przełączenie.
+                    continue;
+                }
                 if (list.JustSent)
                 {
                     sent.Add(list);
@@ -565,6 +578,11 @@ namespace Intermanage.Collector
                 {
                     unsent.Add(list);
                 }
+            }
+            if (Settings.InventoryMode)
+            {
+                CheckInventories(sent, unsent, sending, onCradle);
+                return;
             }
             if (sent.Count > 0 && !sending)
             {
@@ -603,6 +621,40 @@ namespace Intermanage.Collector
                     new string[] { "Wyślij i ustaw w Mercalys", "Tylko wyślij", "Nie teraz" },
                     new string[] { "komputer sklepu, potem cenówki", "wstawisz je w Ustaw promocje",
                         "zapytam po ponownym włożeniu" });
+            }
+        }
+
+        /// <summary>
+        /// Tryb inwentaryzacji: na podstawce jedno pytanie i wydruk. Po wysyłce kolektor odzywa się tylko wtedy, gdy
+        /// czegoś nie wczytano; wysłana lista zostaje na zielono i znika sama po 2 godzinach.
+        /// </summary>
+        private void CheckInventories(List<ProtocolStore> sent, List<ProtocolStore> unsent, bool sending, bool onCradle)
+        {
+            if (sent.Count > 0 && !sending)
+            {
+                List<ProtocolStore> failed = sent.FindAll(delegate(ProtocolStore list) { return list.LastFailed; });
+                foreach (ProtocolStore list in sent)
+                {
+                    list.Answered();
+                }
+                if (failed.Count > 0)
+                {
+                    ShowAsk(AskFor.Problem, "Inwentaryzacja nie weszła do Mercalys", Titles(failed)
+                        + ProtocolNotes(failed), new string[] { "Rozumiem" }, new string[] { "" });
+                    return;
+                }
+                Native.Beep();
+                RefreshMode();
+            }
+            else if (onCradle && !declinedProtocol && unsent.Count > 0)
+            {
+                askedLists = unsent;
+                ShowAsk(AskFor.SendInventory, "Wgrać inwentaryzację?", Titles(unsent)
+                    + (Settings.Inventory.Length > 0 ? " Inwentura " + Settings.Inventory + "."
+                        : " W retilo nie ma jeszcze numeru inwentury: bez niego lista tam poczeka."),
+                    new string[] { unsent.Count == 1 ? "Wgraj" : "Wgraj wszystkie (" + unsent.Count + ")", "Nie teraz" },
+                    new string[] { unsent.Count == 1 ? "potem nic już do niej nie dopiszesz"
+                        : "potem nic już do nich nie dopiszesz", "zapytam po ponownym włożeniu" });
             }
         }
 
@@ -694,9 +746,28 @@ namespace Intermanage.Collector
                             AskProtocolKind(lists);
                             return;
                         }
+                        if (option == 2)
+                        {
+                            AskInventoryPrint(lists);
+                            return;
+                        }
                         if (!last)
                         {
-                            Send(lists, option == 1 ? ListOutputs.Order : ListOutputs.Inventory);
+                            Send(lists, ListOutputs.Order);
+                        }
+                        break;
+                    case AskFor.SendInventory:
+                        if (last)
+                        {
+                            declinedProtocol = true;
+                            break;
+                        }
+                        AskInventoryPrint(lists);
+                        return;
+                    case AskFor.InventoryPrint:
+                        if (!last)
+                        {
+                            Send(lists, ListOutputs.Inventory, PrintCopies[option]);
                         }
                         break;
                     case AskFor.ProtocolKind:
@@ -794,6 +865,28 @@ namespace Intermanage.Collector
                 "Komputer sklepu wprowadzi protokół w Mercalys i go zakończy.",
                 new string[] { "Drukuj 1 kopię", "Drukuj 2 kopie", "Bez wydruku", "Tylko plik", "Wróć" },
                 new string[] { "", "", "wprowadzi bez drukowania", "bez wprowadzania w Mercalys", "" });
+            beforeAsk = returnTo;
+        }
+
+        /// <summary>
+        /// Inwentaryzacja od razu w Mercalys (od 1.20.0): komputer sklepu wczytuje każdą listę osobno do trwającej
+        /// inwentury. Lista wchodzi raz, więc po wysyłce się zamyka.
+        /// </summary>
+        private void AskInventoryPrint(List<ProtocolStore> lists)
+        {
+            Control returnTo = beforeAsk;
+            List<ProtocolStore> open = lists.FindAll(delegate(ProtocolStore list) { return !list.Locked; });
+            if (open.Count == 0)
+            {
+                Dialog.Info("Z tej listy była już inwentaryzacja. Druga policzyłaby towar podwójnie.", "Listy");
+                RefreshMode();
+                return;
+            }
+            askedLists = open;
+            ShowAsk(AskFor.InventoryPrint, "Wydrukować inwentaryzację?", (open.Count > 1 ? "Każda lista osobno. " : "")
+                + "Komputer sklepu wczyta ją w Mercalys, tylko raz.",
+                new string[] { "Drukuj 1 kopię", "Drukuj 2 kopie", "Bez wydruku", "Tylko plik", "Wróć" },
+                new string[] { "", "", "wczyta bez drukowania", "bez wczytywania w Mercalys", "" });
             beforeAsk = returnTo;
         }
 

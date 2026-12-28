@@ -115,6 +115,7 @@ public class AgentMacroService {
     public static final Duration DECLINED_RETRY = Duration.ofMinutes(10);
     /** Tyle wyniku makra idzie w powiadomieniu na żywo; całość jest przy makrze. */
     private static final int MESSAGE_LENGTH = 2000;
+    private static final String WAITS_FOR_INVENTORY = "czeka, aż wczyta się poprzednia inwentaryzacja";
     private static final String WAITS_FOR_EARLIER = "czeka na wcześniejsze makro sklepu";
     /** Zgłoszenie „wolny” liczy się jako koniec makra dopiero tyle po starcie (zgłoszenie sprzed startu w drodze). */
     private static final Duration RESULT_GRACE = Duration.ofSeconds(30);
@@ -132,7 +133,7 @@ public class AgentMacroService {
      * z przeglądarki.
      */
     private static final Set<AgentMacroKind> FROM_COLLECTOR_KINDS = Set.of(AgentMacroKind.PROMO_ENTRY,
-            AgentMacroKind.PROTOCOL);
+            AgentMacroKind.PROTOCOL, AgentMacroKind.INVENTORY_LOAD);
     /**
      * Makra „Wprowadź całą dostawę” z bazy: z automatu (bez osoby) też czekają w kolejce na wolny komputer, bo
      * przebieg stanąłby na pierwszym zajętym komputerze.
@@ -623,6 +624,16 @@ public class AgentMacroService {
     }
 
     /**
+     * Plik inwentaryzacji do trwającej inwentury ({@code InventoryLoadService}): ze strony albo z kolektora
+     * ({@code userId} pusty). {@code reference}: nazwa pliku.
+     */
+    @Transactional
+    public AgentMacroApi.Job inventory(UUID storeId, String title, String macro, String reference, UUID agentId,
+            UUID userId) {
+        return create(storeId, AgentMacroKind.INVENTORY_LOAD, title, macro, reference, 1, agentId, userId);
+    }
+
+    /**
      * Dopięcie kodów EAN ({@code ProductCodeLinkMacro}); czeka w kolejce jak zlecenie z przeglądarki, także zlecone
      * przez serwer po założeniu artykułu w imieniu osoby, która zatwierdziła kod.
      */
@@ -904,6 +915,12 @@ public class AgentMacroService {
         if (job.getStatus() != AgentMacroStatus.CANCELLED || job.getStartedAt() != null || !queueable(job)) {
             throw ApiException.conflict("To makro nie czeka już na start");
         }
+        if (job.getKind() == AgentMacroKind.INVENTORY_LOAD
+                && jobs.findByStoreIdAndKindAndReferenceIn(storeId, job.getKind(), List.of(job.getReference())).stream()
+                        .anyMatch(other -> other.getCreatedAt().isAfter(job.getCreatedAt()))) {
+            // Plik zlecono po anulowaniu jeszcze raz: przywrócone makro wczytałoby go podwójnie.
+            throw ApiException.conflict("Tę inwentaryzację zlecono już jeszcze raz");
+        }
         job.restore();
         jobs.flush();
         dispatch(storeId, Instant.now());
@@ -1099,6 +1116,11 @@ public class AgentMacroService {
         if (job.getKind() == AgentMacroKind.PENDING_LABELS
                 && others.stream().anyMatch(other -> other.getKind() == AgentMacroKind.PENDING_LABELS)) {
             return WAITS_FOR_EARLIER;
+        }
+        // Dwa pliki naraz w jednej inwenturze: na różnych komputerach Mercalys mógłby zgubić ilości z jednego z nich.
+        if (job.getKind() == AgentMacroKind.INVENTORY_LOAD
+                && others.stream().anyMatch(other -> other.getKind() == AgentMacroKind.INVENTORY_LOAD)) {
+            return WAITS_FOR_INVENTORY;
         }
         return others.stream().anyMatch(other -> EXCLUSIVE_KINDS.contains(other.getKind())) ? WAITS_FOR_EARLIER
                 : null;
@@ -1465,7 +1487,7 @@ public class AgentMacroService {
                 && !state.playerAtLeast(PendingLabelsMacro.PLAYER_MAJOR, PendingLabelsMacro.PLAYER_MINOR)) {
             return "potrzebny odtwarzacz makr RetiloDo " + PendingLabelsMacro.PLAYER_VERSION + " albo nowszy";
         }
-        if (kind == AgentMacroKind.PROTOCOL
+        if ((kind == AgentMacroKind.PROTOCOL || kind == AgentMacroKind.INVENTORY_LOAD)
                 && !state.playerAtLeast(ProtocolMacro.PLAYER_MAJOR, ProtocolMacro.PLAYER_MINOR)) {
             return "potrzebny odtwarzacz makr RetiloDo " + ProtocolMacro.PLAYER_VERSION + " albo nowszy";
         }

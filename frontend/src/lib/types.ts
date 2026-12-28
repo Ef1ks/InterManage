@@ -6298,6 +6298,45 @@ export type CollectorFile = {
   loadedAt: string | null
   loadedBy: string | null
   lineCount: number
+  /** Nazwy list z kolektora, z których powstał plik. */
+  lists: string[]
+  /** Wczytanie inwentaryzacji makrem; puste dla czekającej i dla zamówienia. */
+  load: CollectorFileLoad | null
+}
+
+export type CollectorFileLoad = {
+  jobId: string | null
+  /** Stan makra; pusty, gdy plik wgrano bez makra (sam plik do folderu). */
+  status: AgentMacroJob['status'] | null
+  message: string | null
+  /** Drugie wczytanie policzyłoby towar podwójnie: wolno, po sprawdzeniu w Mercalys albo wcale. */
+  again: 'ALLOWED' | 'CONFIRM' | 'BLOCKED'
+}
+
+/** Inwentura prowadzona w Mercalys pod numerem {@code number}; trwa, dopóki nie ma {@code closedAt}. */
+export type StoreInventory = {
+  id: string
+  number: number
+  name: string | null
+  startedAt: string
+  closedAt: string | null
+  closedBy: string | null
+  createdAt: string
+  createdBy: string | null
+}
+
+export type InventoryDetails = { inventory: StoreInventory; files: CollectorFile[] }
+
+export type InventoryArticles = {
+  items: {
+    ean: string
+    itm8: string | null
+    name: string
+    /** Suma ze wszystkich wgranych list. */
+    quantity: number
+    parts: { fileId: string; quantity: number }[]
+  }[]
+  total: number
 }
 
 export type SupplierReturnStatus = 'NEW' | 'REPORTED' | 'IN_PROGRESS' | 'ACCEPTED' | 'CORRECTED' | 'REJECTED'
@@ -6972,6 +7011,7 @@ export type AgentMacroJob = {
     | 'PLU_CODES'
     | 'REGULAR_PRICE'
     | 'PROTOCOL'
+    | 'INVENTORY_LOAD'
     | 'MARKDOWN'
     | 'CODE_LINK'
     | 'SALE_FIX'

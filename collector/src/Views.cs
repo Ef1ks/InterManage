@@ -390,6 +390,8 @@ namespace Intermanage.Collector
         private string result = "";
         private string note = "";
         private bool editing;
+        /// <summary>Lista inwentaryzacji: 0 to policzona ilość, a pozycję zdejmuje puste pole.</summary>
+        public bool Counting;
 
         public const int InputTop = 104;
         public const int InputLeft = 74;
@@ -462,7 +464,7 @@ namespace Intermanage.Collector
             Write(g, Cut(g, result, Theme.Title, width - 8), Theme.Title, Theme.Good, 4, InputTop + 44);
             Write(g, Cut(g, note, Theme.Text, width - 8), Theme.Text, Theme.Muted, 4, InputTop + 66);
             DrawInfo(g, width, height);
-            Write(g, Cut(g, editing ? "Enter zapisuje, 0 usuwa, Esc anuluje" : "Enter dodaje, Esc anuluje", Theme.Text, width - 8),
+            Write(g, Cut(g, editing ? "Enter zapisuje, " + (Counting ? "puste" : "0") + " usuwa, Esc anuluje" : "Enter dodaje, Esc anuluje", Theme.Text, width - 8),
                 Theme.Text, Theme.Muted, 4, height - 20);
         }
 

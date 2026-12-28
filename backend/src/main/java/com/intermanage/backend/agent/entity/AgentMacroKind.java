@@ -103,5 +103,11 @@ public enum AgentMacroKind {
      */
     MARKET_REPORTS,
     /** Raport sprzedaży z Mercalys za trwający dzień, co godzinę; zleca go serwer albo osoba („Pobierz teraz”). */
-    SALES_TODAY
+    SALES_TODAY,
+    /**
+     * Plik inwentaryzacji wczytany do trwającej inwentury ({@code reference} = nazwa pliku); zleca je osoba albo
+     * kolektor. W sklepie jedno naraz, także na różnych komputerach. Ponawia je tylko {@code InventoryLoadService},
+     * bo Mercalys dodaje ilości z każdego wczytania.
+     */
+    INVENTORY_LOAD
 }

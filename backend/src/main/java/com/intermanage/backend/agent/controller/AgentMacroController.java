@@ -33,6 +33,7 @@ import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.cadtop.dto.CadPriorityRequest;
 import com.intermanage.backend.plucard.dto.PluPriorityRequest;
 import com.intermanage.backend.collector.service.CollectorPromotionService;
+import com.intermanage.backend.inventory.service.InventoryLoadService;
 import com.intermanage.backend.promotion.component.PromoEntryMacro;
 import com.intermanage.backend.promotion.service.PromotionRequestService;
 import com.intermanage.backend.salefix.service.SaleFixService;
@@ -123,6 +124,8 @@ public class AgentMacroController {
 
     private final ProtocolMacroService protocols;
 
+    private final InventoryLoadService inventoryLoads;
+
     public AgentMacroController(AgentMacroService macros, ProductFileMacroService productFiles,
             PriceControlMacroService priceControl, CadPriorityMacroService cadPriorities,
             InvoiceCloseMacroService invoiceClose, AgentDataUpdateService dataUpdates,
@@ -130,7 +133,8 @@ public class AgentMacroController {
             SaleFixService saleFixes,
             PendingLabelsMacroService pendingLabels,
             CorrectionMacroService corrections, PluPriorityMacroService pluPriorities,
-            ProtocolMacroService protocols) {
+            ProtocolMacroService protocols, InventoryLoadService inventoryLoads) {
+        this.inventoryLoads = inventoryLoads;
         this.protocols = protocols;
         this.pluPriorities = pluPriorities;
         this.corrections = corrections;
@@ -387,6 +391,9 @@ public class AgentMacroController {
         }
         if (kind.equals(AgentMacroKind.PROTOCOL.name())) {
             return protocols.retry(storeId, id, principal.getId());
+        }
+        if (kind.equals(AgentMacroKind.INVENTORY_LOAD.name())) {
+            return inventoryLoads.retry(storeId, id, principal.getId(), principal.getUsername());
         }
         if (kind.equals(AgentMacroKind.REGULAR_PRICE.name()) && assistantPromotions.owns(storeId, id)) {
             return assistantPromotions.retryMacro(storeId, id, principal.getId());

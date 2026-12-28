@@ -68,11 +68,10 @@ public class StoreCollectorService {
 
     private List<StoreCollectorResponse> list(UUID storeId, UUID codeOf, String code) {
         String version = catalog.version(storeId);
-        String latest = program.version().orElse(null);
         return collectors.findByStore(storeId).stream()
                 .map(item -> mapper.toResponse(item, item.getId().equals(codeOf) ? code : null,
                         version.equals(item.getCatalogVersion()),
-                        item.getLastVersion() == null || item.getLastVersion().equals(latest) ? null : latest))
+                        program.newVersionFor(item.getLastVersion())))
                 .toList();
     }
 
