@@ -1210,12 +1210,15 @@ public class AgentMacroService {
                         ? ProductFileMacro.files(job.getMacro()) : List.of());
     }
 
-    /** Treść dla komputera: wyjście z historii przenośnego po poprzednim makrze (inwentaryzacja sama jej używa). */
+    /**
+     * Treść dla komputera: wyjście z historii przenośnego po poprzednim makrze (inwentaryzacja sama jej używa). Raporty
+     * z Marketu nie dotykają Mercalys, więc historia otwarta przed nimi dalej jest otwarta.
+     */
     private String macroFor(AgentMacroJob job) {
         String macro = contentFor(job);
         boolean historyOpen = job.getKind() != AgentMacroKind.INVENTORY_LOAD && jobs
-                .findFirstByStoreIdAndAgentIdAndIdNotAndStartedAtIsNotNullOrderByStartedAtDesc(job.getStore().getId(),
-                        job.getAgentId(), job.getId())
+                .findFirstByStoreIdAndAgentIdAndIdNotAndKindNotAndStartedAtIsNotNullOrderByStartedAtDesc(
+                        job.getStore().getId(), job.getAgentId(), job.getId(), AgentMacroKind.MARKET_REPORTS)
                 .filter(previous -> PortableHistory.leftBy(previous.getKind(), previous.getStatus()))
                 .isPresent();
         return historyOpen ? PortableHistory.leaveFirst(macro) : macro;

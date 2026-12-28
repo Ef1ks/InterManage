@@ -295,6 +295,10 @@ class AgentMacroIntegrationTests {
         jdbc.update("update agent_macro_jobs set kind = 'INVENTORY_LOAD' where store_id = ?::uuid", storeId);
         assertThat(startedCollect(kasa, deliveryId)).contains("WINOPEN|Mercalys ahk_exe Mercalys.exe\r\n"
                 + "WEBIFSEEN|Mercalys|mnTp_ARTICLE|historia-zamknieta|5000\r\nWEBCLICK|Mercalys|mnTp_ARTICLE\r\n");
+        // Raporty z Marketu pomiędzy nie zamykają historii w Mercalys (28.12.2026: nowe artykuły po inwentaryzacji).
+        jdbc.update("update agent_macro_jobs set kind = 'MARKET_REPORTS' where store_id = ?::uuid "
+                + "and kind <> 'INVENTORY_LOAD'", storeId);
+        assertThat(startedCollect(kasa, deliveryId)).contains("WEBCLICK|Mercalys|mnTp_ARTICLE\r\nSLEEP|1500");
         assertThat(startedCollect(kasa, deliveryId)).isEqualTo(first);
     }
 

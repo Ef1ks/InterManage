@@ -31,6 +31,8 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -106,7 +108,7 @@ public class DepartmentGrowthService {
     static final BigDecimal SAME_THRESHOLD = BigDecimal.valueOf(5);
     /** Dział z mniejszą częścią sprzedaży sklepu (w obu okresach) nie jest oceniany: % skacze od kilku sztuk. */
     static final BigDecimal MIN_SHARE_PERCENT = new BigDecimal("0.3");
-    /** Działów na jedno zapytanie do modelu. */
+    /** Działów na jedno zapytanie do modelu; strona pyta tylko o dział, który osoba rozwinie. */
     public static final int NOTE_BATCH = 6;
 
     /** Artykuły działu sprawdzane pod kątem przerw w sprzedaży: te z największym wpływem. */
@@ -123,13 +125,17 @@ public class DepartmentGrowthService {
     /** Święto tuż po okresie też robi zakupy w okresie. */
     private static final int DAYS_BEFORE_HOLIDAY = 7;
 
+    /** Zapytań do modelu naraz i czekanie na wolne miejsce (Cloudflare zrywa żądanie po 100 s). */
+    private static final int MODEL_REQUESTS = 6;
+    private static final int MODEL_WAIT_SECONDS = 40;
+
     private static final int CACHE_MINUTES = 10;
     private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
     private static final MathContext MATH = MathContext.DECIMAL64;
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("d.MM.yyyy");
     private static final String[] ALL_CODES = {};
     /** Zmiana instrukcji modelu = nowa wersja, żeby stare wyjaśnienia nie wracały. */
-    private static final String FACTS_VERSION = "v1";
+    private static final String FACTS_VERSION = "v2";
 
     private static final Map<CauseKind, String> CAUSE_NAMES = Map.of(
             CauseKind.NEW_ARTICLES, "nowe artykuły", CauseKind.LOST_ARTICLES, "artykuły, które zniknęły",
@@ -162,8 +168,9 @@ public class DepartmentGrowthService {
     private final Map<String, CompletableFuture<Computed>> loading = new ConcurrentHashMap<>();
     /** Rośnie przy każdej zmianie połączeń artykułów: wynik liczony przed nią nie trafia pod nowy klucz pamięci. */
     private final AtomicLong linksVersion = new AtomicLong();
-    /** Wyjaśnienia sklepu powstają po kolei, więc drugie żądanie z tymi samymi działami bierze je z bazy. */
-    private final Map<UUID, Object> noteLocks = new ConcurrentHashMap<>();
+    /** Te same działy sklepu powstają po kolei, więc drugie żądanie bierze je z bazy; różne działy idą równolegle. */
+    private final Map<String, Object> noteLocks = new ConcurrentHashMap<>();
+    private final Semaphore modelRequests = new Semaphore(MODEL_REQUESTS, true);
 
     public DepartmentGrowthService(SaleRepository sales, StoreRepository stores,
             NomenclatureRepository nomenclatures, DepartmentGrowthNoteRepository notes,
@@ -208,7 +215,7 @@ public class DepartmentGrowthService {
         List<Built> departments = computed.departments.stream()
                 .filter(built -> built.hash != null && wanted.contains(built.department.code())).toList();
         Map<String, DepartmentGrowthReport.Note> found;
-        synchronized (noteLocks.computeIfAbsent(storeId, id -> new Object())) {
+        synchronized (noteLocks.computeIfAbsent(storeId + "|" + String.join(",", wanted), key -> new Object())) {
             found = new HashMap<>(saved(storeId, departments));
             List<Built> missing = departments.stream().filter(built -> !found.containsKey(built.hash)).toList();
             if (!missing.isEmpty() && model.available()) {
@@ -250,16 +257,23 @@ public class DepartmentGrowthService {
     private Map<String, DepartmentGrowthReport.Note> ask(UUID storeId, UUID userId, String common,
             List<Built> missing) {
         List<DepartmentGrowthModel.Answer> answers;
+        String codes = missing.stream().map(built -> built.department.code()).collect(Collectors.joining(", "));
+        acquireModel();
+        long started = System.nanoTime();
         try {
             answers = AiUsageMeter.call(AiUsageMeter.scope(storeId, userId),
                     () -> model.explain(common, missing.stream().map(Built::facts).toList()));
         } catch (GeminiJsonClient.Unavailable e) {
+            log.warn("Działy {} sklepu {} bez wyjaśnienia po {} ms: {}", codes, storeId, millisSince(started),
+                    e.getMessage());
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, e.getMessage());
         } catch (ApiException e) {
             throw e;
         } catch (Exception e) {
             log.warn("Model nie wyjaśnił działów odstających od sklepu", e);
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "Model AI nie odpowiedział, spróbuj jeszcze raz");
+        } finally {
+            modelRequests.release();
         }
         List<DepartmentGrowthNote> created = new ArrayList<>();
         for (int i = 0; i < missing.size() && i < answers.size(); i++) {
@@ -270,8 +284,27 @@ public class DepartmentGrowthService {
                         answer.otherStores(), answer.actions(), answer.caution(), answer.confidence()));
             }
         }
+        log.info("Działy {} sklepu {}: {} wyjaśnień w {} ms", codes, storeId, created.size(), millisSince(started));
+        if (created.isEmpty()) {
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "Model AI nie podał wyjaśnienia, spróbuj jeszcze raz");
+        }
         notes.saveAll(created);
         return created.stream().collect(Collectors.toMap(DepartmentGrowthNote::getFactsHash, mapper::toNote));
+    }
+
+    private void acquireModel() {
+        try {
+            if (modelRequests.tryAcquire(MODEL_WAIT_SECONDS, TimeUnit.SECONDS)) {
+                return;
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "Model AI jest zajęty, spróbuj za chwilę");
+    }
+
+    private static long millisSince(long started) {
+        return (System.nanoTime() - started) / 1_000_000;
     }
 
     // --- pamięć wyników ---

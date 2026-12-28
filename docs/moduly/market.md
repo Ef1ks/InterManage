@@ -18,7 +18,11 @@ Moduł `market` (V326, 27.12.2026), wymaga RetiloDo 1.49 i ARetilo 1.22.0. Kompu
 
 ## Logowanie
 
-`market_accounts`, hasło zaszyfrowane `SecretCipher`, nie wraca do przeglądarki. W `agent_macro_jobs.macro` linia `MARKETOPEN` jest **bez loginu i hasła**, dokłada je `MarketAccountService.signIn` dopiero przy wysłaniu makra na komputer. Market po pewnym czasie wylogowuje: RetiloDo sprawdza formularz logowania przy każdym otwarciu, po kliknięciu menu i w środku raportu.
+`market_accounts`, hasło zaszyfrowane `SecretCipher`, nie wraca do przeglądarki. W `agent_macro_jobs.macro` linia `MARKETOPEN` jest **bez loginu i hasła**, dokłada je `MarketAccountService.signIn` dopiero przy wysłaniu makra na komputer. RetiloDo od 1.50 wpisuje login i hasło klawiszami, znak po znaku, i wychodzi z pola Tabem (tekst podstawiany wprost do pola Market odrzucał, choć to samo hasło wpisane ręcznie przyjmował). Hasło idzie tylko raz, bez drugiej próby. Market po pewnym czasie wylogowuje: RetiloDo sprawdza formularz logowania przy każdym otwarciu, po kliknięciu menu i w środku raportu.
+
+## Uruchamianie Marketu (RetiloDo 1.50)
+
+Wyłączony Market makro uruchamia **skrótem z pulpitu** (użytkownika albo wspólnego), bo tylko wtedy startuje jego aktualizacja; `Forcom.Market.exe` z folderu otwiera się bez niej. Skrót musi mieć w nazwie „Market” albo „Forcom” i prowadzić do programu w `Market3` lub nazywać się po prostu „Market” / „Market 3.0”. Bez skrótu makro uruchamia program z folderu, jak wcześniej. Na start razem z aktualizacją czeka do 15 minut. Działającego Marketu makro nie zamyka, więc aktualizacja wchodzi dopiero przy następnym uruchomieniu.
 
 ## Import (`MarketImportService`)
 

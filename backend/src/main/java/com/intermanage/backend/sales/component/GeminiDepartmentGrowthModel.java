@@ -30,7 +30,7 @@ public class GeminiDepartmentGrowthModel implements DepartmentGrowthModel {
             popyt (reszta: ilość bez promocji). Nowy i znikający artykuł o podobnej nazwie to zwykle zmiana kodu albo
             opakowania, a nie nowość: licz je razem.
             Dla każdego działu podaj:
-            - no: numer działu,
+            - no: numer z listy (1, 2, 3…), a nie kod działu,
             - why: 2-3 krótkie zdania po polsku (do 500 znaków): co spowodowało różnicę. Zacznij od najważniejszej
               przyczyny, nazwij 1-3 konkretne artykuły albo rodziny i podaj ich liczby z faktów. Gdy fakty nie
               pokazują przyczyny, napisz to wprost,
@@ -87,10 +87,20 @@ public class GeminiDepartmentGrowthModel implements DepartmentGrowthModel {
                                 List.of("items")),
                         "thinkingConfig", Map.of("thinkingLevel", "low"))));
         Answer[] result = new Answer[departments.size()];
-        for (JsonNode one : answer.path("items")) {
-            int no = one.path("no").asInt(0);
+        List<JsonNode> items = new ArrayList<>();
+        answer.path("items").forEach(items::add);
+        // Model wpisuje czasem w „no” kod działu zamiast numeru (28.12.2026: całe odpowiedzi przepadały, a kody 03 i 04
+        // dawały opis innemu działowi). Jeden numer spoza listy = żadnemu nie wierzymy, liczy się kolejność.
+        boolean byOrder = result.length == 1 || items.stream().mapToInt(one -> one.path("no").asInt(0))
+                .anyMatch(no -> no < 1 || no > result.length);
+        if (byOrder && items.size() != result.length) {
+            return Arrays.asList(result);
+        }
+        for (int i = 0; i < items.size(); i++) {
+            JsonNode one = items.get(i);
+            int no = byOrder ? i + 1 : one.path("no").asInt(0);
             String why = text(one.path("why"), DepartmentGrowthNote.WHY_LENGTH);
-            if (no < 1 || no > result.length || why.isEmpty()) {
+            if (why.isEmpty()) {
                 continue;
             }
             List<String> actions = new ArrayList<>();

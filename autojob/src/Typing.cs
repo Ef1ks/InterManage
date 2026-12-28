@@ -141,6 +141,13 @@ static class Typing
         catch { }
     }
 
+    /// <summary>Jeden znak dosłownie, bez wpływu układu klawiatury i Caps Lock (hasło w zwykłym oknie Windows).</summary>
+    public static void SendCharacter(char c)
+    {
+        SendUnicode(c);
+        Thread.Sleep(Delay);
+    }
+
     static void SendUnicode(char c)
     {
         var inputs = new[]

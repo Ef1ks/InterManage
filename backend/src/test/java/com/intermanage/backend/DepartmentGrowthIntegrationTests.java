@@ -142,6 +142,11 @@ class DepartmentGrowthIntegrationTests {
 
         // Wyjaśnienia: jedno zapytanie na oba działy, dział, który nie odstaje, bez wyjaśnienia, potem z bazy.
         when(model.available()).thenReturn(true);
+        // Odpowiedź bez wyjaśnienia to błąd do ponowienia, a nie pusta lista.
+        when(model.explain(anyString(), anyList())).thenReturn(java.util.Collections.singletonList(null));
+        mvc.perform(post(url + "/notes" + periods).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"codes\":[\"05\"]}"))
+                .andExpect(status().isServiceUnavailable());
         when(model.explain(anyString(), anyList())).thenAnswer(call -> {
             List<String> facts = call.getArgument(1);
             assertThat((String) call.getArgument(0)).contains("+3,6%");
@@ -163,7 +168,7 @@ class DepartmentGrowthIntegrationTests {
                     .andExpect(jsonPath("$[0].note.why").value("Nowe kapsułki dały cały wzrost."))
                     .andExpect(jsonPath("$[0].note.actions.length()").value(2));
         }
-        verify(model, times(1)).explain(anyString(), anyList());
+        verify(model, times(2)).explain(anyString(), anyList());
         mvc.perform(get(url + periods).cookie(owner))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.departments[0].note.otherStores").value("Drugi sklep ich nie ma."))

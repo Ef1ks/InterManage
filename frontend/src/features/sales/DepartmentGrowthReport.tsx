@@ -130,8 +130,8 @@ export function DepartmentGrowthReport({ storeId }: { storeId: string }) {
     <>
       <ReportHeader title="Działy na tle sklepu">
         Wzrost sklepu to średnia. Raport pokazuje działy, które odstają od niej o co najmniej 10 punktów procentowych,
-        liczy, skąd wzięła się różnica, i sprawdza ten sam dział w innych sklepach. AI opisuje przyczynę i podpowiada,
-        co wprowadzić albo naprawić.
+        liczy, skąd wzięła się różnica, i sprawdza ten sam dział w innych sklepach. Po rozwinięciu działu AI opisuje
+        przyczynę i podpowiada, co wprowadzić albo naprawić.
       </ReportHeader>
 
       <ReportFilters
@@ -233,7 +233,7 @@ function Results({
         .map((department) => department.code),
     [report],
   )
-  const ai = useGrowthNotes(storeId, periods, missing, askAi)
+  const ai = useGrowthNotes(storeId, periods, missing, askAi ? open : null)
   const noteOf = (department: GrowthDepartment) => department.note ?? ai.notes.get(department.code) ?? null
   const sum = (departments: GrowthDepartment[]) => departments.reduce((total, one) => total + one.excess, 0)
 
@@ -251,6 +251,8 @@ function Results({
               stores={compared}
               note={noteOf(department)}
               pending={ai.pending.has(department.code)}
+              failed={ai.failed.has(department.code)}
+              onRetry={() => ai.retry(department.code)}
               aiAvailable={report.aiAvailable}
               expanded={open === department.code}
               onToggle={() => onOpen(open === department.code ? null : department.code)}
@@ -305,15 +307,6 @@ function Results({
           <span>Kalendarz różni się w obu okresach. {report.calendar.join('. ')}.</span>
         </p>
       )}
-      {ai.failed && (
-        <div className="mb-3 flex flex-wrap items-center gap-3 rounded-xl bg-amber-200 px-4 py-2.5 text-sm text-amber-950 dark:bg-amber-500/25 dark:text-amber-100">
-          <TriangleAlertIcon className="size-4 shrink-0" />
-          Nie udało się przygotować części wyjaśnień AI. Liczby i przyczyny są kompletne.
-          <Button size="sm" variant="outline" className="ml-auto" onClick={ai.retry}>
-            Spróbuj ponownie
-          </Button>
-        </div>
-      )}
 
       {section('Rosną szybciej niż sklep', 'Żaden dział nie rośnie wyraźnie szybciej niż sklep.', above)}
       {section('Zostają w tyle za sklepem', 'Żaden dział nie zostaje wyraźnie w tyle za sklepem.', below)}
@@ -356,6 +349,8 @@ function DepartmentItem({
   stores,
   note,
   pending,
+  failed,
+  onRetry,
   aiAvailable,
   expanded,
   onToggle,
@@ -364,6 +359,8 @@ function DepartmentItem({
   stores: GrowthStore[]
   note: GrowthNote | null
   pending: boolean
+  failed: boolean
+  onRetry: () => void
   aiAvailable: boolean
   expanded: boolean
   onToggle: () => void
@@ -404,7 +401,14 @@ function DepartmentItem({
           )}
         </div>
         <div className="grid min-w-0 content-start justify-items-start gap-3">
-          <Note note={note} pending={pending} aiAvailable={aiAvailable} causes={department.causes} />
+          <Note
+            note={note}
+            pending={pending}
+            failed={failed}
+            onRetry={onRetry}
+            aiAvailable={aiAvailable}
+            causes={department.causes}
+          />
           <Button variant="outline" size="sm" aria-expanded={expanded} aria-controls={detailsId} onClick={onToggle}>
             <ChevronRightIcon
               data-icon="inline-start"
@@ -413,7 +417,11 @@ function DepartmentItem({
                 expanded && 'rotate-90',
               )}
             />
-            {expanded ? 'Ukryj dane' : 'Pokaż przyczyny i artykuły'}
+            {expanded
+              ? 'Ukryj dane'
+              : note || !aiAvailable
+                ? 'Pokaż przyczyny i artykuły'
+                : 'Wyjaśnij i pokaż artykuły'}
           </Button>
         </div>
       </div>
@@ -464,11 +472,15 @@ function StoreLine({ store, stores, up }: { store: StoreDepartment; stores: Grow
 function Note({
   note,
   pending,
+  failed,
+  onRetry,
   aiAvailable,
   causes,
 }: {
   note: GrowthNote | null
   pending: boolean
+  failed: boolean
+  onRetry: () => void
   aiAvailable: boolean
   causes: GrowthDepartment['causes']
 }) {
@@ -529,6 +541,13 @@ function Note({
           </p>
           <div className="loading-shimmer h-3 w-full rounded" />
           <div className="loading-shimmer h-3 w-2/3 rounded" />
+        </div>
+      ) : failed ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2" role="status">
+          <span className="text-amber-800 dark:text-amber-300">AI nie odpowiedziało.</span>
+          <Button size="sm" variant="outline" onClick={onRetry}>
+            Spróbuj ponownie
+          </Button>
         </div>
       ) : (
         !aiAvailable && <p className="text-muted-foreground">Model AI nie jest skonfigurowany.</p>
