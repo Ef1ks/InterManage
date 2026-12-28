@@ -23,6 +23,7 @@ import com.intermanage.backend.auth.repository.AppUserRepository;
 import com.intermanage.backend.common.component.LiveEvents;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.common.exception.InvalidReportException;
+import com.intermanage.backend.importguide.component.ReportSaveMacro;
 import com.intermanage.backend.sales.component.SalesReportParser;
 import com.intermanage.backend.sales.dto.SalesImportOverview;
 import com.intermanage.backend.sales.dto.SalesImportResponse;
@@ -145,8 +146,8 @@ public class SalesImportService {
                 checkHeader(store, header);
                 firstIncompleteDay = firstIncompleteDay(header);
                 reportHeader = header;
-                if (!header.periodFrom().isBefore(firstIncompleteDay)) {
-                    // Raport samego trwającego dnia (co godzinę): nic nie trafia do sprzedaży, więc nie ma go w historii.
+                if (!header.periodFrom().isBefore(firstIncompleteDay) || ReportSaveMacro.isTodaySales(fileName)) {
+                    // Sprzedaż trwającego dnia (co godzinę): nic nie trafia do sprzedaży, więc nie ma jej w historii.
                     return;
                 }
                 salesImport = imports.saveAndFlush(new SalesImport(store, fileName, header.generatedAt(),
@@ -158,7 +159,7 @@ public class SalesImportService {
                 SalesReportBatch complete = batch.before(firstIncompleteDay);
                 incomplete += batch.size() - complete.size();
                 todaySales.add(batch, firstIncompleteDay);
-                if (complete.size() == 0) {
+                if (salesImport == null || complete.size() == 0) {
                     return;
                 }
                 SaleRepository.InsertCounts counts = sales.insertNew(storeId, salesImport.getId(), complete.dates(),
