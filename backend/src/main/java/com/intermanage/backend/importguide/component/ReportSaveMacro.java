@@ -75,7 +75,16 @@ public final class ReportSaveMacro {
 
     private static final DateTimeFormatter TYPED = DateTimeFormatter.ofPattern("ddMMyyyy");
 
+    /** Dopisek w nazwie pliku sprzedaży za dziś. */
+    private static final String TODAY_SUFFIX = " dzis";
+
     private ReportSaveMacro() {
+    }
+
+    /** Czy to plik z makra „Sprzedaż za dziś”: jest w nim też wczoraj, a liczy się tylko trwający dzień. */
+    public static boolean isTodaySales(String fileName) {
+        int dot = fileName.lastIndexOf('.');
+        return dot > 0 && fileName.substring(0, dot).toLowerCase(Locale.ROOT).endsWith(TODAY_SUFFIX);
     }
 
     public static String title(ImportReportKind kind) {
@@ -216,7 +225,7 @@ public final class ReportSaveMacro {
     }
 
     /**
-     * Raport sprzedaży tylko za dzisiejszy, trwający dzień, co godzinę. Plik ma swoją nazwę („sprzedaz dzis.xlsx”), żeby
+     * Raport sprzedaży za wczoraj i dziś, co godzinę, z którego liczy się tylko trwający dzień. Plik ma swoją nazwę („sprzedaz dzis.xlsx”), żeby
      * agent nie wziął go za raport codziennej aktualizacji; część nie nazywa się jak raport, więc {@link #reportsIn} go
      * nie liczy.
      */
@@ -228,12 +237,14 @@ public final class ReportSaveMacro {
         }
         String base = settings.path().strip();
         int dot = base.lastIndexOf('.');
-        String path = base.substring(0, dot) + " dzis" + base.substring(dot);
+        String path = base.substring(0, dot) + TODAY_SUFFIX + base.substring(dot);
         reason = pathError(ImportReportKind.SALES, path, settings.mask() == null ? "" : settings.mask());
         if (reason != null) {
             return new TodaySales(null, reason + " (plik sprzedaży za dziś ma na końcu „dzis”)");
         }
-        Period period = new Period(today, today);
+        // Daty jak w codziennej aktualizacji: makro z dzisiejszą datą w obu polach stawało na nich (28.12.2026).
+        // Wczorajsze wiersze pomija import po nazwie pliku (isTodaySales).
+        Period period = new Period(today.minusDays(1), today);
         List<String> lines = new ArrayList<>(List.of(
                 "# Intermanage: sprzedaż za dziś z Mercalys (odtwarzacz od wersji "
                         + playerVersion(List.of(ImportReportKind.SALES)) + ")",
@@ -579,19 +590,13 @@ public final class ReportSaveMacro {
                 }
                 String from = "_ctl16_TextEditDateDattyp1Min_TxtBox";
                 String to = "_ctl16_TextEditDateDattyp1Max_TxtBox";
-                List<String> min = List.of(
-                        "WEBKEY|" + w + "|" + from + "|^a" + typed(period.from()) + "{Tab}",
-                        "WEBVALUE|" + w + "|" + from + "|" + datePattern(period.from()) + "|" + PAGE_TIMEOUT_MS);
-                List<String> max = List.of(
-                        "WEBKEY|" + w + "|" + to + "|^a" + typed(period.to()) + "{Tab}",
-                        "WEBVALUE|" + w + "|" + to + "|" + datePattern(period.to()) + "|" + PAGE_TIMEOUT_MS);
                 steps.add("WEBCLICK|" + w + "|ButtonAvisoPar__LnkBouton");
                 steps.add("WEBWAIT|" + w + "|" + from + "||" + PAGE_TIMEOUT_MS);
-                // Sam dzisiejszy dzień: najpierw data max, bo data min późniejsza od tej z formularza bywa odrzucana.
-                boolean onlyToday = period.from().equals(today);
-                steps.addAll(onlyToday ? max : min);
-                steps.addAll(onlyToday ? min : max);
                 steps.addAll(List.of(
+                        "WEBKEY|" + w + "|" + from + "|^a" + typed(period.from()) + "{Tab}",
+                        "WEBVALUE|" + w + "|" + from + "|" + datePattern(period.from()) + "|" + PAGE_TIMEOUT_MS,
+                        "WEBKEY|" + w + "|" + to + "|^a" + typed(period.to()) + "{Tab}",
+                        "WEBVALUE|" + w + "|" + to + "|" + datePattern(period.to()) + "|" + PAGE_TIMEOUT_MS,
                         "WEBCLICK|" + w + "|ButtonAvisoValider__LnkBouton",
                         // Okres bez sprzedaży daje pusty wynik bez przycisku Excel: ta część nie ma pliku.
                         "WEBPAGE|" + w + "|AfficheResultat.aspx|ButtonAvisoRetour__LnkBouton|" + STATISTIC_TIMEOUT_MS,

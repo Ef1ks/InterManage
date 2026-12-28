@@ -144,6 +144,16 @@ class TodaySalesIntegrationTests {
                 .andExpect(jsonPath("$.regions[1].gross").value(0))
                 .andExpect(jsonPath("$.regions[1].previousShare").value(75.0));
         assertThat(count("sales", store)).isEqualTo(3);
+
+        // Plik z makra ma też wczoraj: bierzemy tylko trwający dzień, bez sprzedaży i bez wpisu w historii.
+        String before = DATE.format(TODAY.minusDays(1));
+        upload(owner, store, "SPRZEDAZ dzis.xlsx", report(number, DAY + "   Godzina: 12:03:00", before, DAY,
+                row(BREAD, before, "7", "70", "140", "7", "63", "45"),
+                row(MEAT, DAY, "6", "60", "150", "7", "83", "55"))).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").doesNotExist());
+        mvc.perform(get(url + "/today-sales").cookie(owner)).andExpect(jsonPath("$.total.gross").value(150.0));
+        assertThat(count("sales", store)).isEqualTo(3);
+        assertThat(count("sales_imports", store)).isEqualTo(2);
     }
 
     @Test
@@ -183,9 +193,10 @@ class TodaySalesIntegrationTests {
         macros.tryDispatch(UUID.fromString(store), noon);
         assertThat(jobs(store)).hasSize(1);
         String macro = jobs(store).getFirst();
-        String typed = DateTimeFormatter.ofPattern("ddMMyyyy").format(TODAY);
+        DateTimeFormatter typed = DateTimeFormatter.ofPattern("ddMMyyyy");
         assertThat(macro).contains("EXCELSAVE|P:\\IMPORT\\SPRZEDAZ dzis.xlsx|")
-                .containsSubsequence("Dattyp1Max_TxtBox|^a" + typed, "Dattyp1Min_TxtBox|^a" + typed);
+                .containsSubsequence("Dattyp1Min_TxtBox|^a" + typed.format(TODAY.minusDays(1)),
+                        "Dattyp1Max_TxtBox|^a" + typed.format(TODAY));
         // Drugie w tym czasie nie powstaje.
         macros.tryDispatch(UUID.fromString(store), noon.plusSeconds(60));
         assertThat(jobs(store)).hasSize(1);
@@ -227,9 +238,13 @@ class TodaySalesIntegrationTests {
     }
 
     private ResultActions upload(Cookie owner, String storeId, byte[] content) throws Exception {
+        return upload(owner, storeId, "sprzedaz.xlsx", content);
+    }
+
+    private ResultActions upload(Cookie owner, String storeId, String name, byte[] content) throws Exception {
         String started = mvc.perform(post("/api/stores/" + storeId + "/imports/uploads").cookie(owner).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"fileName\":\"sprzedaz.xlsx\",\"size\":" + content.length + "}"))
+                        .content("{\"fileName\":\"" + name + "\",\"size\":" + content.length + "}"))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         String uploadId = com.jayway.jsonpath.JsonPath.read(started, "$.id");

@@ -39,6 +39,12 @@ export const CHANGELOG: Release[] = [
         topic: 'Makra na komputerze sklepu',
         text: 'Protokół i inne makra uruchomione po wczytaniu inwentaryzacji nie zatrzymują się już na otwartej historii plików w Mercalys.',
       },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Sprzedaż dzisiaj',
+        text: 'Pobieranie sprzedaży za dziś z Mercalys nie zatrzymuje się już na wpisywaniu dat.',
+      },
     ],
   },
   {
