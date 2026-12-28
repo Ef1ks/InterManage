@@ -31,6 +31,17 @@ export type Release = {
 
 export const CHANGELOG: Release[] = [
   {
+    date: '2026-12-28',
+    changes: [
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Makra na komputerze sklepu',
+        text: 'Protokół i inne makra uruchomione po wczytaniu inwentaryzacji nie zatrzymują się już na otwartej historii plików w Mercalys.',
+      },
+    ],
+  },
+  {
     date: '2026-12-27',
     changes: [
       {
