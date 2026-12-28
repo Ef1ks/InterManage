@@ -28,6 +28,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import com.intermanage.backend.agent.component.AgentMachineStates;
 import com.intermanage.backend.agent.component.PendingLabelsMacro;
+import com.intermanage.backend.agent.component.PortableHistory;
 import com.intermanage.backend.agent.component.ProtocolMacro;
 import com.intermanage.backend.agent.component.ProductFileMacro;
 import com.intermanage.backend.agent.component.StockTransferMacro;
@@ -1209,8 +1210,14 @@ public class AgentMacroService {
                         ? ProductFileMacro.files(job.getMacro()) : List.of());
     }
 
-    /** Treść dla komputera: makro z oczekującymi etykietami dostaje aktualną nomenklaturę sklepu. */
+    /** Treść dla komputera: wyjście z otwartej historii przenośnego, a inwentaryzacja sama jej używa. */
     private String macroFor(AgentMacroJob job) {
+        String macro = contentFor(job);
+        return job.getKind() == AgentMacroKind.INVENTORY_LOAD ? macro : PortableHistory.leaveFirst(macro);
+    }
+
+    /** Makro z oczekującymi etykietami dostaje aktualną nomenklaturę sklepu. */
+    private String contentFor(AgentMacroJob job) {
         if (job.getKind() == AgentMacroKind.MARKET_REPORTS) {
             return marketAccounts.signIn(job.getStore().getId(), job.getMacro());
         }

@@ -1,12 +1,23 @@
 # Backend Spring Boot: budowanie Mavenem, uruchamianie na samym JRE.
 FROM maven:3.9-eclipse-temurin-25 AS build
 WORKDIR /app
-# Zależności w osobnej warstwie: zmiana kodu nie pobiera ich od nowa.
+# Zależności w osobnej warstwie: zmiana kodu nie pobiera ich od nowa. Zamiast dependency:go-offline, które pomija
+# procesor MapStruct (annotationProcessorPaths), budujemy pustą klasę: pobiera się dokładnie to, czego wymaga package.
+# Ponawianie: Maven Central odrzuca czasem adresy GitHuba (429), a pobrane pliki zostają na kolejną próbę.
 COPY pom.xml .
-RUN mvn -B -q dependency:go-offline
+RUN mkdir -p src/main/java \
+    && echo 'public class Warmup { public static void main(String[] args) { } }' > src/main/java/Warmup.java \
+    && for wait in 30 60 120 180 0; do \
+        if mvn -B -q -DskipTests package; then ok=1; break; fi; \
+        echo "Zależności się nie pobrały, przerwa $wait s"; \
+        sleep "$wait"; \
+    done \
+    && [ "$ok" = 1 ] \
+    && rm -rf src target
 COPY src src
 # Testy idą osobno w workflow (Testcontainers potrzebuje Dockera).
-RUN mvn -B -q -DskipTests package && cp target/backend-*.jar app.jar
+# -o: wszystko jest już w warstwie wyżej, więc sam build nie zależy od Maven Central.
+RUN mvn -B -q -o -DskipTests package && cp target/backend-*.jar app.jar
 
 FROM eclipse-temurin:25-jre
 # Kopia zapasowa (moduł backup): pg_dump nie starszy niż serwer bazy (produkcja: PostgreSQL 18) z repozytorium
