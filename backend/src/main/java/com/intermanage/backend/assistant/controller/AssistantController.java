@@ -25,10 +25,12 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.intermanage.backend.assistant.component.AssistantPhotos;
+import com.intermanage.backend.assistant.component.AssistantQuestionRuns;
 import com.intermanage.backend.assistant.dto.AssistantAnsweredRequest;
 import com.intermanage.backend.assistant.dto.AssistantAskRequest;
 import com.intermanage.backend.assistant.dto.AssistantConversationResponse;
 import com.intermanage.backend.assistant.dto.AssistantConversationSummary;
+import com.intermanage.backend.assistant.dto.AssistantQuestionState;
 import com.intermanage.backend.assistant.dto.AssistantQuickReply;
 import com.intermanage.backend.assistant.dto.AssistantQuickRequest;
 import com.intermanage.backend.assistant.dto.AssistantReply;
@@ -51,9 +53,11 @@ public class AssistantController {
     private static final String VIEW = "hasAuthority('ASSISTANT:VIEW') and " + Access.STORE;
 
     private final AssistantService service;
+    private final AssistantQuestionRuns runs;
 
-    public AssistantController(AssistantService service) {
+    public AssistantController(AssistantService service, AssistantQuestionRuns runs) {
         this.service = service;
+        this.runs = runs;
     }
 
     @GetMapping
@@ -73,7 +77,8 @@ public class AssistantController {
     @PreAuthorize(VIEW)
     public AssistantReply ask(@PathVariable UUID storeId, @Valid @RequestBody AssistantAskRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
-        return service.ask(storeId, principal, request.question(), request.conversationId(), List.of());
+        return runs.run(storeId, principal.getId(), request.requestId(), request.question(), request.conversationId(),
+                () -> service.ask(storeId, principal, request.question(), request.conversationId(), List.of()));
     }
 
     /** Pytanie ze zdjęciami i plikami (PDF, Excel, Word, CSV…); sam plik bez tekstu też jest pytaniem. */
@@ -81,8 +86,18 @@ public class AssistantController {
     @PreAuthorize(VIEW)
     public AssistantReply askWithPhotos(@PathVariable UUID storeId, @RequestParam("files") List<MultipartFile> files,
             @RequestParam(defaultValue = "") String question, @RequestParam(required = false) UUID conversationId,
+            @RequestParam(required = false) UUID requestId,
             @AuthenticationPrincipal AppUserPrincipal principal) {
-        return service.ask(storeId, principal, question, conversationId, files);
+        return runs.run(storeId, principal.getId(), requestId, question, conversationId,
+                () -> service.ask(storeId, principal, question, conversationId, files));
+    }
+
+    /** Własne pytania wysłane z numerem: telefon po zgaszeniu ekranu odbiera tu wynik. */
+    @GetMapping("/questions")
+    @PreAuthorize(VIEW)
+    public List<AssistantQuestionState> questions(@PathVariable UUID storeId,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return runs.of(storeId, principal.getId());
     }
 
     /**

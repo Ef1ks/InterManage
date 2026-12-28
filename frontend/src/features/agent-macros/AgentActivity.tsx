@@ -260,6 +260,7 @@ function JobRow({
       job.kind === 'PRICE_CONTROL' ||
       job.kind === 'PROMO_ENTRY' ||
       job.kind === 'PROTOCOL' ||
+      job.kind === 'INVENTORY_LOAD' ||
       job.kind === 'SALE_FIX' ||
       job.kind === 'PENDING_LABELS')
   // Makro z krokami (kody MEA, ITM8, karty, pliki nowych artykułów): od kroku, na którym stanęło, zamiast od początku.

@@ -378,6 +378,8 @@ POST /promotions | Kolektor: wysłanie promocji @user
 GET /program | Kolektor: sprawdzenie aktualizacji @auto
 GET /program/{name} | Kolektor: pobranie aktualizacji @auto
 GET /setup | Kolektor: instalator
+GET /android | Kolektor: aplikacja na Androida
+GET /android/qr | Kolektor: kod QR aplikacji @auto
 GET /shelf/status | Kolektor: mapa sklepu, stan @auto
 GET /shelf/data | Kolektor: mapa sklepu, dane @auto
 GET /shelf/rounds/{id} | Kolektor: obchód dat ważności
@@ -391,10 +393,21 @@ POST | Nowy plik
 GET /{id} | Plik z kolektora
 GET /{id}/file | Pobranie pliku dla programu sklepu
 POST /{id}/loaded | Plik wgrany
+POST /{id}/load | Makro: inwentaryzacja do Mercalys
 GET /{id}/xlsx | Plik w Excelu
 GET /{id}/pdf | Wydruk pliku
 DELETE /{id} | Usunięcie pliku
 POST /{id}/restore | Przywrócenie pliku
+
+== Inwentaryzacja | ~/inventories
+GET | Inwentury sklepu
+GET /current | Trwająca inwentura
+POST | Nowa inwentura
+PUT /{id} | Zmiana inwentury
+POST /{id}/close | Zakończenie inwentury
+POST /{id}/reopen | Ponowne otwarcie inwentury
+GET /{id} | Pliki inwentury
+GET /{id}/articles | Policzone artykuły inwentury
 
 == Listy z kolektora | ~/collector-lists
 GET | Listy
@@ -933,6 +946,12 @@ GET | Ustawienia raportów z portalu
 PUT | Zapis ustawień raportów z portalu
 POST /check/{kind} | Sprawdzenie portalu teraz
 
+== Program kasowy Market | ~/market
+GET | Stan raportów z Marketu
+PUT /account | Zapis logowania do Marketu
+POST /run | Sprzedaż godzinowa z Marketu teraz
+POST /days | Zlecenie starszych dni z Marketu
+
 == Raporty | ~/reports
 GET /article-margins | Niska marża artykułów
 POST /article-margins/verifications | Artykuły sprawdzone
@@ -971,6 +990,12 @@ GET /purchase-prices/stores/{documentStoreId}/documents/{documentId}/delivery-no
 GET /purchase-prices/stores/{documentStoreId}/documents/{documentId}/invoice | Artykuły w sklepach: faktura
 GET /price-opportunities | Okazje cenowe
 POST /price-opportunities/notes | Okazje cenowe: uzasadnienia AI
+GET /hourly-sales | Sprzedaż godzinowa
+GET /till-price-changes | Zmiany cen na kasie
+GET /today | Pulpit: sprzedaż dzisiaj
+GET /today-sales | Sprzedaż dzisiaj po nomenklaturze
+GET /today-sales/articles | Sprzedaż dzisiaj: artykuły
+POST /today-sales/run | Sprzedaż dzisiaj: pobranie z Mercalys
 GET /department-growth | Działy na tle sklepu
 POST /department-growth/notes | Działy na tle sklepu: wyjaśnienia AI
 GET /exclusions/{report} | Wykluczenia raportu
@@ -1410,6 +1435,7 @@ POST /senders/{senderId}/restore | Przywrócenie hurtowni do ofert
 GET | Asystent AI: rozmowy
 GET /conversations/{conversationId} | Rozmowa z asystentem AI
 POST /ask | Pytanie do asystenta AI
+GET /questions | Sprawdzenie, czy asystent AI skończył odpowiedź (telefon po powrocie na ekran)
 POST /quick | Szybkie polecenie asystenta z kodem artykułu (bez modelu AI)
 GET /photos/{photoId} | Zdjęcie z rozmowy z asystentem AI
 PUT /conversations/{conversationId}/messages/{messageId}/answered | Odpowiedź „Nie” na pytanie asystenta AI
@@ -1449,6 +1475,17 @@ POST /{id}/cancel | Anulowanie protokołu z asystenta
 POST /{id}/restore | Przywrócenie protokołu z asystenta
 
 == MM z asystenta | ~/transfer-notes
+GET /incoming | MM z innych sklepów: do przyjęcia, w trakcie i przyjęte
+GET /incoming/count | Licznik MM do przyjęcia w menu @auto
+GET /movement | MM: co wydano i co przyjęto
+GET /movement/pdf | Wydruk jednej MM: wydano i przyjęto
+POST /receipts | Przyjmij MM: szkic przyjęcia
+PUT /{id}/source | Połączenie szkicu przyjęcia z czekającą MM
+GET /report | Raport MM wydanych i przyjętych
+GET /report/unresolved-count | Licznik MM z różnicą na pulpicie @auto
+GET /report/pdf | Wydruk raportu MM wydanych i przyjętych
+POST /explanations | Różnica na MM oznaczona jako wyjaśniona
+DELETE /explanations | Cofnięcie wyjaśnienia różnicy na MM
 GET /sources | Lista MM do wycofania albo poprawy
 GET /sources/details | MM do wycofania albo poprawy: pozycje
 POST /corrections | Szkic wycofania albo poprawy MM

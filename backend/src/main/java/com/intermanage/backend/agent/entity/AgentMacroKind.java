@@ -96,5 +96,18 @@ public enum AgentMacroKind {
      * Dostawa z bazy: kaucja na kartach artykułów, które w bonie mają kaucję, a w Mercalys żadnej, i Przejście na kasy
      * 2 albo 4 zamiast blokady; potem ceny na kasy ({@code reference} = numer bonu).
      */
-    BASE_CARDS
+    BASE_CARDS,
+    /**
+     * Raporty z programu kasowego Market 3.0: sprzedaż godzinowa co godzinę ({@code reference} = hourly) i zaległe dni
+     * razem ze zmianami cen na kasie rano ({@code reference} = days); zleca je serwer albo osoba („Pobierz teraz”).
+     */
+    MARKET_REPORTS,
+    /** Raport sprzedaży z Mercalys za trwający dzień, co godzinę; zleca go serwer albo osoba („Pobierz teraz”). */
+    SALES_TODAY,
+    /**
+     * Plik inwentaryzacji wczytany do trwającej inwentury ({@code reference} = nazwa pliku); zleca je osoba albo
+     * kolektor. W sklepie jedno naraz, także na różnych komputerach. Ponawia je tylko {@code InventoryLoadService},
+     * bo Mercalys dodaje ilości z każdego wczytania.
+     */
+    INVENTORY_LOAD
 }

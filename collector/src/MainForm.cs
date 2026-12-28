@@ -141,20 +141,10 @@ namespace Intermanage.Collector
             pairing.Controls.Add(pairCode);
             pairing.Controls.Add(pairButton);
 
-            AddMenu("Pobierz dane teraz", new EventHandler(OnDownload));
-            AddMenu("Nazwa listy", new EventHandler(OnRenameList));
-            AddMenu("Wyślij listę jeszcze raz", new EventHandler(OnResendList));
-            AddMenu("Wyślij promocje jeszcze raz", new EventHandler(OnResendPromos));
             install.Text = "Zainstaluj nową wersję";
             install.Enabled = false;
             install.Click += new EventHandler(OnInstallVersion);
-            menu.MenuItems.Add(install);
-            AddMenu("Drukuj cenówkę", new EventHandler(OnPrintShown));
-            AddMenu("Drukuj naklejkę", new EventHandler(OnStickerShown));
-            // Rzadziej używane (drukarka naklejek, kalibracja, dziennik, sieć, o programie) są w Ustawieniach,
-            // a wybór drukarki cenówek na ekranie głównym.
-            AddMenu("Ustawienia", new EventHandler(OnSettings));
-            AddMenu("Zamknij program", new EventHandler(OnCloseProgram));
+            BuildMenu();
 
             Controls.Add(header);
             Controls.Add(input);
@@ -177,6 +167,34 @@ namespace Intermanage.Collector
             sync.RolledBack += new EventHandler(OnSyncRolledBack);
             sync.ListsChanged += new EventHandler(OnSyncLists);
             scanner.Scanned += new EventHandler(OnScannerRead);
+        }
+
+        private bool menuForInventory;
+
+        /// <summary>Pozycje Menu; w trybie inwentaryzacji bez promocji, druku i ponownej wysyłki listy.</summary>
+        private void BuildMenu()
+        {
+            menuForInventory = Settings.InventoryMode;
+            menu.MenuItems.Clear();
+            AddMenu("Pobierz dane teraz", new EventHandler(OnDownload));
+            AddMenu("Nazwa listy", new EventHandler(OnRenameList));
+            if (!menuForInventory)
+            {
+                AddMenu("Wyślij listę jeszcze raz", new EventHandler(OnResendList));
+                AddMenu("Wyślij promocje jeszcze raz", new EventHandler(OnResendPromos));
+            }
+            menu.MenuItems.Add(install);
+            if (!menuForInventory)
+            {
+                AddMenu("Drukuj cenówkę", new EventHandler(OnPrintShown));
+                AddMenu("Drukuj naklejkę", new EventHandler(OnStickerShown));
+            }
+            AddMenu(menuForInventory ? "Zakończ tryb inwentaryzacji" : "Tryb inwentaryzacji",
+                new EventHandler(OnInventoryMode));
+            // Rzadziej używane (drukarka naklejek, kalibracja, dziennik, sieć, o programie) są w Ustawieniach,
+            // a wybór drukarki cenówek na ekranie głównym.
+            AddMenu("Ustawienia", new EventHandler(OnSettings));
+            AddMenu("Zamknij program", new EventHandler(OnCloseProgram));
         }
 
         private void AddMenu(string text, EventHandler handler)
@@ -406,6 +424,13 @@ namespace Intermanage.Collector
                 ShowView(null);
                 return;
             }
+            if (Settings.InventoryMode)
+            {
+                // W trybie inwentaryzacji ekranem głównym jest wybór list.
+                quickChoosing = false;
+                ShowLists();
+                return;
+            }
             mode = Mode.Home;
             quickChoosing = false;
             RefreshHome();
@@ -513,7 +538,7 @@ namespace Intermanage.Collector
 
         private void ShowProtocol()
         {
-            if (Protocols.Gone)
+            if (Protocols.Gone || !ProtocolLists.InMode(Protocols))
             {
                 ShowLists();
                 return;
@@ -525,8 +550,11 @@ namespace Intermanage.Collector
                 ShowView(protocol);
                 return;
             }
-            message.Show("Lista " + Protocols.Number + " jest pusta", "Zeskanuj artykuł, wpisz ilość i naciśnij Enter. "
-                + "Na podstawce kolektor zapyta, czy wysłać listy do retilo.", false);
+            message.Show("Lista " + Protocols.Number + " jest pusta", Protocols.Inventory
+                ? "Zeskanuj artykuł i wpisz policzoną ilość, może być 0. Na podstawce kolektor zapyta, czy wgrać "
+                    + "inwentaryzację."
+                : "Zeskanuj artykuł, wpisz ilość i naciśnij Enter. Na podstawce kolektor zapyta, czy wysłać listy do "
+                    + "retilo.", false);
             ShowView(message);
         }
 
@@ -777,6 +805,10 @@ namespace Intermanage.Collector
                 OpenPromo(article);
                 return;
             }
+            if (!ReadyToCount())
+            {
+                return;
+            }
             // Etykieta wagi ma w kodzie cenę albo wagę, więc na listę idzie EAN artykułu z kartoteki.
             bool label = match.ScaleCode.Length > 0;
             ProtocolLine line = new ProtocolLine();
@@ -812,6 +844,41 @@ namespace Intermanage.Collector
                 return;
             }
             EnterQuantity();
+        }
+
+        /// <summary>
+        /// Lista wysłana jako inwentaryzacja jest zamknięta: skan proponuje nową listę i trafia już na nią. Fałsz, gdy
+        /// artykuł nie ma dokąd iść.
+        /// </summary>
+        private bool ReadyToCount()
+        {
+            if (!Protocols.Locked)
+            {
+                return true;
+            }
+            Native.ErrorBeep();
+            if (protocolLists.CanCreate && Dialog.Ask("Lista wysłana", "Lista „" + Protocols.Title
+                + "” poszła już jako inwentaryzacja i nic się do niej nie dopisze. Założyć nową listę na dalsze liczenie?",
+                true))
+            {
+                try
+                {
+                    protocolLists.Create();
+                    return true;
+                }
+                catch (Exception error)
+                {
+                    Log.Write("Nowa lista: " + error);
+                    Dialog.Info("Nie udało się założyć listy: " + error.Message, "retilo");
+                }
+            }
+            else if (!protocolLists.CanCreate)
+            {
+                Dialog.Info("Lista poszła już jako inwentaryzacja, a na kolektorze jest najwyżej " + ProtocolLists.Max
+                    + " list. Usuń którąś wysłaną koszem i załóż nową.", "Lista wysłana");
+            }
+            EndQuantity();
+            return false;
         }
 
         /// <summary>
@@ -884,6 +951,7 @@ namespace Intermanage.Collector
 
         private void EnterQuantity()
         {
+            quantity.Counting = Protocols.Inventory;
             quantity.Show(pendingArticle, pending.Name, pending.Brand, pending.Numerator, pending.Denominator, false);
             quantityInput.Text = LabelQuantity();
             ShowView(quantity);
@@ -941,10 +1009,19 @@ namespace Intermanage.Collector
         /// <summary>Poprawka ilości pozycji listy (wybór z listy albo ponowny skan przy „1 na skan”).</summary>
         private void EditLine(ProtocolLine line, Article article)
         {
+            if (Protocols.Locked)
+            {
+                Native.ErrorBeep();
+                Dialog.Info("Ta lista poszła już jako inwentaryzacja. Złą ilość popraw w Mercalys, a dalej licz na nowej "
+                    + "liście.", "Lista wysłana");
+                EndQuantity();
+                return;
+            }
             pending = null;
             pendingArticle = null;
             scaleCode = "";
             editedLine = line;
+            quantity.Counting = Protocols.Inventory;
             quantity.Show(article, line.Name, line.Brand, line.Numerator, line.Denominator, true);
             quantityInput.Text = ProtocolLine.Number(line.Entered).Replace('.', ',');
             ShowView(quantity);
@@ -1025,16 +1102,23 @@ namespace Intermanage.Collector
         private bool CommitQuantity()
         {
             decimal typed = Typed();
-            if (typed < 0 || (typed == 0 && editedLine == null))
+            // Na liście inwentaryzacji 0 to policzona ilość, a pozycję zdejmuje puste pole.
+            bool counting = Protocols.Inventory;
+            bool remove = counting && editedLine != null && quantityInput.Text.Trim().Length == 0;
+            if (!remove && (typed < 0 || (typed == 0 && editedLine == null && !counting)))
             {
                 Native.ErrorBeep();
-                quantity.ShowResult("", "Wpisz ilość większą od 0");
+                quantity.ShowResult("", counting ? "Wpisz policzoną ilość, może być 0" : "Wpisz ilość większą od 0");
                 quantityInput.SelectAll();
                 return false;
             }
             try
             {
-                if (editedLine != null)
+                if (remove)
+                {
+                    Protocols.Remove(editedLine);
+                }
+                else if (editedLine != null)
                 {
                     Protocols.Change(editedLine, typed);
                 }
@@ -1423,7 +1507,7 @@ namespace Intermanage.Collector
         /// </summary>
         private bool FinishBeforeNextScan()
         {
-            if (Typed() > 0)
+            if (Typed() > 0 || (Typed() == 0 && Protocols.Inventory))
             {
                 return CommitQuantity();
             }
@@ -1463,7 +1547,7 @@ namespace Intermanage.Collector
             }
             else if (view == ask)
             {
-                title = "Na podstawce";
+                title = Settings.InventoryMode ? "INWENTARYZACJA" : "Na podstawce";
             }
             else if (view == calendar)
             {
@@ -1472,7 +1556,8 @@ namespace Intermanage.Collector
             else if (view == listMenu)
             {
                 int count = protocolLists.Visible.Count;
-                title = "Listy: " + count;
+                title = Settings.InventoryMode ? ("INWENTARYZACJA " + Settings.InventoryNumber).TrimEnd()
+                    : "Listy: " + count;
             }
             else if (view == nameView)
             {
@@ -1480,7 +1565,9 @@ namespace Intermanage.Collector
             }
             else if (mode == Mode.Protocol)
             {
-                title = Protocols.Number + ". " + Protocols.Title + ": " + Protocols.Count + " poz." + Sent(Protocols);
+                title = Settings.InventoryMode
+                    ? "INWENTARYZACJA, lista " + Protocols.Number + ": " + Protocols.Count + " poz." + Sent(Protocols)
+                    : Protocols.Number + ". " + Protocols.Title + ": " + Protocols.Count + " poz." + Sent(Protocols);
             }
             else if (mode == Mode.Promo)
             {
@@ -1492,7 +1579,10 @@ namespace Intermanage.Collector
             {
                 title = Settings.StoreNumber;
             }
-            header.Show(inside ? Bar.Icon.Back : Bar.Icon.None, title, right, lowBattery ? Theme.Bad : Theme.Ink,
+            // W trybie inwentaryzacji wybór list jest ekranem głównym, więc nie ma dokąd wracać.
+            inside = inside && !(Settings.InventoryMode && view == listMenu);
+            header.Show(inside ? Bar.Icon.Back : Bar.Icon.None, title, right, lowBattery ? Theme.Bad
+                : Settings.InventoryMode && Settings.Paired ? Theme.Good : Theme.Ink,
                 Color.White, -1);
 
             ListStore store = mode == Mode.Protocol && view != listMenu ? (ListStore)Protocols
@@ -1575,6 +1665,10 @@ namespace Intermanage.Collector
             if (e.X < ClientSize.Width / 2)
             {
                 return;
+            }
+            if (menuForInventory != Settings.InventoryMode)
+            {
+                BuildMenu();
             }
             install.Enabled = sync.ReadyVersion.Length > 0;
             menu.Show(header, new Point(e.X, HeaderHeight));
@@ -1737,6 +1831,9 @@ namespace Intermanage.Collector
                 case SettingsForm.Action.SendLog:
                     OnSendLog(this, EventArgs.Empty);
                     return;
+                case SettingsForm.Action.Inventory:
+                    OnInventoryMode(this, EventArgs.Empty);
+                    return;
                 case SettingsForm.Action.Network:
                     OnNetwork(this, EventArgs.Empty);
                     return;
@@ -1745,6 +1842,37 @@ namespace Intermanage.Collector
                     return;
             }
             FocusInput();
+        }
+
+        /// <summary>
+        /// Menu albo Ustawienia → Tryb inwentaryzacji (od 1.20.0): zostają same listy do liczenia, a zwykłe listy i
+        /// promocje czekają na kolektorze do wyłączenia trybu.
+        /// </summary>
+        private void OnInventoryMode(object sender, EventArgs e)
+        {
+            if (mode == Mode.Pair || Entering || view == ask)
+            {
+                Native.ErrorBeep();
+                FocusInput();
+                return;
+            }
+            bool on = !Settings.InventoryMode;
+            int unsent = protocolLists.UnsentCount;
+            string question = on
+                ? "Włączyć? Na ekranie będą tylko listy do liczenia." + (unsent > 0 ? " Niewysłane zwykłe listy ("
+                    + unsent + ") wrócą po wyłączeniu." : " Zwykłe listy wrócą po wyłączeniu.")
+                : "Wyłączyć? " + (unsent > 0 ? "Nie wgrano jeszcze list: " + unsent + ". Zostaną na kolektorze, ale "
+                    + "zapytam o nie dopiero po ponownym włączeniu trybu." : "Wracają zwykłe listy i cały ekran główny.");
+            if (!Dialog.Ask("Tryb inwentaryzacji", question, on || unsent == 0))
+            {
+                FocusInput();
+                return;
+            }
+            Settings.InventoryMode = on;
+            Log.Write("Tryb inwentaryzacji: " + (on ? "tak" : "nie"));
+            declinedProtocol = false;
+            protocolLists.ModeChanged();
+            GoHome();
         }
 
         private string logResult = "";

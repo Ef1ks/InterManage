@@ -13,10 +13,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ThreadLocalRandom;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -29,6 +33,7 @@ import org.springframework.test.web.servlet.ResultActions;
 
 import com.intermanage.backend.assistant.component.AssistantModel;
 import com.intermanage.backend.auth.security.JwtService;
+import com.intermanage.backend.store.entity.ProtocolKind;
 import com.jayway.jsonpath.JsonPath;
 
 import jakarta.servlet.http.Cookie;
@@ -145,13 +150,48 @@ class StoreProtocolIntegrationTests {
                 Integer.class, storeId)).isOne();
     }
 
+    /** Każdy rodzaj, EAN z zerami na początku i minus: w pliku to samo co z Wprowadzania danych. */
+    @ParameterizedTest
+    @EnumSource(ProtocolKind.class)
+    void fileIsTheSameAsFromDataEntry(ProtocolKind kind) throws Exception {
+        jdbc.update("update products set ean = '0000040123455' where store_id = ?::uuid and itm8 = ?", storeId, CAKE);
+        jdbc.update("""
+                insert into product_drafts (id, store_id, ean, name, brand, file_name, created_at)
+                values (gen_random_uuid(), ?::uuid, '96385074', 'NOWY ARTYKUL', 'ESP', 'nowy.txt', now())""",
+                storeId);
+        propose(kind.name().toLowerCase(Locale.ROOT), "{\"code\":\"61462142\",\"quantity\":-2}")
+                .andExpect(jsonPath("$.answer.protocolProposals[0].protocol.kind").value(kind.name()))
+                .andExpect(jsonPath("$.answer.protocolProposals[0].protocol.items[0].quantity").value(-2))
+                .andExpect(jsonPath("$.answer.protocolProposals[0].protocol.warnings", hasSize(0)));
+        String id = JsonPath.read(create(body(null, kind.name(), 0, item(CAKE, "-2") + "," + item(MILK, "123456.5")
+                + "," + item("96385074", "3"))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(), "$.id");
+        byte[] assistant = jdbc.queryForObject("""
+                select q.content from store_file_queue q join store_protocols p on p.file_name = q.file_name
+                where p.id = ?::uuid""", byte[].class, id);
+
+        String table = mvc.perform(get("/api/stores/" + storeId + "/data-entry/products").cookie(owner)
+                        .param("ean", "40123455", "5900398100038", "96385074"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        byte[] dataEntry = mvc.perform(post("/api/stores/" + storeId + "/data-entry/protocols/" + kind).cookie(owner)
+                        .with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"lines\":[" + line(table, "40123455", "-2") + "," + line(table, "5900398100038",
+                                "123456.5") + "," + line(table, "96385074", "3") + "]}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        assertThat(new String(assistant, StandardCharsets.US_ASCII))
+                .isEqualTo(new String(dataEntry, StandardCharsets.US_ASCII)).startsWith("0000040123455-00002000\r\n");
+    }
+
+    private static String line(String lookup, String key, String quantity) {
+        List<String> ean = JsonPath.read(lookup, "$[?(@.ean=='" + key + "')].catalogEan");
+        return "{\"ean\":\"" + ean.getFirst() + "\",\"quantity\":" + quantity + "}";
+    }
+
     @Test
     void wrongProtocolsAreRefused() throws Exception {
-        propose("transfer", "{\"code\":\"61462142\",\"quantity\":1}")
+        propose("donation", "{\"code\":\"61462142\",\"quantity\":0}")
                 .andExpect(jsonPath("$.answer.protocolProposals", hasSize(0)));
-        propose("donation", "{\"code\":\"61462142\",\"quantity\":-1}")
-                .andExpect(jsonPath("$.answer.protocolProposals", hasSize(0)));
-        create(body(null, "TRANSFER", 0, item(MILK, "1"))).andExpect(status().isBadRequest());
+        create(body(null, "DONATION", 0, item(MILK, "-100000"))).andExpect(status().isBadRequest());
         create(body(null, "DONATION", 0, item(MILK, "1") + "," + item("5900398100038", "2")))
                 .andExpect(status().isBadRequest());
         create(body(null, "DONATION", 0, item(MILK, "0"))).andExpect(status().isBadRequest());

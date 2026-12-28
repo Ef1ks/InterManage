@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 
 import {
+  ArrowLeftRightIcon,
   BeefIcon,
   ChartIcon,
   CroissantIcon,
@@ -14,6 +15,7 @@ import {
 } from '@/components/icons'
 import { useAuth } from '@/lib/auth'
 import { useDeliveryOutbox } from '@/lib/deliveries'
+import { useIncomingNotes } from '@/lib/transfer-notes'
 import { tabOf, useEndingPromotions } from '@/lib/promotions'
 import { useTheme } from '@/lib/theme'
 
@@ -93,6 +95,8 @@ function useTools(): Tool[] {
   const seesPromotions = store != null && canSeeArticles
   const ending = useEndingPromotions(seesPromotions ? store.id : undefined)
   const outbox = useDeliveryOutbox()
+  const seesTransfers = store != null && !!me && (me.owner || !!me.permissions.DOCUMENTS)
+  const transfers = useIncomingNotes(store?.id, seesTransfers)
   if (!me) return []
 
   const permissions = me.permissions
@@ -124,6 +128,16 @@ function useTools(): Tool[] {
       spoken: failed ? `Przyjęcie dostawy, niewysłane: ${failed}` : undefined,
       icon: (color, size) => <TruckIcon color={color} size={size} />,
       badge: failed ? { count: failed, urgent: true } : undefined,
+    })
+  }
+  if (seesTransfers) {
+    const waiting = transfers.data?.waiting.length ?? 0
+    tools.push({
+      href: '/transfers',
+      label: 'MM między sklepami',
+      spoken: waiting ? `MM między sklepami, do przyjęcia: ${waiting}` : undefined,
+      icon: (color, size) => <ArrowLeftRightIcon color={color} size={size} />,
+      badge: waiting ? { count: waiting, urgent: false } : undefined,
     })
   }
   if (seesPromotions) {

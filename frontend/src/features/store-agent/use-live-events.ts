@@ -7,7 +7,7 @@ import { markLoadedByHand, resumeLabel, resumeMacro, retryMacro } from '@/featur
 import { flushOutbox, startOutbox } from '@/features/chat/outbox'
 import { hasPermission, useCurrentUser } from '@/features/auth/api'
 import { basePath, LOAD_PARAM } from '@/features/base-delivery/paths'
-import { formatDocumentDate } from '@/features/documents/format'
+import { documentPaths, formatDocumentDate } from '@/features/documents/format'
 import { REPORT_TITLES } from '@/features/imports/import-sources'
 import { leafletPath } from '@/features/leaflet/paths'
 import { useCurrentStore } from '@/features/stores/current-store'
@@ -128,7 +128,17 @@ export function useLiveEvents() {
           case 'transfer-notes':
             // MM z asystenta: szkic zmieniony, makro ruszyło albo skończyło, dokument z raportu.
             invalidate('transfer-notes')
+            invalidate('incoming-transfers')
             invalidate('assistant')
+            if (message.action === 'difference' && hearsDocuments) {
+              announce(
+                text(message.title) ?? 'MM przyjęta z różnicą',
+                text(message.body),
+                `transfer-difference:${String(message.id)}`,
+                'warning',
+                { label: 'Raport MM', onClick: () => navigateRef.current(documentPaths.transferReport) },
+              )
+            }
             break
           case 'stock-transfers':
             // Przeniesienie stanów z asystenta: makro zlecone, skończone, anulowane albo sprawdzone przez osobę.
@@ -164,6 +174,7 @@ export function useLiveEvents() {
             invalidate('collector-lists')
             // Inwentaryzacja i zamówienie z kolektora robią plik dla programu sklepu (licznik w menu).
             invalidate('collector-files')
+            invalidate('inventories')
             if (message.action === 'received' && hearsCollectors) {
               announce(
                 `Dane z kolektora: ${text(message.name) ?? text(message.collector) ?? ''}`,
@@ -275,6 +286,10 @@ export function useLiveEvents() {
             break
           case 'agent-macro':
             invalidate('agent-macros', 'recent')
+            if (message.kind === 'INVENTORY_LOAD') {
+              invalidate('inventories')
+              invalidate('collector-files')
+            }
             if (message.kind === 'PRODUCT_FILES' && message.status === 'DRAFTS') {
               invalidate()
               emitDraftsChanged(messageStore, eansOf(message))
@@ -287,8 +302,19 @@ export function useLiveEvents() {
               notifyMacro(messageStore, message, resumes)
             }
             break
+          case 'inventory':
+            invalidate('inventories')
+            invalidate('collector-files')
+            break
           case 'cad-priority':
             invalidate('cadencier-priorities')
+            break
+          case 'market-reports':
+            invalidate('market')
+            invalidate('reports', 'market')
+            break
+          case 'today-sales':
+            invalidate('reports', 'market')
             break
           case 'mea-codes':
             invalidate('mea-codes')

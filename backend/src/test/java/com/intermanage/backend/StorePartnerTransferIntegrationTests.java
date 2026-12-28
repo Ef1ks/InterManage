@@ -90,13 +90,19 @@ class StorePartnerTransferIntegrationTests {
         String transfer = insertTransfer(sender, "MM0000120261022");
         String delivery = insertDocument(sender, "PZ", "999300");
 
-        // Bez zaakceptowanej znajomości nie da się wskazać sklepu.
-        setTarget(owner, sender, transfer, receiver).andExpect(status().isBadRequest());
+        // Bez NIP-u i z innym NIP-em MM się nie da (potrzebna faktura), choćby sklepy były zaprzyjaźnione.
+        setTarget(owner, sender, transfer, receiver).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value(Matchers.containsString("Uzupełnij")));
         String invited = send(owner, post(partnersUrl(sender)), "{\"storeId\":\"" + receiver + "\"}")
                 .andReturn().getResponse().getContentAsString();
         String partnerId = JsonPath.read(invited, "$.partners[0].id");
         setTarget(owner, sender, transfer, receiver).andExpect(status().isBadRequest());
         send(owner, post(partnersUrl(receiver) + "/" + partnerId + "/accept"), "{}").andExpect(status().isOk());
+        nip(sender, "1111111111");
+        nip(receiver, "2222222222");
+        setTarget(owner, sender, transfer, receiver).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Inny NIP: potrzebna faktura, nie MM"));
+        nip(receiver, "1111111111");
 
         setTarget(owner, sender, transfer, stranger).andExpect(status().isBadRequest());
         // Dla innego sklepu wystawia się tylko ruch międzymagazynowy.
@@ -156,6 +162,8 @@ class StorePartnerTransferIntegrationTests {
                 .andReturn().getResponse().getContentAsString();
         send(owner, post(partnersUrl(receiver) + "/" + JsonPath.read(invited, "$.partners[0].id") + "/accept"),
                 "{}").andExpect(status().isOk());
+        nip(sender, "1111111111");
+        nip(receiver, "1111111111");
 
         // Wydanie: ilość na plus, zakup na minus. Poprawa odejmuje 8 szt. pierwszego artykułu i cały drugi.
         String transfer = insertValued(sender, "MM0000120261023", "-1202",
@@ -178,7 +186,7 @@ class StorePartnerTransferIntegrationTests {
                 .andExpect(jsonPath("$.lines.length()").value(1))
                 .andExpect(jsonPath("$.lines[0].quantity").value(40));
         assertThat(mvc.perform(get(incomingUrl(receiver) + "/" + targetId + "/export/proto").cookie(owner))
-                .andReturn().getResponse().getContentAsString()).isEqualTo("5900000000017000040000\r\n");
+                .andReturn().getResponse().getContentAsString()).isEqualTo("5900000000017-00040000\r\n");
         mvc.perform(get(incomingUrl(receiver) + "/" + targetId + "/print/pdf").cookie(owner))
                 .andExpect(status().isOk());
         mvc.perform(get(documentsUrl(sender) + "/mm/" + transfer + "/print/xlsx").cookie(owner))
@@ -235,6 +243,8 @@ class StorePartnerTransferIntegrationTests {
                 .andReturn().getResponse().getContentAsString();
         send(owner, post(partnersUrl(receiver) + "/" + JsonPath.read(invited, "$.partners[0].id") + "/accept"),
                 "{}").andExpect(status().isOk());
+        nip(sender, "1111111111");
+        nip(receiver, "1111111111");
         setTarget(owner, sender, transfer, receiver).andExpect(status().isOk());
         String targetId = JsonPath.read(mvc.perform(get(incomingUrl(receiver)).cookie(owner))
                 .andReturn().getResponse().getContentAsString(), "$.pending[0].id");
@@ -244,13 +254,13 @@ class StorePartnerTransferIntegrationTests {
         String pierogi = JsonPath.read(detail, "$.lines[?(@.name == 'PIEROGI')].id").toString()
                 .replaceAll("[\\[\\]\"]", "");
 
-        // Bez wpisanych ilości plik ma ilości z dokumentu (bez minusa wydania); linia bez EAN-u jest pominięta.
+        // Bez wpisanych ilości plik ma ilości z dokumentu, na minusie (przyjęcie, na plus byłoby wydanie); linia bez EAN-u jest pominięta.
         String proto = mvc.perform(get(incomingUrl(receiver) + "/" + targetId + "/export/proto").cookie(owner))
                 .andExpect(status().isOk())
                 .andExpect(header()
                         .string("Content-Disposition", Matchers.containsString(".Traite0")))
                 .andReturn().getResponse().getContentAsString();
-        assertThat(proto).isEqualTo("5900000000017000003000\r\n");
+        assertThat(proto).isEqualTo("5900000000017-00003000\r\n");
 
         send(owner, post(incomingUrl(receiver) + "/" + targetId + "/receive"),
                 "{\"items\":[{\"lineId\":\"" + transfer + "\",\"quantity\":1}]}")
@@ -272,7 +282,7 @@ class StorePartnerTransferIntegrationTests {
 
         proto = mvc.perform(get(incomingUrl(receiver) + "/" + targetId + "/export/proto").cookie(owner))
                 .andReturn().getResponse().getContentAsString();
-        assertThat(proto).isEqualTo("5900000000017000002750\r\n");
+        assertThat(proto).isEqualTo("5900000000017-00002750\r\n");
         mvc.perform(get(incomingUrl(receiver) + "/" + targetId + "/export/xlsx").cookie(owner))
                 .andExpect(status().isOk());
         mvc.perform(get(incomingUrl(receiver) + "/" + targetId + "/export/xml").cookie(owner))
@@ -301,6 +311,10 @@ class StorePartnerTransferIntegrationTests {
         // Dokument cudzego sklepu: tylko sklep docelowy widzi przyjęcie.
         mvc.perform(get(incomingUrl(sender) + "/" + targetId + "/print/pdf").cookie(owner))
                 .andExpect(status().isNotFound());
+    }
+
+    private void nip(String storeId, String nip) {
+        jdbc.update("update stores set nip = ? where id = ?::uuid", nip, storeId);
     }
 
     private ResultActions setTarget(Cookie owner, String storeId, String documentId, String targetStoreId)

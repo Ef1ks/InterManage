@@ -32,6 +32,11 @@ public class ReportMacroService {
         return build(storeId, kinds, 1);
     }
 
+    /** Sprzedaż za dziś, w trakcie dnia ({@code TodaySalesMacroService}). */
+    public ReportSaveMacro.TodaySales todaySales(UUID storeId, LocalDate today) {
+        return ReportSaveMacro.todaySales(locations.get(storeId).locations(), today);
+    }
+
     /** {@code mercalys}: na ilu Mercalys naraz odtwarzacz robi raporty (ustawienie komputera z agentem). */
     public ReportMacroResponse build(UUID storeId, List<ImportReportKind> kinds, int mercalys) {
         List<ImportReportKind> wanted = kinds == null || kinds.isEmpty() ? ReportSaveMacro.MACRO_REPORTS : kinds;

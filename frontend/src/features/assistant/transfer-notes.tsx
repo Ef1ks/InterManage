@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import {
+  ArrowDownLeftIcon,
+  ArrowUpRightIcon,
   CircleAlertIcon,
   CircleCheckIcon,
   ClockIcon,
@@ -45,13 +47,21 @@ function statusOf(note: TransferNote): { tone: keyof typeof TONES; icon: LucideI
     case 'DRAFT':
       return { tone: 'draft', icon: FilePenIcon, label: 'Szkic' }
     case 'DONE':
-      return { tone: 'done', icon: CircleCheckIcon, label: 'MM jest w Mercalys' }
+      return {
+        tone: 'done',
+        icon: CircleCheckIcon,
+        label: note.kind === 'RECEIPT' ? 'Przyjęta w Mercalys' : 'MM jest w Mercalys',
+      }
     case 'FAILED':
       return { tone: 'failed', icon: CircleAlertIcon, label: 'Makro stanęło' }
     case 'CANCELLED':
       return { tone: 'waiting', icon: CircleAlertIcon, label: note.approvedAt ? 'Anulowana' : 'Odrzucona' }
     case 'RUNNING':
-      return { tone: 'working', icon: LoaderCircleIcon, label: 'Komputer sklepu tworzy MM' }
+      return {
+        tone: 'working',
+        icon: LoaderCircleIcon,
+        label: note.kind === 'RECEIPT' ? 'Komputer sklepu przyjmuje MM' : 'Komputer sklepu tworzy MM',
+      }
     default:
       return {
         tone: 'waiting',
@@ -80,10 +90,38 @@ export function TransferNoteStatus({ note }: { note: TransferNote }) {
   )
 }
 
-/** „MM dla 09575 Sklep” albo „Zmiana MM0001…”. */
+/** „MM dla 09575 Sklep”, „Przyjęcie MM od 09575 Sklep” albo „Zmiana MM0001…”. */
 export function transferTitle(note: TransferNote) {
   if (note.kind === 'REVERSAL') return `Zmiana ${note.sourceNumber ?? 'MM'}`
+  if (note.kind === 'RECEIPT') {
+    return note.targetName ? `Przyjęcie MM od ${note.targetName}` : 'Przyjęcie MM, sklep do wybrania'
+  }
   return note.targetName ? `MM dla ${note.targetName}` : 'MM, sklep do wybrania'
+}
+
+/** Kierunek dużymi literami: pomyłka zmieniłaby stan w złą stronę. */
+export function TransferDirection({ note }: { note: TransferNote }) {
+  if (note.kind === 'REVERSAL') return null
+  const received = note.kind === 'RECEIPT'
+  const Icon = received ? ArrowDownLeftIcon : ArrowUpRightIcon
+  return (
+    <span
+      className={cn(
+        'flex items-center gap-2 rounded-lg px-3 py-2 text-base font-semibold',
+        received
+          ? 'bg-emerald-200 text-emerald-950 dark:bg-emerald-900/70 dark:text-emerald-100'
+          : 'bg-sky-200 text-sky-950 dark:bg-sky-900/70 dark:text-sky-100',
+      )}
+    >
+      <Icon aria-hidden className="size-5 shrink-0" />
+      <span className="min-w-0 wrap-anywhere">
+        {received ? 'PRZYJĘCIE od' : 'WYDANIE do'} {note.targetName ?? 'sklepu do wybrania'}
+        <span className="block text-sm font-normal">
+          {received ? 'Towar wchodzi na stan tego sklepu.' : 'Towar schodzi ze stanu tego sklepu.'}
+        </span>
+      </span>
+    </span>
+  )
 }
 
 export const positions = (count: number) => {
@@ -134,11 +172,12 @@ export function TransferNoteQuestion({
   /** Pole tekstu czeka na EAN-y z ilościami. */
   onAddMore: () => void
 }) {
-  const canEdit = useCanEditTransferNotes()
+  const canEdit = useCanEditTransferNotes(note.kind)
   const { approve } = useTransferNoteActions(storeId)
   const [copies, setCopies] = useTransferCopies()
   const { unknown, doubtful, empty, ready } = openIssues(note)
   const reversal = note.kind === 'REVERSAL'
+  const receipt = note.kind === 'RECEIPT'
   const noTarget = needsTarget(note)
   const blocked = unknown.length > 0 || noTarget
 
@@ -158,7 +197,9 @@ export function TransferNoteQuestion({
             : `${transferTitle(note)}: najpierw wybierz artykuły`
           : reversal
             ? `${transferTitle(note)}: utworzyć?`
-            : `${transferTitle(note)}: czy ma zawierać coś jeszcze?`
+            : receipt
+              ? `${transferTitle(note)}: czy przyszło coś jeszcze?`
+              : `${transferTitle(note)}: czy ma zawierać coś jeszcze?`
       }
       onDecline={onDecline}
       declineLabel="Później"
@@ -166,7 +207,7 @@ export function TransferNoteQuestion({
         <>
           {canEdit && !blocked && ready.length > 0 && (
             <Button loading={approve.isPending} onClick={() => approve.mutate({ id: note.id, copies: Number(copies) })}>
-              {reversal ? 'Tak, utwórz' : 'Nie, utwórz MM'}
+              {reversal ? 'Tak, utwórz' : receipt ? 'Nie, przyjmij MM' : 'Nie, utwórz MM'}
             </Button>
           )}
           <Button variant={blocked ? 'default' : 'outline'} onClick={onOpen}>
@@ -179,9 +220,15 @@ export function TransferNoteQuestion({
           )}
         </>
       }
-      note={canEdit ? undefined : 'MM tworzy osoba z edycją Wprowadzania danych albo Zamówienia garmażu.'}
+      note={
+        canEdit
+          ? undefined
+          : `MM ${receipt ? 'przyjmuje osoba z edycją Dokumentów,' : 'tworzy osoba z edycją'} Wprowadzania danych albo Zamówienia garmażu.`
+      }
     >
       <div className="grid gap-2 text-sm">
+        <TransferDirection note={note} />
+        {receipt && note.sourceNumber && <p>Numer w sklepie, który wydał towar: {note.sourceNumber}</p>}
         <p>
           Na MM: <strong>{positions(ready.length)}</strong>
           {todo.length > 0 && <>. Zostało: {todo.join(', ')}.</>}

@@ -449,7 +449,10 @@ export function DeletionQuestion({ messageId, proposals }: { messageId: string; 
   )
 }
 
-function deletionStatus({ status, queuePosition }: DeletionRequest): { tone: BadgeTone; label: string } {
+function deletionStatus({ status, queuePosition, waitsForTransfer }: DeletionRequest): {
+  tone: BadgeTone
+  label: string
+} {
   switch (status) {
     case 'DONE':
       return { tone: 'ok', label: 'Usunięte z Mercalys' }
@@ -460,7 +463,7 @@ function deletionStatus({ status, queuePosition }: DeletionRequest): { tone: Bad
     case 'RUNNING':
       return { tone: 'info', label: 'Komputer sklepu usuwa artykuł' }
     default:
-      return { tone: 'warn', label: waitingLabel(queuePosition) }
+      return { tone: 'warn', label: waitsForTransfer ? 'Czeka na przeniesienie stanu' : waitingLabel(queuePosition) }
   }
 }
 

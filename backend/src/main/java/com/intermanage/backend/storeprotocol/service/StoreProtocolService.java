@@ -37,6 +37,8 @@ import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.dataentry.dto.ProtocolRequest;
 import com.intermanage.backend.dataentry.service.DataEntryProtocolService;
 import com.intermanage.backend.product.entity.Product;
+import com.intermanage.backend.product.entity.ProductDraft;
+import com.intermanage.backend.product.repository.ProductDraftRepository;
 import com.intermanage.backend.product.repository.ProductRepository;
 import com.intermanage.backend.store.component.DefaultFolders;
 import com.intermanage.backend.store.entity.ProtocolKind;
@@ -53,9 +55,9 @@ import com.intermanage.backend.storeprotocol.repository.StoreProtocolRepository;
 import com.intermanage.backend.transfernote.component.TransferArticles;
 
 /**
- * Protokół (likwidacje, potrzeby sklepu, reklama, darowizna, reprezentacja) zlecony asystentowi AI. Plik jest ten sam
- * co ze strony Protokoły ({@link DataEntryProtocolService}), a do Mercalys wprowadza go to samo makro
- * ({@link ProtocolMacroService}). MM do innego sklepu ma własny moduł.
+ * Protokół (każdy rodzaj z {@link ProtocolKind}) zlecony asystentowi AI. Plik ma to samo w środku co z Wprowadzania
+ * danych i strony Protokoły ({@link DataEntryProtocolService}): EAN dokładnie jak w kartotece i ilość ze znakiem. Do
+ * Mercalys wprowadza go to samo makro ({@link ProtocolMacroService}). MM dla wskazanego sklepu ma własny moduł.
  */
 @Service
 public class StoreProtocolService {
@@ -65,7 +67,9 @@ public class StoreProtocolService {
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("d.MM 'o' HH:mm");
     /** Z tylu ostatnich dni szukamy takiego samego protokołu. */
     private static final int REPEAT_DAYS = 3;
-    private static final BigDecimal MAX_QUANTITY = new BigDecimal("99999.999");
+    /** Pole ilości w pliku: 6 cyfr całości, a na minusie 5, bo znak zajmuje miejsce cyfry. */
+    private static final BigDecimal MAX_QUANTITY = new BigDecimal("999999.999");
+    private static final BigDecimal MAX_NEGATIVE = new BigDecimal("99999.999");
     public static final int MAX_LINES = 200;
 
     private final StoreProtocolRepository protocols;
@@ -78,6 +82,7 @@ public class StoreProtocolService {
     private final AgentMacroService macros;
     private final AppUserRepository users;
     private final ProductRepository products;
+    private final ProductDraftRepository drafts;
     private final StoreProtocolMapper mapper;
     private final LiveEvents live;
     private final TransactionTemplate transaction;
@@ -85,8 +90,8 @@ public class StoreProtocolService {
     public StoreProtocolService(StoreProtocolRepository protocols, StoreProtocolLineRepository lines,
             TransferArticles articles, StoreProtoSettingsService settings, DataEntryProtocolService protocolFiles,
             StoreFileQueueService fileQueue, ProtocolMacroService protocolMacros, AgentMacroService macros,
-            AppUserRepository users, ProductRepository products, StoreProtocolMapper mapper, LiveEvents live,
-            TransactionTemplate transaction) {
+            AppUserRepository users, ProductRepository products, ProductDraftRepository drafts,
+            StoreProtocolMapper mapper, LiveEvents live, TransactionTemplate transaction) {
         this.protocols = protocols;
         this.lines = lines;
         this.articles = articles;
@@ -97,6 +102,7 @@ public class StoreProtocolService {
         this.macros = macros;
         this.users = users;
         this.products = products;
+        this.drafts = drafts;
         this.mapper = mapper;
         this.live = live;
         this.transaction = transaction;
@@ -146,6 +152,10 @@ public class StoreProtocolService {
 
     private static ProtocolDraft.Item sum(ProtocolDraft.Item a, ProtocolDraft.Item b) {
         BigDecimal quantity = a.quantity() == null || b.quantity() == null ? null : a.quantity().add(b.quantity());
+        if (quantity != null && quantity.signum() == 0) {
+            // Plus i minus się zniosły: ilość wpisuje osoba albo usuwa pozycję.
+            quantity = null;
+        }
         return new ProtocolDraft.Item(a.itm8(), a.ean(), a.name(), a.brand(), a.unit(), a.stock(), a.unitNet(),
                 quantity, a.readName(), a.note() == null ? b.note() : a.note(), a.candidates());
     }
@@ -154,11 +164,12 @@ public class StoreProtocolService {
         if (quantity == null) {
             return;
         }
-        if (quantity.signum() <= 0) {
-            throw ApiException.badRequest("Ilość musi być większa od zera");
+        if (quantity.signum() == 0) {
+            throw ApiException.badRequest("Ilość musi być różna od zera");
         }
-        if (quantity.stripTrailingZeros().scale() > 3 || quantity.compareTo(MAX_QUANTITY) > 0) {
-            throw ApiException.badRequest("Ilość: najwyżej 5 cyfr i 3 miejsca po przecinku");
+        if (quantity.stripTrailingZeros().scale() > 3
+                || quantity.abs().compareTo(quantity.signum() < 0 ? MAX_NEGATIVE : MAX_QUANTITY) > 0) {
+            throw ApiException.badRequest("Ilość: najwyżej 6 cyfr (na minusie 5) i 3 miejsca po przecinku");
         }
     }
 
@@ -176,7 +187,7 @@ public class StoreProtocolService {
             if (item.itm8() == null || item.quantity() == null) {
                 continue;
             }
-            if (item.stock() != null && item.stock().compareTo(item.quantity()) < 0) {
+            if (item.quantity().signum() > 0 && item.stock() != null && item.stock().compareTo(item.quantity()) < 0) {
                 result.add(item.name() + ": w kartotece stan " + plain(item.stock()) + ", na protokole "
                         + plain(item.quantity()));
             }
@@ -217,9 +228,6 @@ public class StoreProtocolService {
     }
 
     private void requireAllowed(UUID storeId, ProtocolKind kind) {
-        if (kind == ProtocolKind.TRANSFER) {
-            throw ApiException.badRequest("MM do innego sklepu robi się przez MM z asystenta");
-        }
         if (settings.find(storeId).isHidden(kind)) {
             throw ApiException.badRequest("Protokół „" + kind.label() + "” jest wyłączony w ustawieniach sklepu");
         }
@@ -240,6 +248,7 @@ public class StoreProtocolService {
             List<Product> found = new ArrayList<>();
             Set<String> used = new HashSet<>();
             for (StoreProtocolCreateRequest.Item item : body.items()) {
+                check(item.quantity());
                 Product product = articles.byCode(storeId, item.code()).product();
                 if (!used.add(product.getItm8())) {
                     throw ApiException.badRequest("Artykuł " + product.getName()
@@ -249,7 +258,7 @@ public class StoreProtocolService {
             }
             List<ProtocolRequest.Line> content = new ArrayList<>();
             for (int index = 0; index < found.size(); index++) {
-                content.add(new ProtocolRequest.Line(TransferArticles.key(found.get(index).getEan()),
+                content.add(new ProtocolRequest.Line(fileEan(storeId, found.get(index)),
                         body.items().get(index).quantity()));
             }
             DataEntryProtocolService.ProtocolFile file = protocolFiles.generate(storeId, body.kind(),
@@ -268,6 +277,18 @@ public class StoreProtocolService {
         send(storeId, id, principal.getId());
         live.publish(storeId, TOPIC, Map.of());
         return get(storeId, id);
+    }
+
+    /**
+     * EAN taki, jaki Wprowadzanie danych wpisuje do tabeli: z kartoteki razem z zerami na początku, a przy artykule
+     * czekającym na raport ze szkicu, bez dopełniania do 13 cyfr.
+     */
+    private String fileEan(UUID storeId, Product product) {
+        if (!product.isPending()) {
+            return product.getEan();
+        }
+        return drafts.findPendingByEans(storeId, List.of(TransferArticles.key(product.getEan()))).stream().findFirst()
+                .map(ProductDraft::getEan).orElse(product.getEan());
     }
 
     private void send(UUID storeId, UUID id, UUID userId) {

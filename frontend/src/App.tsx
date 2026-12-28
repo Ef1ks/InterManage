@@ -38,7 +38,9 @@ import { MeaDocumentPage } from '@/features/mea/MeaDocumentPage'
 import { MeaPage } from '@/features/mea/MeaPage'
 import { meaOnlinePath } from '@/features/mea/paths'
 import { LeafletLabelCheckPage } from '@/features/leaflet/LeafletLabelCheckPage'
+import { inventoryPath } from '@/features/store-inventory/paths'
 import { stocktakePath } from '@/features/stocktake/paths'
+import { StoreInventoryPage } from '@/features/store-inventory/StoreInventoryPage'
 import { StocktakePage } from '@/features/stocktake/StocktakePage'
 import { LeafletPage } from '@/features/leaflet/LeafletPage'
 import { leafletLabelsPath, leafletPath } from '@/features/leaflet/paths'
@@ -337,6 +339,14 @@ const routes: RouteObject[] = [
         element: (
           <RequireAuth anyCategory={['DATA_ENTRY', 'INVENTORY']}>
             <LeafletLabelCheckPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: `${inventoryPath}/*`,
+        element: (
+          <RequireAuth permission={{ category: 'INVENTORY' }}>
+            <StoreInventoryPage />
           </RequireAuth>
         ),
       },

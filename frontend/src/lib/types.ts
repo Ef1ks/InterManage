@@ -2646,12 +2646,6 @@ export type IncomingTransfer = {
   received: { lineId: string; quantity: number }[]
 }
 
-export type IncomingTransfers = {
-  pending: IncomingTransfer[]
-  /** Ostatnio potwierdzone dokumentem przyjęcia, od najnowszego. */
-  entered: IncomingTransfer[]
-}
-
 /** Znajomość albo zaproszenie od strony sklepu: {@code store} to drugi sklep, {@code sent} - ten sklep zapraszał. */
 export type StorePartner = {
   id: string
@@ -6304,6 +6298,45 @@ export type CollectorFile = {
   loadedAt: string | null
   loadedBy: string | null
   lineCount: number
+  /** Nazwy list z kolektora, z których powstał plik. */
+  lists: string[]
+  /** Wczytanie inwentaryzacji makrem; puste dla czekającej i dla zamówienia. */
+  load: CollectorFileLoad | null
+}
+
+export type CollectorFileLoad = {
+  jobId: string | null
+  /** Stan makra; pusty, gdy plik wgrano bez makra (sam plik do folderu). */
+  status: AgentMacroJob['status'] | null
+  message: string | null
+  /** Drugie wczytanie policzyłoby towar podwójnie: wolno, po sprawdzeniu w Mercalys albo wcale. */
+  again: 'ALLOWED' | 'CONFIRM' | 'BLOCKED'
+}
+
+/** Inwentura prowadzona w Mercalys pod numerem {@code number}; trwa, dopóki nie ma {@code closedAt}. */
+export type StoreInventory = {
+  id: string
+  number: number
+  name: string | null
+  startedAt: string
+  closedAt: string | null
+  closedBy: string | null
+  createdAt: string
+  createdBy: string | null
+}
+
+export type InventoryDetails = { inventory: StoreInventory; files: CollectorFile[] }
+
+export type InventoryArticles = {
+  items: {
+    ean: string
+    itm8: string | null
+    name: string
+    /** Suma ze wszystkich wgranych list. */
+    quantity: number
+    parts: { fileId: string; quantity: number }[]
+  }[]
+  total: number
 }
 
 export type SupplierReturnStatus = 'NEW' | 'REPORTED' | 'IN_PROGRESS' | 'ACCEPTED' | 'CORRECTED' | 'REJECTED'
@@ -6468,6 +6501,8 @@ export type AgentFeatureKey =
   | 'CAD_PRIORITY_MACRO'
   | 'PLU_PRIORITY_MACRO'
   | 'PENDING_LABELS_MACRO'
+  | 'MARKET_REPORTS_MACRO'
+  | 'SALES_TODAY_MACRO'
   | 'CORRECTION_MACRO'
   | 'CORRECTION_MACRO_PRINT'
   | 'MEA_CODES_MACRO'
@@ -6976,6 +7011,7 @@ export type AgentMacroJob = {
     | 'PLU_CODES'
     | 'REGULAR_PRICE'
     | 'PROTOCOL'
+    | 'INVENTORY_LOAD'
     | 'MARKDOWN'
     | 'CODE_LINK'
     | 'SALE_FIX'
@@ -6983,6 +7019,8 @@ export type AgentMacroJob = {
     | 'ARTICLE_DELETE'
     | 'SUPPLIER_ORIGIN'
     | 'BASE_CARDS'
+    | 'MARKET_REPORTS'
+    | 'SALES_TODAY'
   title: string
   /** `QUEUED`: czeka w kolejce sklepu (trwa inne makro albo żaden komputer nie jest wolny), rusza samo. */
   status: 'QUEUED' | 'OFFERED' | 'RUNNING' | 'DONE' | 'FAILED' | 'NO_COMPUTER' | 'CANCELLED'
@@ -7023,6 +7061,158 @@ export type PendingLabelsStatus = {
   pausedToday: boolean
   lastStatus: AgentMacroJob['status'] | null
   lastFinishedAt: string | null
+}
+
+/** Raport z programu kasowego Market: 521 sprzedaż godzinowa, 517 zmiany cen na kasie. */
+export type MarketReportKind = 'HOURLY_SALES' | 'PRICE_CHANGES'
+
+/** Stan raportów z Marketu w sklepie (MarketStatus); hasło nie wraca do przeglądarki. */
+export type MarketStatus = {
+  configured: boolean
+  login: string | null
+  updatedAt: string | null
+  updatedBy: string | null
+  enabled: boolean
+  /** Po 3 makrach bez żadnego raportu automat czeka do jutra. */
+  pausedToday: boolean
+  /** Minuta godziny (1-15), w której sklep pobiera sprzedaż godzinową i wysyła ceny na kasy. */
+  minute: number
+  minPlayerVersion: string
+  minAgentVersion: string
+  reports: {
+    report: MarketReportKind
+    firstDay: string | null
+    lastDay: string | null
+    lastImportedAt: string | null
+    waiting: number
+    failed: { day: string; error: string | null }[]
+  }[]
+}
+
+export type HourlyTotals = { customers: number; gross: number; basket: number | null }
+
+/** Sprzedaż godzinowa dnia i dnia porównania (HourlySalesReport). */
+export type HourlySales = {
+  day: string
+  previousDay: string
+  /** Pusty: raportu za ten dzień jeszcze nie ma. */
+  importedAt: string | null
+  complete: boolean
+  previousAvailable: boolean
+  /** Pierwsza godzina, której jeszcze nie ma w całości; 24 = cały dzień. */
+  comparableUntil: number
+  hours: {
+    hour: number
+    customers: number | null
+    gross: number | null
+    basket: number | null
+    previousCustomers: number | null
+    previousGross: number | null
+    previousBasket: number | null
+  }[]
+  total: HourlyTotals
+  comparable: HourlyTotals
+  previousComparable: HourlyTotals
+}
+
+/** Panel „Dzisiaj” na pulpicie (TodayPanel). */
+export type TodayPanel = {
+  day: string
+  previousDay: string
+  /** Sklep pobiera sprzedaż w trakcie dnia; inaczej panelu nie ma. */
+  expected: boolean
+  tills: {
+    importedAt: string
+    total: HourlyTotals
+    /** Godzina, do której porównanie obejmuje oba dni. */
+    until: number
+    comparable: HourlyTotals | null
+    previousComparable: HourlyTotals | null
+  } | null
+  departmentsAt: string | null
+  departments: {
+    code: string
+    name: string | null
+    gross: number
+    share: number | null
+    previousShare: number | null
+  }[]
+}
+
+type TodaySalesFigures = {
+  name: string | null
+  quantity: number
+  gross: number
+  marginValue: number
+  marginPercent: number | null
+  share: number | null
+  previousGross: number
+  previousShare: number | null
+}
+
+/** Rejon, rodzina albo podrodzina; pusty kod = bez nomenklatury. */
+export type TodaySalesLine = TodaySalesFigures & { code: string; children: TodaySalesLine[] }
+
+export type TodaySalesArticle = TodaySalesFigures & { itm8: string; ean: string | null }
+
+/** Sprzedaż trwającego dnia po nomenklaturze (TodaySalesReport); {@code day} pusty = jeszcze nic nie pobrano. */
+export type TodaySales = {
+  day: string | null
+  /** Czas sklepu, bez strefy. */
+  generatedAt: string | null
+  previousDay: string | null
+  previousAvailable: boolean
+  total: TodaySalesLine | null
+  regions: TodaySalesLine[]
+}
+
+/** Zmiany cen na kasie (TillPriceChangesReport). */
+export type TillPriceChanges = {
+  from: string
+  to: string
+  cashiersVisible: boolean
+  missingDays: string[]
+  manualChanges: number
+  manualValue: number
+  hiddenTobacco: number
+  fixes: {
+    ean: string
+    itm8: string | null
+    name: string
+    priceBefore: number
+    priceAfter: number
+    receipts: number
+    cashiers: number
+    quantity: number
+    value: number
+    lastDay: string
+    currentPrice: number | null
+    corrected: boolean
+  }[]
+  lines: {
+    soldAt: string
+    till: string
+    receipt: string
+    cashier: string | null
+    ean: string
+    itm8: string | null
+    name: string
+    quantity: number
+    priceBefore: number
+    priceAfter: number
+    value: number
+    method: string
+  }[]
+  promoChanges: number
+  promoValue: number
+  promos: {
+    ean: string
+    itm8: string | null
+    name: string
+    changes: number
+    quantity: number
+    value: number
+  }[]
 }
 
 export type AgentActivity = {

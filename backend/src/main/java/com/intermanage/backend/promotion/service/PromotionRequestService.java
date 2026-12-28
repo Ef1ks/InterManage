@@ -348,7 +348,7 @@ public class PromotionRequestService {
             PromotionSetupArticle article = catalog.get(key(line.getItm8()));
             return new RegularPriceMacro.Item(article != null && article.ean() != null ? article.ean() : line.getEan(),
                     line.getItm8(), line.getPrice(),
-                    article == null ? null : RegularPriceMacro.vatCode(article.vatPercent()));
+                    article == null ? null : RegularPriceMacro.vatCode(article.vatPercent()), true);
         }).toList();
         String title = items.size() == 1 ? "Zmiana ceny z asystenta: " + found.getFirst().getName()
                 : "Zmiany cen z asystenta (" + items.size() + " art.)";

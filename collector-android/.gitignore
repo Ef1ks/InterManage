@@ -1,0 +1,11 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+# Klucz podpisu aplikacji: bez niego zainstalowane kolektory nie przyjmą nowej wersji. Nigdy do repo.
+*.jks
+*.keystore
+keystore.properties
+# Zrzuty Javy po braku pamięci
+hs_err_*.log
+replay_*.log

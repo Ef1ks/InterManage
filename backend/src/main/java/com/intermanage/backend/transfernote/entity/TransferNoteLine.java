@@ -71,6 +71,13 @@ public class TransferNoteLine {
     @Column(columnDefinition = "text")
     private String candidates;
 
+    /** Artykuł z MM sklepu wydającego, któremu odpowiada linia przyjęcia. */
+    @Column(name = "source_itm8", length = 13)
+    private String sourceItm8;
+
+    @Column(name = "source_ean", length = 14)
+    private String sourceEan;
+
     @Column(name = "removed_at")
     private Instant removedAt;
 
@@ -97,6 +104,13 @@ public class TransferNoteLine {
         unitNet = newUnitNet;
         vatPercent = newVatPercent;
         candidates = null;
+    }
+
+    /** {@code issued}: ile zostało do przyjęcia z MM drugiego sklepu. */
+    public void sourceArticle(String issuedItm8, String issuedEan, BigDecimal issued) {
+        sourceItm8 = issuedItm8;
+        sourceEan = issuedEan;
+        orderedQuantity = issued;
     }
 
     public void candidates(String json) {
@@ -189,6 +203,14 @@ public class TransferNoteLine {
 
     public String getCandidates() {
         return candidates;
+    }
+
+    public String getSourceItm8() {
+        return sourceItm8;
+    }
+
+    public String getSourceEan() {
+        return sourceEan;
     }
 
     public Instant getRemovedAt() {

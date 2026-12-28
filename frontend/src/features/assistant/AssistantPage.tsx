@@ -36,7 +36,6 @@ import { ArticleSalesPanel } from '@/features/sales/SalesChartDialog'
 import { useCurrentStore } from '@/features/stores/current-store'
 import { ApiError } from '@/lib/api'
 import { addDays, formatShortDate, todayIso } from '@/lib/dates'
-import { isScannerLineFeed } from '@/lib/use-block-scanner-shortcuts'
 import { useChangeEffect } from '@/lib/use-change-effect'
 import { cn } from '@/lib/utils'
 
@@ -55,7 +54,18 @@ import { AssistantSidebar, CodeLinksButton, NewArticlesButton } from './Assistan
 import { CodeTable } from './CodeTable'
 import { AnswerBlock, DayPill, Thinking, UserBubble } from './messages'
 import { pendingQuestions } from './pending-questions'
-import { codesFrom, isCodeColumn, MAX_CODES, withCodes } from './question-text'
+import {
+  addCodes,
+  badPrice,
+  badQuantity,
+  type CodeRow,
+  codesFrom,
+  isCodeColumn,
+  MAX_CODES,
+  restoreCodes,
+  withCodes,
+  withoutMarkers,
+} from './question-text'
 import { QuestionDock } from './QuestionDock'
 import { missingField, QUICK_COMMANDS, QUICK_GROUPS, quickDraft, type QuickDraft, quickRequest } from './quick-commands'
 import { QuickForm } from './QuickForm'
@@ -65,17 +75,14 @@ import { type Suggestion, suggestions } from './suggestions'
 import { TransferNotePanel } from './TransferNotePanel'
 import { TRANSFER_LIST } from './transfer-notes'
 import { useCanSeeTransferNotes } from './transfer-notes-api'
+import { scannedCode, useScanBurst } from './use-scan-burst'
 
 /** Limit plików przy pytaniu jak na serwerze (`AssistantPhotos.LIMIT`). */
 const MAX_PHOTOS = 10
-/** Skaner wpisuje znaki co kilka–kilkanaście ms, człowiek dużo wolniej. */
-const SCANNER_KEY_GAP_MS = 35
-/** Najkrótszy kod ze skanera (EAN-8). */
-const SCANNER_MIN_LENGTH = 8
 /** Cały plik na serwerze może mieć tyle (`ScanFiles.MAX_FILE_BYTES`); zdjęcia przeglądarka wcześniej zmniejsza. */
 const MAX_FILE_BYTES = 15 * 1024 * 1024
 const NO_PHOTOS: File[] = []
-const NO_CODES: string[] = []
+const NO_CODES: CodeRow[] = []
 const NO_COMMANDS: QuickCommand[] = []
 /** Treść pytania razem z kodami (`AssistantService.QUESTION_LENGTH`): dłuższej serwer nie przyjmie. */
 const MAX_QUESTION = 3500
@@ -300,7 +307,7 @@ function ChatPanel({
   const ask = useAskAssistant(storeId)
   const [text, setText] = useState('')
   const [photos, setPhotos] = useState<File[]>(NO_PHOTOS)
-  const [codes, setCodes] = useState<string[]>(NO_CODES)
+  const [codes, setCodes] = useState<CodeRow[]>(NO_CODES)
   const [codesOpen, setCodesOpen] = useState(() => openReport === null && openNote === null && codesOpenAtStart())
   // „Tak, dopisz artykuły” przy MM: pole podpowiada, co wpisać.
   const [addingToNote, setAddingToNote] = useState(false)
@@ -321,8 +328,7 @@ function ChatPanel({
   const [quickError, setQuickError] = useState<string | null>(null)
   const { resolvedTheme } = useTheme()
   const input = useRef<HTMLTextAreaElement>(null)
-  // Seria szybko wpisanych znaków: tak pisze skaner kodów, który kończy kod Enterem.
-  const burst = useRef({ count: 0, last: 0 })
+  const scanBurst = useScanBurst()
   const messages = conversation.data?.messages ?? []
   // Link albo „Wstecz” do rozmowy z innego sklepu lub usuniętej: pisanie w niej kończyłoby się błędem.
   const missing = conversation.error instanceof ApiError && conversation.error.status === 404
@@ -406,6 +412,32 @@ function ChatPanel({
     else localStorage.setItem(CODES_CLOSED_KEY, '1')
   }
 
+  /** Zmiana w tabeli; numery usuniętych kodów znikają też z pytania. */
+  const changeCodes = (next: CodeRow[]) => {
+    const removed = codes.filter((row) => !next.some((other) => other.id === row.id)).map((row) => row.id)
+    setText((current) => withoutMarkers(current, removed))
+    setCodes(next)
+  }
+
+  /** Kod ze skanera przechodzi z pola do tabeli, a w pytaniu zostaje jego numer, np. „#2”. */
+  const moveScanned = (field: HTMLTextAreaElement, length: number) => {
+    const caret = field.selectionStart
+    const code = scannedCode(field.value.slice(0, caret), length)
+    const before = field.value.slice(0, caret - code.length)
+    const after = field.value.slice(caret)
+    const [found] = /^\d+$/.test(code) ? codesFrom(code) : []
+    const { rows, skipped } = found ? addCodes(codes, [found]) : { rows: codes, skipped: 0 }
+    const row = rows.find((one) => one.code === found?.code)
+    if (skipped > 0) toast.error(`W tabeli mieści się ${MAX_CODES} kodów, ten został w pytaniu`)
+    // Kod spoza tabeli (pełna, albo to nie EAN) zostaje w polu jako tekst.
+    const start = `${before}${before && !/\s$/.test(before) ? ' ' : ''}${row ? `#${row.id}` : code} `
+    setText(start + after.trimStart())
+    requestAnimationFrame(() => field.setSelectionRange(start.length, start.length))
+    if (!row) return
+    setCodes(rows)
+    toggleCodes(true)
+  }
+
   const openQuick = (command: QuickCommand, code = '') => {
     setQuickQuestion(null)
     setQuickError(null)
@@ -472,12 +504,24 @@ function ChatPanel({
     else if (report) showReport(report)
   }
 
+  // Błąd przychodzi po czasie: wtedy liczy się to, co jest w polach teraz, a nie przy wysyłaniu.
+  const latest = useRef({ codes, text })
+  useEffect(() => {
+    latest.current = { codes, text }
+  }, [codes, text])
+
   /** Pytanie z pola tekstu; `clicked`: odpowiedź z przycisku, która nie rusza niewysłanego tekstu, zdjęć i kodów. */
   const send = (typed: string, clicked = false) => {
     const question = typed.trim()
     const sent = clicked ? NO_PHOTOS : photos
     const sentCodes = clicked ? NO_CODES : codes
     if ((!question && sent.length === 0 && sentCodes.length === 0) || ask.isPending || preparing) return
+    const wrong = sentCodes.find((row) => badQuantity(row) || badPrice(row))
+    if (wrong) {
+      toggleCodes(true)
+      toast.error(`Popraw ${badQuantity(wrong) ? 'ilość' : 'cenę'} przy kodzie #${wrong.id}`)
+      return
+    }
     const trimmed = withCodes(question, sentCodes)
     if (trimmed.length > MAX_QUESTION) {
       toast.error(`Pytanie jest za długie (${trimmed.length} z ${MAX_QUESTION} znaków). Skróć je albo podziel na dwa`)
@@ -499,8 +543,9 @@ function ChatPanel({
           setPending(null)
           if (!clicked) {
             // To, co osoba zdążyła dopisać w trakcie, zostaje; pytanie wraca przed tym.
-            setText((current) => [question, current].filter(Boolean).join('\n'))
-            setCodes((current) => [...new Set([...sentCodes, ...current])].slice(0, MAX_CODES))
+            const restored = restoreCodes(sentCodes, latest.current.codes, latest.current.text)
+            setText([question, restored.text].filter(Boolean).join('\n'))
+            setCodes(restored.rows)
             if (sentCodes.length > 0) setCodesOpen(true)
             setPhotos((current) => [...sent, ...current].slice(0, MAX_PHOTOS))
           }
@@ -722,7 +767,7 @@ function ChatPanel({
             <CodeTable
               storeId={storeId}
               codes={codes}
-              onChange={setCodes}
+              onChange={changeCodes}
               onClose={() => toggleCodes(false)}
               className="col-start-1 row-start-2 max-h-[34svh] border-t @3xl:col-start-2 @3xl:row-span-2 @3xl:row-start-1 @3xl:max-h-none @3xl:border-t-0 @3xl:border-l"
             />
@@ -914,7 +959,7 @@ function ChatPanel({
                     addingToNote
                       ? 'EAN albo nazwa i ilość, każdy artykuł w nowym wierszu'
                       : codes.length > 0
-                        ? 'Co zrobić z tymi kodami?'
+                        ? 'Co zrobić z tymi kodami? Np. #1 po 5,99'
                         : 'Zapytaj o dane albo opisz produkt'
                   }
                   aria-label="Pytanie do asystenta"
@@ -925,11 +970,11 @@ function ChatPanel({
                     if (isCodeColumn(pasted)) {
                       // Kolumna kodów z Excela: do tabeli, a w polu zostaje miejsce na to, co z nimi zrobić.
                       event.preventDefault()
-                      const next = [...new Set([...codes, ...codesFrom(pasted)])]
-                      if (next.length > MAX_CODES) {
+                      const { rows, skipped } = addCodes(codes, codesFrom(pasted))
+                      if (skipped > 0) {
                         toast.error(`W tabeli mieści się ${MAX_CODES} kodów, reszta została pominięta`)
                       }
-                      setCodes(next.slice(0, MAX_CODES))
+                      setCodes(rows)
                       toggleCodes(true)
                       return
                     }
@@ -938,28 +983,11 @@ function ChatPanel({
                     void addPhotos(files)
                   }}
                   onKeyDown={(event) => {
-                    if (event.nativeEvent.isComposing) return
-                    const now = event.timeStamp
-                    if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
-                      const fast = now - burst.current.last < SCANNER_KEY_GAP_MS
-                      burst.current = { count: fast ? burst.current.count + 1 : 1, last: now }
-                      return
-                    }
-                    const enter = (event.key === 'Enter' && !event.shiftKey) || isScannerLineFeed(event)
-                    if (!enter) return
+                    const typed = scanBurst(event)
+                    if (!typed) return
                     event.preventDefault()
-                    const scanned =
-                      burst.current.count >= SCANNER_MIN_LENGTH && now - burst.current.last < SCANNER_KEY_GAP_MS * 3
-                    burst.current = { count: 0, last: 0 }
-                    if (scanned) {
-                      // Zeskanowany kod zostaje w polu, pytanie wysyła dopiero osoba.
-                      const field = event.currentTarget
-                      if (field.selectionStart === field.value.length && !field.value.endsWith(' ')) {
-                        setText(field.value + ' ')
-                      }
-                      return
-                    }
-                    if (event.key === 'Enter') send(text)
+                    if (typed.kind === 'scan') moveScanned(event.currentTarget, typed.length)
+                    else if (event.key === 'Enter') send(text)
                   }}
                   className="max-h-40 min-h-10 min-w-0 flex-1 resize-none field-sizing-content overflow-y-auto rounded-lg bg-card px-3.5 py-2.5 text-[0.9rem] leading-snug outline-none placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring/40 disabled:opacity-50"
                 />

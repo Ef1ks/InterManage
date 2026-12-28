@@ -1,5 +1,5 @@
 import { createContext, use, useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import {
@@ -27,6 +27,7 @@ import {
   isTouched,
   missingIn,
   quantityField,
+  signedQuantity,
   type ItemEdit,
   type ItemEdits,
 } from '@/lib/assistant-stock'
@@ -49,8 +50,7 @@ import { useTheme } from '@/lib/theme'
 type Sign = '−' | '+' | null
 
 /** Najwięcej cyfr przed przecinkiem, jak przyjmuje serwer. */
-const TRANSFER_DIGITS = 6
-const PROTOCOL_DIGITS = 5
+const MAX_DIGITS = 6
 
 // ---------------------------------------------------------------- Poprawki osoby
 
@@ -321,7 +321,8 @@ function EditableLine({
           value={text}
           onChangeText={(next) => onChange({ quantity: next })}
           selectTextOnFocus
-          keyboardType="decimal-pad"
+          // Protokół (bez znaku przy polu) przyjmuje minus, a klawiatura z samymi cyframi go nie ma.
+          keyboardType={sign !== null ? 'decimal-pad' : Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'default'}
           returnKeyType="done"
           placeholder="ile?"
           placeholderTextColor={t.mutedText}
@@ -392,7 +393,7 @@ export function TransferQuestion({ messageId, proposals }: { messageId: string; 
       proposals.map(({ id, transfer }) => {
         const sides = [transfer.from, ...plusSides(transfer)]
         const shown = sides.map((side, index) =>
-          editedItem(side, edits[editKey(id, index)], TRANSFER_DIGITS, { purchasePrice: null }),
+          editedItem(side, edits[editKey(id, index)], MAX_DIGITS, { purchasePrice: null }),
         )
         const [from, ...allPlus] = shown
         const plus = allPlus.filter((_, index) => !edits[editKey(id, index + 1)]?.removed)
@@ -581,7 +582,7 @@ export function ProtocolQuestion({ messageId, proposals }: { messageId: string; 
     () =>
       proposals.map(({ id, protocol }) => {
         const shown = protocol.items.map((item, index) =>
-          editedItem(item, edits[editKey(id, index)], PROTOCOL_DIGITS, { unitNet: null }),
+          editedItem(item, edits[editKey(id, index)], MAX_DIGITS, { unitNet: null }, signedQuantity),
         )
         const items = shown.filter((_, index) => !edits[editKey(id, index)]?.removed)
         const touched = shown.some((_, index) => isTouched(edits[editKey(id, index)]))
@@ -592,12 +593,15 @@ export function ProtocolQuestion({ messageId, proposals }: { messageId: string; 
           summary: valueOf(items),
           warnings: touched ? [] : protocol.warnings,
           problem:
-            items.length === 0 ? 'Protokół nie ma pozycji: przywróć którąś albo odpowiedz „Nie”.' : missingIn(items),
+            items.length === 0
+              ? 'Protokół nie ma pozycji: przywróć którąś albo odpowiedz „Nie”.'
+              : missingIn(items, true),
         }
         return { kind: protocol.kind, items, group }
       }),
     [proposals, edits, many],
   )
+  const minus = ready.some(({ items }) => items.some(({ quantity: count }) => count !== null && count < 0))
   const key = `protokol:${proposals[0].id}`
   const submit = () =>
     run(key, () =>
@@ -627,7 +631,7 @@ export function ProtocolQuestion({ messageId, proposals }: { messageId: string; 
       pickTitle={() => 'Który to artykuł?'}
       note={
         canUse
-          ? 'Towar zejdzie ze stanu. Wprowadza i drukuje komputer sklepu.'
+          ? `Towar zejdzie ze stanu${minus ? ', a ilości na minusie na niego wrócą' : ''}. Wprowadza i drukuje komputer sklepu.`
           : 'Protokoły wprowadza osoba z dostępem do Wprowadzania danych.'
       }
       options={

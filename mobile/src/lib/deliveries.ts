@@ -51,18 +51,14 @@ export type DeliveryPhoto = { uri: string; kind: DeliveryPhotoKind; photoId: str
 
 /**
  * Zdjęcie z aparatu albo najwyżej `limit` zdjęć z galerii, zmniejszone, żeby mało ważyło (zdjęcia trzymamy 60 dni): dokument dłuższy bok
- * 1600 px (musi dać się przeczytać), paleta i paczka 1024 px, JPEG 0,7. `null`: brak zgody; pusta lista: rezygnacja.
+ * 1600 px (musi dać się przeczytać), paleta i paczka 1024 px, JPEG 0,7. `null`: brak zgody na aparat; pusta lista: rezygnacja.
  */
 export async function takeDeliveryPhotos(
   source: 'camera' | 'library',
   kind: DeliveryPhotoKind,
   limit: number,
 ): Promise<DeliveryPhoto[] | null> {
-  const permission =
-    source === 'camera'
-      ? await ImagePicker.requestCameraPermissionsAsync()
-      : await ImagePicker.requestMediaLibraryPermissionsAsync()
-  if (!permission.granted) return null
+  if (source === 'camera' && !(await ImagePicker.requestCameraPermissionsAsync()).granted) return null
   const options: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 1 }
   const result =
     source === 'camera'

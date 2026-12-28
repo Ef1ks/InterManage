@@ -2,6 +2,8 @@ package com.intermanage.backend.stocktransfer.service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
@@ -58,6 +60,8 @@ public class StockTransferService {
     static final String TOPIC = "stock-transfers";
     private static final String CHECK_FIRST = "Najpierw sprawdź w Mercalys, czy stan jest przeniesiony";
     private static final int TITLE_LENGTH = 200;
+    /** Starsze nieudane przeniesienie nie zatrzymuje usunięcia artykułu. */
+    private static final Duration OUTGOING_AGE = Duration.ofDays(1);
     /** Artykuły na plusie w jednym przesunięciu. */
     private static final int MAX_TARGETS = 50;
     /** Cena jednostki po przeniesieniu tyle razy inna od ceny zakupu artykułu wygląda na pomyłkę w ilości. */
@@ -381,6 +385,22 @@ public class StockTransferService {
         });
         live.publish(storeId, TOPIC, Map.of());
         return get(storeId, id);
+    }
+
+    /** Ostatnie przeniesienie stanu z artykułu: brak, w trakcie, zrobione albo niepewne i nieudane. */
+    public enum Outgoing {
+        NONE, OPEN, DONE, FAILED
+    }
+
+    /** Stan najnowszego (z ostatniej doby, nieanulowanego) przeniesienia stanu z tego artykułu. */
+    public Outgoing outgoing(UUID storeId, String itm8) {
+        return transaction.execute(status -> lines.findOutgoing(storeId, itm8, Instant.now().minus(OUTGOING_AGE))
+                .stream().findFirst()
+                .map(line -> switch (state(line, job(load(storeId, line.getTransferId())))) {
+                    case "PENDING" -> Outgoing.OPEN;
+                    case "DONE" -> Outgoing.DONE;
+                    default -> Outgoing.FAILED;
+                }).orElse(Outgoing.NONE));
     }
 
     private StockTransferResponse get(UUID storeId, UUID id) {

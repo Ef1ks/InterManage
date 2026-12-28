@@ -503,6 +503,7 @@ sealed partial class Player
         {
             PdfBatch = new PdfBatchState();
             PdfAutoClose = "";
+            labelNomenclature = ParseLabelNomenclature(rawClip);
         }
         var lines = lanes ? ctx!.Lines : rawClip.Replace("\r", "").Split('\n');
         var wanted = new SortedDictionary<string, WantedItem>(StringComparer.Ordinal); // bony z linii WEBLIST
@@ -578,14 +579,14 @@ sealed partial class Player
 
             var parts = new Fields(line, line.Contains("|") ? '|' : ';');
             var cmd = parts.P(1).ToUpperInvariant();
-            // WINOPEN ma hasło, więc bez treści linii.
-            CurrentLine = "linia " + index + ": " + (cmd == "WINOPEN" ? cmd : Ahk.Left(line, 300));
+            // WINOPEN i MARKETOPEN mają hasło, więc bez treści linii.
+            CurrentLine = "linia " + index + ": " + (cmd is "WINOPEN" or "MARKETOPEN" ? cmd : Ahk.Left(line, 300));
             if (newWindowOnly && !IsNewWindow(cmd == "SLEEP" ? (pinned != IntPtr.Zero ? Win.IdTitle(pinned) : "Mercalys") : parts.P(2)))
                 continue;
             string problem;
 
             // Komunikat błędu z numerem linii (z podsumowaniem wcześniejszych etapów albo bez, jak w player.ahk).
-            string StopAt(string text) => text + (Ahk.Has(text, "Otwarte strony Mercalys") ? "" : OpenMessages()) + "\n\nMakro zatrzymane na linii " + index + ":\n" + line;
+            string StopAt(string text) => text + (Ahk.Has(text, "Otwarte strony Mercalys") ? "" : OpenMessages()) + "\n\nMakro zatrzymane na linii " + index + ":\n" + (cmd == "MARKETOPEN" ? cmd : line);
 
             bool JumpTo(string label)
             {
@@ -1555,6 +1556,29 @@ sealed partial class Player
                     }
                     break;
                 }
+                case "MARKETOPEN":
+                case "MARKETMENU":
+                case "MARKETDATE":
+                case "MARKETCLICK":
+                case "MARKETTEXT":
+                case "MARKETSAVE":
+                case "MARKETCSV":
+                case "MARKETREPORT":
+                case "MARKETEND":
+                    // Program kasowy Market 3.0 (od 1.47), opis linii w PlayerMarket.cs
+                    problem = MarketCommand(cmd, parts, out var marketNote);
+                    if (problem != "")
+                    {
+                        MacroBox(report + StopAt(problem), "Błąd makra", MessageBoxIcon.Warning);
+                        return "";
+                    }
+                    if (cmd == "MARKETSAVE")
+                        report += "Zapisano: " + parts.P(2) + "\n";
+                    if (cmd == "MARKETCSV")
+                        report += "Zapisano: " + parts.P(4) + "\n" + marketNote;
+                    if (cmd == "MARKETREPORT")
+                        report += marketNote;
+                    break;
                 case "WEBSHOW":
                     // WEBSHOW|okno|elementy po przecinku: tylko pokazuje ich HTML (do Schowka), niczego nie klika
                     if (parts.Count >= 3)
@@ -1588,6 +1612,6 @@ sealed partial class Player
 
     /// <summary>Linia z makrem w Schowku albo w pliku od agenta: pierwsza linia poleceń (po komentarzach) to znane polecenie.</summary>
     public static bool IsMacro(string text) =>
-        Regex.IsMatch(text, @"^(\s*(#[^\n]*)?\r?\n)*\s*(#[^\n]*\r?\n\s*)*(ASK|CLICK|TEXT|KEY|SLEEP|WEB[A-Z]+|WIN[A-Z]+|EXCEL[A-Z]+|PDF[A-Z]+|FILE[A-Z]+)\s*[|;]",
+        Regex.IsMatch(text, @"^(\s*(#[^\n]*)?\r?\n)*\s*(#[^\n]*\r?\n\s*)*(ASK|CLICK|TEXT|KEY|SLEEP|WEB[A-Z]+|WIN[A-Z]+|EXCEL[A-Z]+|PDF[A-Z]+|FILE[A-Z]+|MARKET[A-Z]+)\s*[|;]",
             RegexOptions.IgnoreCase);
 }

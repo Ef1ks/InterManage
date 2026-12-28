@@ -159,11 +159,7 @@ function DeliveryFormScreen({ storeId, userId }: { storeId: string; userId: stri
       return setPhotoError('Nie udało się wczytać zdjęcia. Spróbuj jeszcze raz.')
     }
     if (added === null) {
-      return setPhotoError(
-        source === 'camera'
-          ? 'Brak zgody na aparat. Włącz ją w ustawieniach telefonu.'
-          : 'Brak zgody na zdjęcia. Włącz ją w ustawieniach telefonu.',
-      )
+      return setPhotoError('Brak zgody na aparat. Włącz ją w ustawieniach telefonu.')
     }
     const taken = added
     setPhotos((current) => [...current, ...taken])

@@ -880,3 +880,29 @@ export type DeliveryScan = {
   /** O ile stopni w prawo obrócić zdjęcie, żeby dokument dało się czytać (0, 90, 180, 270). */
   rotation: number
 }
+
+type TillTotals = { customers: number; gross: number; basket: number | null }
+
+/** Panel „Dzisiaj” na pulpicie (TodayPanel). */
+export type TodayPanel = {
+  day: string
+  previousDay: string
+  /** Sklep pobiera sprzedaż w trakcie dnia; inaczej panelu nie ma. */
+  expected: boolean
+  tills: {
+    importedAt: string
+    total: TillTotals
+    /** Godzina, do której porównanie obejmuje oba dni. */
+    until: number
+    comparable: TillTotals | null
+    previousComparable: TillTotals | null
+  } | null
+  departmentsAt: string | null
+  departments: {
+    code: string
+    name: string | null
+    gross: number
+    share: number | null
+    previousShare: number | null
+  }[]
+}

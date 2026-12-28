@@ -26,6 +26,7 @@ namespace Intermanage.Collector
         private readonly Button stickerPrinter = new Button();
         private readonly Button calibratePrinter = new Button();
         private readonly Button sendLog = new Button();
+        private readonly Button inventory = new Button();
         private readonly Button network = new Button();
         private readonly Button about = new Button();
         private readonly Button back = new Button();
@@ -44,6 +45,7 @@ namespace Intermanage.Collector
             StickerPrinter,
             CalibratePrinter,
             SendLog,
+            Inventory,
             Network,
             About,
         }
@@ -55,7 +57,7 @@ namespace Intermanage.Collector
             // Wiersze przed ustawieniem wyglądu okna: zmiana ramki daje OnResize, a Arrange potrzebuje wierszy
             // (w 1.11.0 dawało to NullReferenceException przy otwieraniu ustawień).
             rows = new Button[] { timeout, brightness, volume, sounds, vibrate, textSize, calibrate, stickerPrinter,
-                calibratePrinter, sendLog, network, about, back };
+                calibratePrinter, sendLog, inventory, network, about, back };
             Text = "Ustawienia kolektora";
             BackColor = Theme.Paper;
             FormBorderStyle = FormBorderStyle.None;
@@ -213,6 +215,7 @@ namespace Intermanage.Collector
             stickerPrinter.Text = "8 Drukarka naklejek: " + (sticker == null ? "brak" : sticker.Name);
             calibratePrinter.Text = "9 Kalibruj drukarkę";
             sendLog.Text = "0 Wyślij dziennik";
+            inventory.Text = "Tryb inwentaryzacji: " + (Settings.InventoryMode ? "tak" : "nie");
             network.Text = "Stan sieci";
             about.Text = "O programie";
             back.Text = "Wróć";
@@ -301,6 +304,7 @@ namespace Intermanage.Collector
                 Chosen = sender == stickerPrinter ? Action.StickerPrinter
                     : sender == calibratePrinter ? Action.CalibratePrinter
                     : sender == sendLog ? Action.SendLog
+                    : sender == inventory ? Action.Inventory
                     : sender == network ? Action.Network : Action.About;
                 Close();
                 return;

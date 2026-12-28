@@ -112,10 +112,12 @@ class ArticleDeletionIntegrationTests {
                 .andExpect(jsonPath("$.status").value("WAITING")).andReturn().getResponse().getContentAsString(),
                 "$.id");
         create(items).andExpect(status().isConflict());
-        assertThat(macro(id)).containsSubsequence("#STEP|", "txtZ4_CodeEAN_TxtBox|^a5901234123457{Enter}",
-                "WEBVALUE|Mercalys|txtZ1_CodeITM_TxtBox|^0*6745431$|", "WEBCLICK|Mercalys|btnB4_Supprimer_LnkBouton",
+        assertThat(macro(id)).containsSubsequence("#STEP|", "txtZ1_CodeITM_TxtBox|^a6745431{Enter}",
+                "WEBVALUE|Mercalys|txtZ1_CodeITM_TxtBox|^0*6745431$|",
+                "WEBIFVALUE|Mercalys|txtZ4_CodeEAN_TxtBox|^0*5901234123457$|",
+                "WEBIFVALUE|Mercalys|txtZ6_Libelle_TxtBox|(?i)^[^A-Za-z0-9]*CIASTKA[^A-Za-z0-9]+KARTON|", "WEBCLICK|Mercalys|btnB4_Supprimer_LnkBouton",
                 "WEBALERT|Les Mousquetaires|usunąć wpis;", "WEBVALUE|Mercalys|txtZ6_Libelle_TxtBox|^$|", "#STEP|",
-                "^a5900398100038{Enter}", "#ENDSTEPS");
+                "^a61462143{Enter}", "#ENDSTEPS").doesNotContain("^a5901234123457");
         String[] lines = macro(id).split("\r\n");
         for (int i = 0; i < lines.length; i++) {
             String[] parts = lines[i].split("\\|", -1);
@@ -145,7 +147,7 @@ class ArticleDeletionIntegrationTests {
                 .andExpect(jsonPath("$.messages[1].deleteProposals[0].request.lines[1].state").value("NOT_DONE"));
 
         act(id, "retry").andExpect(status().isOk()).andExpect(jsonPath("$.status").value("WAITING"));
-        assertThat(macro(id)).contains("^a5900398100038{Enter}").doesNotContain("5901234123457");
+        assertThat(macro(id)).contains("^a61462143{Enter}").doesNotContain("5901234123457");
         finish(id, "DONE", null, "Nie było w Mercalys 61462143");
         await(() -> "ABSENT".equals(jdbc.queryForObject("""
                 select outcome from article_deletion_lines where deletion_id = ?::uuid and position = 2""",
@@ -153,6 +155,65 @@ class ArticleDeletionIntegrationTests {
         act(id, "cancel").andExpect(status().isConflict());
         act(id, "retry").andExpect(status().isConflict());
         assertThat(links()).isEqualTo(1);
+    }
+
+    /** Przeniesienie stanu i usunięcie zatwierdzone od razu: usunięcie rusza samo, ale tylko po udanym przeniesieniu. */
+    @Test
+    void deletionWaitsForStockTransfer() throws Exception {
+        String transfer = transfer();
+        String id = JsonPath.read(create("[{\"code\":\"6745431\",\"linkTo\":\"61462142\"}]").andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("WAITING"))
+                .andExpect(jsonPath("$.waitsForTransfer").value(true)).andReturn().getResponse()
+                .getContentAsString(), "$.id");
+        assertThat(job(id)).isNull();
+
+        finishTransfer(transfer, "FAILED");
+        await(() -> failure(id) != null);
+        assertThat(job(id)).isNull();
+        assertThat(failure(id)).contains("nie jest przeniesiony");
+        act(id, "retry").andExpect(jsonPath("$.status").value("FAILED"));
+
+        send("stock-transfers", "/" + transfer + "/retry", "{}").andExpect(jsonPath("$.status").value("WAITING"));
+        act(id, "retry").andExpect(jsonPath("$.status").value("WAITING"))
+                .andExpect(jsonPath("$.waitsForTransfer").value(true));
+        finishTransfer(transfer, "DONE");
+        await(() -> job(id) != null);
+        assertThat(macro(id)).contains("^a6745431{Enter}");
+    }
+
+    /** Makra tego samego artykułu idą po kolei, a inny artykuł nie czeka na nie. */
+    @Test
+    void macrosOfTheSameArticleGoOneAfterAnother() throws Exception {
+        transfer();
+        send("product-code-links", "/batch", "{\"codes\":[{\"itm8\":\"" + GOOD
+                + "\",\"ean\":\"5901234123457\",\"moved\":true}]}").andExpect(status().isCreated());
+        create("[{\"code\":\"61462143\"}]").andExpect(status().isOk());
+        assertThat(waitReason("CODE_LINK")).contains("tego samego artykułu");
+        assertThat(waitReason("ARTICLE_DELETE")).doesNotContain("tego samego artykułu");
+    }
+
+    private String waitReason(String kind) {
+        return jdbc.queryForObject("select wait_reason from agent_macro_jobs where store_id = ?::uuid and kind = ?",
+                String.class, storeId, kind);
+    }
+
+    private String transfer() throws Exception {
+        return JsonPath.read(send("stock-transfers", "", "{\"items\":[{\"from\":\"6745431\",\"fromQuantity\":1,"
+                + "\"to\":\"61462142\",\"toQuantity\":1}]}").andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString(), "$.id");
+    }
+
+    private void finishTransfer(String id, String result) {
+        String job = jdbc.queryForObject("select macro_job_id::text from stock_transfers where id = ?::uuid",
+                String.class, id);
+        jdbc.update("update agent_macro_jobs set status = ?, started_at = now(), finished_at = now(), steps_done = 0 "
+                + "where id = ?::uuid", result, job);
+        service.afterMacro(new AgentMacroService.MacroEnded(UUID.fromString(storeId), UUID.fromString(job),
+                AgentMacroKind.STOCK_TRANSFER, AgentMacroStatus.valueOf(result)));
+    }
+
+    private String failure(String id) {
+        return jdbc.queryForObject("select failure from article_deletions where id = ?::uuid", String.class, id);
     }
 
     @Test
@@ -212,7 +273,11 @@ class ArticleDeletionIntegrationTests {
     }
 
     private ResultActions send(String path, String body) throws Exception {
-        return mvc.perform(post("/api/stores/" + storeId + "/article-deletions" + path).cookie(owner).with(csrf())
+        return send("article-deletions", path, body);
+    }
+
+    private ResultActions send(String module, String path, String body) throws Exception {
+        return mvc.perform(post("/api/stores/" + storeId + "/" + module + path).cookie(owner).with(csrf())
                 .contentType(MediaType.APPLICATION_JSON).content(body));
     }
 

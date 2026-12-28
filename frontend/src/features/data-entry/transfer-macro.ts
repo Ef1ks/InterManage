@@ -1,4 +1,5 @@
 import { formatMacroQuantity } from './correction-macro'
+import { mergedArticleLines } from './duplicates'
 import { transferEanLine, transferFinishLines, transferQuantityLine, transferStartLines } from './mercalys-macro'
 import type { DataEntryRow } from './rows'
 
@@ -18,18 +19,18 @@ export const TRANSFER_MACRO_CONFIG = {
 export type TransferMacroItem = { ean: string; quantity: number; name?: string }
 
 /**
- * EAN-y i ilości wprost z tabeli, po kolei, bez łączenia i zmiany znaku. Pominięty jest tylko wiersz bez EAN-u, z kodem
- * zastępczym z faktury, z kodem innym niż do 13 cyfr (tyle mieści pole) albo bez ilości: kolejne klawisze trafiłyby
- * w złe pola.
+ * EAN-y i ilości z tabeli, po kolei, ze znakiem; ten sam artykuł w kilku wierszach zawsze jako jedna pozycja. Pominięty
+ * jest tylko wiersz bez EAN-u, z kodem zastępczym z faktury, z kodem innym niż do 13 cyfr (tyle mieści pole) albo bez
+ * ilości: kolejne klawisze trafiłyby w złe pola.
  */
-export function planTransferMacro(rows: Pick<DataEntryRow, 'ean' | 'eanFallback' | 'quantity' | 'name'>[]) {
-  const items: TransferMacroItem[] = []
+export function planTransferMacro(rows: Pick<DataEntryRow, 'ean' | 'eanFallback' | 'itm8' | 'quantity' | 'name'>[]) {
+  const items: (TransferMacroItem & Pick<DataEntryRow, 'itm8'>)[] = []
   for (const row of rows) {
-    if (/^\d{1,13}$/.test(row.ean) && !row.eanFallback && row.quantity !== null) {
-      items.push({ ean: row.ean, quantity: row.quantity, name: row.name })
+    if (/^\d{1,13}$/.test(row.ean) && !row.eanFallback && row.quantity) {
+      items.push({ ean: row.ean, itm8: row.itm8, quantity: row.quantity, name: row.name })
     }
   }
-  return { items, skipped: rows.length - items.length }
+  return { items: mergedArticleLines(items), skipped: rows.length - items.length }
 }
 
 /** Skrypt makra; linie z `#` odtwarzacz pomija. CRLF jak w Windows. */

@@ -14,6 +14,8 @@ const AUTO = 'auto'
 const KIND_LABELS: Record<AgentMacroJob['kind'], string> = {
   PRICE_CONTROL: 'Zmiany cen z folderu (samo)',
   PENDING_LABELS: 'Oczekujące etykiety i ceny na kasy',
+  MARKET_REPORTS: 'Raporty z Marketu (komputer z programem kasowym)',
+  SALES_TODAY: 'Sprzedaż za dziś z Mercalys',
   PRODUCT_FILES: 'Wczytanie nowych artykułów (samo)',
   SUPPLIER_ORIGIN: 'Przywrócenie dostawców z bazy po błędzie (samo)',
   CORRECTION: 'Korekty bonów',
@@ -28,6 +30,7 @@ const KIND_LABELS: Record<AgentMacroJob['kind'], string> = {
   PLU_CODES: 'Kody PLU z Wprowadzania danych',
   REGULAR_PRICE: 'Ceny zwykłe artykułów w promocji (Kontrola cen zakupów świeżych, mięso z bazy)',
   PROTOCOL: 'Protokoły (likwidacje, potrzeby sklepu, MM…) z kolektora i ze strony',
+  INVENTORY_LOAD: 'Inwentaryzacja do Mercalys (z kolektora i ze strony)',
   MARKDOWN: 'Przeceny z karty artykułu',
   CODE_LINK: 'Dopięcie kodów (asystent, przyjęcie dostaw)',
   SALE_FIX: 'Naprawa kart artykułów z czatu asystenta',

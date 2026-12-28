@@ -6,13 +6,11 @@ import java.util.UUID;
 import org.springframework.stereotype.Component;
 
 import com.intermanage.backend.store.entity.Store;
-import com.intermanage.backend.store.repository.StorePartnerRepository;
 import com.intermanage.backend.store.repository.StoreRepository;
 
 /**
- * Sklepy, dla których można wystawić MM bez zamówienia: aktywne z tym samym NIP-em (jedna firma, znajomość niepotrzebna).
- * Gdy któryś ze sklepów nie ma wpisanego NIP-u, decyduje znajomość. Sklep z innym NIP-em to inna firma, więc towar
- * idzie do niego fakturą, a nie MM.
+ * Sklepy, dla których można wystawić MM: aktywne z tym samym NIP-em (jedna firma, znajomość niepotrzebna). Sklep z
+ * innym NIP-em albo bez NIP-u odpada, bo towar do innej firmy idzie fakturą, a nie MM.
  */
 @Component
 public class TransferStores {
@@ -23,11 +21,9 @@ public class TransferStores {
     private static final double SAME_SCORE = 0.1;
 
     private final StoreRepository stores;
-    private final StorePartnerRepository partners;
 
-    public TransferStores(StoreRepository stores, StorePartnerRepository partners) {
+    public TransferStores(StoreRepository stores) {
         this.stores = stores;
-        this.partners = partners;
     }
 
     public List<Store> allowed(UUID storeId) {
@@ -37,11 +33,7 @@ public class TransferStores {
     }
 
     private boolean allowed(Store from, Store to) {
-        if (from.getId().equals(to.getId())) {
-            return false;
-        }
-        return from.getNip() != null && to.getNip() != null ? from.getNip().equals(to.getNip())
-                : partners.arePartners(from.getId(), to.getId());
+        return !from.getId().equals(to.getId()) && from.getNip() != null && from.getNip().equals(to.getNip());
     }
 
     /** Sklepy pasujące do numeru albo nazwy od osoby; więcej niż jeden = trzeba dopytać. */

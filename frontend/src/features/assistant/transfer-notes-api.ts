@@ -15,17 +15,20 @@ export type TransferCandidate = {
 /** `itm8` puste: artykuł do wyboru. `quantity` puste: na kartce nie wpisano ilości. */
 export type TransferNoteLine = {
   id: string
-  source: 'FORM' | 'HANDWRITTEN' | 'ADDED' | 'CORRECTION'
+  source: 'FORM' | 'HANDWRITTEN' | 'ADDED' | 'CORRECTION' | 'TRANSFER'
   itm8: string | null
   ean: string | null
   name: string | null
   unit: string | null
-  /** Zamówiono, a przy wycofaniu ilość na MM przed zmianą. */
+  /** Zamówiono, przy wycofaniu ilość na MM przed zmianą, a przy przyjęciu ile z MM zostało do przyjęcia. */
   orderedQuantity: number | null
   quantity: number | null
   unitNet: number | null
   readName: string | null
   readNote: string | null
+  /** Przyjęcie: artykuł sklepu, który wydał towar. */
+  sourceItm8: string | null
+  sourceEan: string | null
   removed: boolean
   candidates: TransferCandidate[]
 }
@@ -38,10 +41,13 @@ export type TransferOrder = {
   fulfilled: boolean
 }
 
-/** MM z asystenta; `REVERSAL`: wycofanie albo poprawa wcześniejszej (`sourceNumber`). */
+/**
+ * MM z asystenta. `ISSUE`: wydanie do sklepu `target…`; `RECEIPT`: przyjęcie od sklepu `target…`, `source…` to jego
+ * MM; `REVERSAL`: wycofanie albo poprawa wcześniejszej (`sourceNumber`).
+ */
 export type TransferNote = {
   id: string
-  kind: 'ISSUE' | 'REVERSAL'
+  kind: 'ISSUE' | 'REVERSAL' | 'RECEIPT'
   status: 'DRAFT' | 'WAITING' | 'RUNNING' | 'DONE' | 'FAILED' | 'CANCELLED'
   failure: string | null
   targetStoreId: string | null
@@ -49,6 +55,8 @@ export type TransferNote = {
   order: TransferOrder | null
   orderMessage: string | null
   deliveryDate: string | null
+  sourceNoteId: string | null
+  sourceDocumentId: string | null
   sourceNumber: string | null
   copies: number | null
   documentId: string | null
@@ -75,43 +83,46 @@ export type TransferSource = {
 
 export type TransferTargets = { orders: TransferOrder[]; stores: { id: string; number: string; name: string }[] }
 
-const path = (storeId: string) => `/stores/${storeId}/transfer-notes`
-const key = (storeId: string) => ['stores', storeId, 'transfer-notes'] as const
+export const transferNotesPath = (storeId: string) => `/stores/${storeId}/transfer-notes`
+export const transferNotesKey = (storeId: string) => ['stores', storeId, 'transfer-notes'] as const
 
 const showError = (error: Error) =>
   toast.error(error instanceof ApiError ? error.message : 'Nie udało się zapisać zmiany')
 
-export function useCanEditTransferNotes() {
+/** Wydać i poprawić MM może edycja Wprowadzania danych albo Zamówienia garmażu, przyjąć też edycja Dokumentów. */
+export function useCanEditTransferNotes(kind: TransferNote['kind'] = 'ISSUE') {
   const dataEntry = useCan('DATA_ENTRY', 'EDIT')
   const deliOrders = useCan('DELI_ORDERS', 'EDIT')
-  return dataEntry || deliOrders
+  const documents = useCan('DOCUMENTS', 'EDIT')
+  return dataEntry || deliOrders || (kind === 'RECEIPT' && documents)
 }
 
 export function useCanSeeTransferNotes() {
   const dataEntry = useCan('DATA_ENTRY')
   const deliOrders = useCan('DELI_ORDERS')
-  return dataEntry || deliOrders
+  const documents = useCan('DOCUMENTS')
+  return dataEntry || deliOrders || documents
 }
 
 export function useTransferNote(storeId: string, id: string) {
   return useQuery({
-    queryKey: [...key(storeId), 'note', id],
-    queryFn: () => api<TransferNote>(`${path(storeId)}/${id}`),
+    queryKey: [...transferNotesKey(storeId), 'note', id],
+    queryFn: () => api<TransferNote>(`${transferNotesPath(storeId)}/${id}`),
   })
 }
 
 export function useTransferTargets(storeId: string, enabled: boolean) {
   return useQuery({
-    queryKey: [...key(storeId), 'targets'],
-    queryFn: () => api<TransferTargets>(`${path(storeId)}/targets`),
+    queryKey: [...transferNotesKey(storeId), 'targets'],
+    queryFn: () => api<TransferTargets>(`${transferNotesPath(storeId)}/targets`),
     enabled,
   })
 }
 
 export function useTransferSources(storeId: string) {
   return useQuery({
-    queryKey: [...key(storeId), 'sources'],
-    queryFn: () => api<TransferSource[]>(`${path(storeId)}/sources`),
+    queryKey: [...transferNotesKey(storeId), 'sources'],
+    queryFn: () => api<TransferSource[]>(`${transferNotesPath(storeId)}/sources`),
   })
 }
 
@@ -121,8 +132,8 @@ export const sourceKey = (source: Pick<TransferSource, 'noteId' | 'documentId'>)
 export function useTransferSource(storeId: string, source: TransferSource) {
   const query = sourceKey(source)
   return useQuery({
-    queryKey: [...key(storeId), 'sources', query],
-    queryFn: () => api<TransferSource>(`${path(storeId)}/sources/details?${query}`),
+    queryKey: [...transferNotesKey(storeId), 'sources', query],
+    queryFn: () => api<TransferSource>(`${transferNotesPath(storeId)}/sources/details?${query}`),
   })
 }
 
@@ -132,12 +143,12 @@ type LineChange = { code?: string; quantity?: number; removed?: boolean }
 export function useTransferNoteActions(storeId: string) {
   const queryClient = useQueryClient()
   const save = (note: TransferNote) => {
-    queryClient.setQueryData([...key(storeId), 'note', note.id], note)
+    queryClient.setQueryData([...transferNotesKey(storeId), 'note', note.id], note)
     void queryClient.invalidateQueries({ queryKey: ['stores', storeId, 'assistant', 'conversations'] })
   }
   const options = { onSuccess: save, onError: showError }
   const post = (id: string, action: string, json?: object) =>
-    api<TransferNote>(`${path(storeId)}/${id}/${action}`, { method: 'POST', json })
+    api<TransferNote>(`${transferNotesPath(storeId)}/${id}/${action}`, { method: 'POST', json })
 
   const add = useMutation({
     mutationFn: ({ id, items }: { id: string; items: { code: string; quantity: number }[] }) =>
@@ -146,17 +157,24 @@ export function useTransferNoteActions(storeId: string) {
   })
   const change = useMutation({
     mutationFn: ({ id, lineId, ...json }: LineChange & { id: string; lineId: string }) =>
-      api<TransferNote>(`${path(storeId)}/${id}/lines/${lineId}`, { method: 'PUT', json }),
+      api<TransferNote>(`${transferNotesPath(storeId)}/${id}/lines/${lineId}`, { method: 'PUT', json }),
     ...options,
   })
   const target = useMutation({
     mutationFn: ({ id, ...json }: { id: string; orderId: string | null; storeId: string | null }) =>
-      api<TransferNote>(`${path(storeId)}/${id}/target`, { method: 'PUT', json }),
+      api<TransferNote>(`${transferNotesPath(storeId)}/${id}/target`, { method: 'PUT', json }),
     ...options,
   })
   const approve = useMutation({
     mutationFn: ({ id, copies }: { id: string; copies: number }) => post(id, 'approve', { copies }),
-    ...options,
+    onSuccess: (note) => {
+      save(note)
+      // Przyjęta MM znika z listy czekających razem z oknem, więc wynik mówi powiadomienie.
+      if (note.kind === 'RECEIPT') {
+        toast.success('MM przyjęta', { description: 'Komputer sklepu wprowadzi ją do Mercalys.' })
+      }
+    },
+    onError: showError,
   })
   const retry = useMutation({ mutationFn: (id: string) => post(id, 'retry'), ...options })
   const restore = useMutation({ mutationFn: (id: string) => post(id, 'restore'), ...options })
@@ -175,17 +193,17 @@ export function useTransferNoteActions(storeId: string) {
       noteId: string | null
       documentId: string | null
       lines: { itm8: string; quantity: number }[]
-    }) => api<TransferNote>(`${path(storeId)}/corrections`, { method: 'POST', json }),
+    }) => api<TransferNote>(`${transferNotesPath(storeId)}/corrections`, { method: 'POST', json }),
     ...options,
   })
   return { add, change, target, approve, retry, restore, cancel, correct }
 }
 
 export const transferFilePath = (storeId: string, id: string, format: 'pdf' | 'proto' | 'xlsx' | 'xml') =>
-  `${path(storeId)}/${id}/export/${format}`
+  `${transferNotesPath(storeId)}/${id}/export/${format}`
 
 /** MM bez wskazanego sklepu nie da się utworzyć. */
-export const needsTarget = (note: TransferNote) => note.kind === 'ISSUE' && !note.targetName
+export const needsTarget = (note: TransferNote) => note.kind !== 'REVERSAL' && !note.targetStoreId
 
 /** Pozycje do załatwienia przed utworzeniem MM. */
 export function openIssues(note: TransferNote) {

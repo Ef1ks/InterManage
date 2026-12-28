@@ -26,6 +26,7 @@ import {
   useStoreAgents,
 } from './api'
 import { MacroComputers } from './MacroComputers'
+import { MarketReports } from './MarketReports'
 import { PortalReports } from './PortalReports'
 import { RemoteHelpButton } from './RemoteHelpButton'
 import { setSystemNotificationsEnabled, systemNotificationsEnabled } from './use-live-events'
@@ -157,6 +158,8 @@ export function StoreAgentSettings({ storeId }: { storeId: string }) {
       </Card>
 
       <MercalysLanes storeId={storeId} canEdit={canEdit} />
+
+      <MarketReports storeId={storeId} canEdit={canEdit} />
 
       <PortalReports storeId={storeId} canEdit={canEdit} />
 

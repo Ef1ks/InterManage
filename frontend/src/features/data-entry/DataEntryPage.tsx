@@ -145,6 +145,7 @@ import {
   averagePrice,
   duplicateGroups,
   eanDuplicateGroups,
+  mergedArticleLines,
   priceConflicts,
   withAveragedPrices,
   withMergedDuplicates,
@@ -1469,13 +1470,15 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
   const badEanTitle = badEanCount > 0 ? `Najpierw popraw błędne albo niepełne EAN-y w tabeli: ${badEanCount}` : null
 
   // Do protokołu idą artykuły z EAN-em (nie zastępczym kodem z faktury) i ilością różną od 0, ze znakiem.
-  const protocolLines: ProtocolLine[] = []
+  // Ten sam artykuł w kilku wierszach to zawsze jedna pozycja z sumą.
+  const protocolRows: (ProtocolLine & Pick<DataEntryRow, 'itm8'>)[] = []
   for (const row of rows.filter(isArticle)) {
     if (!row.eanFallback && /^\d{1,14}$/.test(row.ean) && row.quantity) {
-      protocolLines.push({ ean: row.ean, quantity: row.quantity })
+      protocolRows.push({ ean: row.ean, itm8: row.itm8, quantity: row.quantity })
     }
   }
-  const protocolSkipped = rows.filter(isArticle).length - protocolLines.length
+  const protocolLines: ProtocolLine[] = mergedArticleLines(protocolRows).map(({ ean, quantity }) => ({ ean, quantity }))
+  const protocolSkipped = rows.filter(isArticle).length - protocolRows.length
 
   // Zwrot do dostawcy i inwentaryzacja: zaznaczone artykuły (od dwóch, bo sam kursor też zaznacza wiersz),
   // bez zaznaczenia wszystkie; zwrot bez znaku ilości, inwentaryzacja tylko z EAN-em.

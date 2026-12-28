@@ -4,6 +4,7 @@ import {
   Alert,
   FlatList,
   Modal,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -81,8 +82,23 @@ export function GifPicker({
   }, [hasNextPage, isFetchingNextPage, fetchNextPage])
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <View style={{ flex: 1, backgroundColor: t.background, paddingBottom: insets.bottom }}>
+    <Modal
+      visible={visible}
+      animationType="slide"
+      presentationStyle="pageSheet"
+      onRequestClose={onClose}
+      statusBarTranslucent
+      navigationBarTranslucent
+    >
+      <View
+        style={{
+          flex: 1,
+          backgroundColor: t.background,
+          // Na Androidzie okno zajmuje cały ekran, też pod paskiem stanu; na iPhonie karta zaczyna się niżej.
+          paddingTop: Platform.OS === 'android' ? insets.top : 0,
+          paddingBottom: insets.bottom,
+        }}
+      >
         <View style={[styles.header, { borderColor: t.border }]}>
           <Text style={[styles.title, { color: t.text }]}>GIF</Text>
           <Pressable

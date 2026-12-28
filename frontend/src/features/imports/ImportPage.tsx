@@ -37,6 +37,7 @@ import {
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { type DataUpdateMode, requestDataUpdate, useAgentComputers } from '@/features/agent-macros/api'
 import { useCan, useMe } from '@/features/auth/api'
+import { MarketDaysCard } from '@/features/market/MarketDaysCard'
 import {
   copyReportMacro,
   useDocumentImports,
@@ -781,6 +782,8 @@ function StoreImports({ store }: { store: StoreSummary }) {
       </div>
 
       <CadTopsCard storeId={store.id} canImport={canImport} />
+
+      <MarketDaysCard storeId={store.id} canImport={canImport} />
 
       {agentKinds.length > 0 && agentFiles.data && <AgentReportFiles files={agentFiles.data} />}
 

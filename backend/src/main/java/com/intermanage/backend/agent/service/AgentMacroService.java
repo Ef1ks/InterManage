@@ -6,6 +6,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -42,6 +43,9 @@ import com.intermanage.backend.agent.repository.StoreAgentRepository;
 import com.intermanage.backend.auth.entity.AppUser;
 import com.intermanage.backend.auth.repository.AppUserRepository;
 import com.intermanage.backend.basedelivery.component.BaseReceiveMacro;
+import com.intermanage.backend.market.component.MarketMacro;
+import com.intermanage.backend.market.service.MarketAccountService;
+import com.intermanage.backend.market.service.MarketImportService;
 import com.intermanage.backend.basedelivery.component.Itm8Macro;
 import com.intermanage.backend.basedelivery.component.MeaCodeMacro;
 import com.intermanage.backend.basedelivery.dto.BaseDeliveryResponse;
@@ -52,6 +56,7 @@ import com.intermanage.backend.basedelivery.service.MeaCodeService;
 import com.intermanage.backend.cadtop.component.CadPriorityMacro;
 import com.intermanage.backend.common.component.LiveEvents;
 import com.intermanage.backend.common.component.MacroSteps;
+import com.intermanage.backend.common.component.SameArticles;
 import com.intermanage.backend.common.component.StoreTime;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.dataentry.component.InvoiceCloseMacro;
@@ -61,6 +66,9 @@ import com.intermanage.backend.intake.component.DepositMacro;
 import com.intermanage.backend.plucard.component.PluCodesMacro;
 import com.intermanage.backend.promotion.component.ProImportMacro;
 import com.intermanage.backend.promotion.component.PromoEntryMacro;
+import com.intermanage.backend.nomenclature.entity.Nomenclature;
+import com.intermanage.backend.nomenclature.entity.NomenclatureLevel;
+import com.intermanage.backend.nomenclature.repository.NomenclatureRepository;
 import com.intermanage.backend.store.repository.StoreRepository;
 
 /**
@@ -107,6 +115,7 @@ public class AgentMacroService {
     public static final Duration DECLINED_RETRY = Duration.ofMinutes(10);
     /** Tyle wyniku makra idzie w powiadomieniu na żywo; całość jest przy makrze. */
     private static final int MESSAGE_LENGTH = 2000;
+    private static final String WAITS_FOR_INVENTORY = "czeka, aż wczyta się poprzednia inwentaryzacja";
     private static final String WAITS_FOR_EARLIER = "czeka na wcześniejsze makro sklepu";
     /** Zgłoszenie „wolny” liczy się jako koniec makra dopiero tyle po starcie (zgłoszenie sprzed startu w drodze). */
     private static final Duration RESULT_GRACE = Duration.ofSeconds(30);
@@ -124,7 +133,7 @@ public class AgentMacroService {
      * z przeglądarki.
      */
     private static final Set<AgentMacroKind> FROM_COLLECTOR_KINDS = Set.of(AgentMacroKind.PROMO_ENTRY,
-            AgentMacroKind.PROTOCOL);
+            AgentMacroKind.PROTOCOL, AgentMacroKind.INVENTORY_LOAD);
     /**
      * Makra „Wprowadź całą dostawę” z bazy: z automatu (bez osoby) też czekają w kolejce na wolny komputer, bo
      * przebieg stanąłby na pierwszym zajętym komputerze.
@@ -157,6 +166,26 @@ public class AgentMacroService {
             AgentMacroKind.ITM8_APPLY, AgentMacroKind.CAD_PRIORITY, AgentMacroKind.PRODUCT_FILES,
             AgentMacroKind.PROMO_ENTRY, AgentMacroKind.PLU_PRIORITY, AgentMacroKind.PRO_IMPORT,
             AgentMacroKind.PLU_CODES);
+    /**
+     * Zlecenia z asystenta zmieniające artykuł: dwa o tym samym artykule idą po kolei, bo późniejsze zakłada wynik
+     * wcześniejszego (przeniesienie stanu wpisuje kod, który następne makro przenosi na inny artykuł), także gdy
+     * zleciły je różne osoby.
+     */
+    private static final Set<AgentMacroKind> ARTICLE_KINDS = Set.of(AgentMacroKind.STOCK_TRANSFER,
+            AgentMacroKind.CODE_LINK, AgentMacroKind.ARTICLE_DELETE);
+    /** Kod wpisywany przez makro w pole artykułu albo ITM8 z jego opisu. */
+    private static final Pattern ARTICLE_CODE = Pattern.compile("\\^a(\\d{7,14})\\{|ITM8 (\\d{5,13})");
+    private static final String WAITS_FOR_ARTICLE = "czeka na wcześniejsze makro tego samego artykułu";
+    /**
+     * Zadania z asystenta: kilka zleceń jednej osoby idzie po kolei na tym samym komputerze, zamiast zajmować
+     * następne ({@link #waitsForOwn}, {@link #lastComputer}). Zadania różnych osób idą dalej naraz.
+     */
+    private static final Set<AgentMacroKind> TASK_KINDS = Set.of(AgentMacroKind.STOCK_TRANSFER,
+            AgentMacroKind.CODE_LINK, AgentMacroKind.ARTICLE_DELETE, AgentMacroKind.SALE_FIX, AgentMacroKind.PLU_CARD,
+            AgentMacroKind.PROMO_ENTRY, AgentMacroKind.REGULAR_PRICE, AgentMacroKind.PROTOCOL);
+    private static final String WAITS_FOR_OWN = "czeka na Twoje wcześniejsze zadanie na tym samym komputerze";
+    /** Tyle po końcu zadania następne tej osoby idzie na ten sam komputer (np. usunięcie po przeniesieniu stanu). */
+    private static final Duration SAME_COMPUTER = Duration.ofMinutes(2);
     /** Nieudane makro nowych artykułów mogło zostawić dostawcę bazy na Pochodz. 2. */
     private static final String WAITS_FOR_ORIGIN = "dostawcy z bazy mogą mieć jeszcze Pochodz. 2, makra ruszą, gdy "
             + "wrócą na 1";
@@ -203,11 +232,19 @@ public class AgentMacroService {
     private final ApplicationEventPublisher events;
     private final StoreAgentFeatureService features;
     private final StoreAgentMacroComputerService macroComputers;
+    private final NomenclatureRepository nomenclatures;
+    private final MarketAccountService marketAccounts;
+    private final MarketImportService marketImports;
 
     public AgentMacroService(AgentMacroJobRepository jobs, StoreAgentRepository agents, AgentMachineStates states,
             StoreRepository stores, AppUserRepository users, BaseDeliveryService deliveries, MeaCodeService meaCodes,
             BaseReceivingService receiving, LiveEvents live, ApplicationEventPublisher events,
-            StoreAgentFeatureService features, StoreAgentMacroComputerService macroComputers) {
+            StoreAgentFeatureService features, StoreAgentMacroComputerService macroComputers,
+            NomenclatureRepository nomenclatures, MarketAccountService marketAccounts,
+            MarketImportService marketImports) {
+        this.marketAccounts = marketAccounts;
+        this.marketImports = marketImports;
+        this.nomenclatures = nomenclatures;
         this.features = features;
         this.macroComputers = macroComputers;
         this.events = events;
@@ -439,6 +476,22 @@ public class AgentMacroService {
                 null, 0, agentId, userId);
     }
 
+    /**
+     * Raporty z programu kasowego Market ({@code MarketReportService}); {@code reference}: hourly albo days. Logowanie
+     * dokłada dopiero {@link #start}, w bazie zostaje makro bez hasła.
+     */
+    @Transactional
+    public AgentMacroApi.Job marketReports(UUID storeId, String title, String macro, String reference, int itemCount,
+            UUID userId) {
+        return create(storeId, AgentMacroKind.MARKET_REPORTS, title, macro, reference, itemCount, null, userId);
+    }
+
+    /** Sprzedaż za dziś z Mercalys ({@link TodaySalesMacroService}); {@code userId} puste = automat. */
+    @Transactional
+    public AgentMacroApi.Job salesToday(UUID storeId, String macro, UUID userId) {
+        return create(storeId, AgentMacroKind.SALES_TODAY, "Sprzedaż za dziś z Mercalys", macro, null, 1, null, userId);
+    }
+
     /** Karta PLU ze zdjęcia etykiety ({@code PluCardService}), zlecona z telefonu; {@code reference} = EAN. */
     @Transactional
     public AgentMacroApi.Job pluCard(UUID storeId, String title, String macro, String ean, UUID userId) {
@@ -472,12 +525,15 @@ public class AgentMacroService {
 
     /**
      * „Przeniesienie” z Wprowadzania danych: artykuły tabeli jednym przesunięciem stanu, jak makro ze schowka, ilości ze
-     * znakiem z tabeli. Musi być artykuł na minusie i na plusie, bo na komputerze sklepu nikt tego nie sprawdzi.
+     * znakiem z tabeli, ten sam artykuł jako jedna pozycja z sumą. Musi być artykuł na minusie i na plusie, bo na komputerze sklepu nikt tego nie sprawdzi.
      */
     @Transactional
     public AgentMacroApi.Job stockTransfer(UUID storeId, AgentMacroApi.StockTransferRequest request, UUID userId) {
-        List<StockTransferMacro.Item> items = request.items().stream()
-                .map(item -> new StockTransferMacro.Item(item.ean().strip(), item.quantity())).toList();
+        List<StockTransferMacro.Item> items = SameArticles.merge(request.items().stream()
+                .map(item -> new StockTransferMacro.Item(item.ean().strip(), item.quantity())).toList(),
+                StockTransferMacro.Item::ean, (first, next) -> new StockTransferMacro.Item(first.ean(),
+                        first.quantity().add(next.quantity())))
+                .stream().filter(item -> item.quantity().signum() != 0).toList();
         items.stream().map(StockTransferMacro::problem).filter(Objects::nonNull).findFirst().ifPresent(problem -> {
             throw ApiException.badRequest(problem);
         });
@@ -568,6 +624,16 @@ public class AgentMacroService {
     }
 
     /**
+     * Plik inwentaryzacji do trwającej inwentury ({@code InventoryLoadService}): ze strony albo z kolektora
+     * ({@code userId} pusty). {@code reference}: nazwa pliku.
+     */
+    @Transactional
+    public AgentMacroApi.Job inventory(UUID storeId, String title, String macro, String reference, UUID agentId,
+            UUID userId) {
+        return create(storeId, AgentMacroKind.INVENTORY_LOAD, title, macro, reference, 1, agentId, userId);
+    }
+
+    /**
      * Dopięcie kodów EAN ({@code ProductCodeLinkMacro}); czeka w kolejce jak zlecenie z przeglądarki, także zlecone
      * przez serwer po założeniu artykułu w imieniu osoby, która zatwierdziła kod.
      */
@@ -590,7 +656,7 @@ public class AgentMacroService {
         Set<UUID> taken = jobs.findBusyAgentIds(storeId);
         return eligible(storeId, chosen == null).stream()
                 .filter(agent -> chosen == null || chosen.equals(agent.getId()))
-                .filter(agent -> !taken.contains(agent.getId()))
+                .filter(agent -> !taken.contains(agent.getId()) && !agentTooOld(agent, kind))
                 .anyMatch(agent -> unavailable(states.get(agent.getId()).orElse(null), now, kind) == null);
     }
 
@@ -611,7 +677,9 @@ public class AgentMacroService {
      */
     private static boolean preferredOnly(AgentMacroJob job) {
         return job.getKind() == AgentMacroKind.PRICE_CONTROL || job.getKind() == AgentMacroKind.PENDING_LABELS
-                || (job.getKind() == AgentMacroKind.CAD_PRIORITY || job.getKind() == AgentMacroKind.PLU_PRIORITY)
+                || (job.getKind() == AgentMacroKind.CAD_PRIORITY || job.getKind() == AgentMacroKind.PLU_PRIORITY
+                        || job.getKind() == AgentMacroKind.MARKET_REPORTS
+                        || job.getKind() == AgentMacroKind.SALES_TODAY)
                         && job.getCreatedBy() == null;
     }
 
@@ -847,6 +915,12 @@ public class AgentMacroService {
         if (job.getStatus() != AgentMacroStatus.CANCELLED || job.getStartedAt() != null || !queueable(job)) {
             throw ApiException.conflict("To makro nie czeka już na start");
         }
+        if (job.getKind() == AgentMacroKind.INVENTORY_LOAD
+                && jobs.findByStoreIdAndKindAndReferenceIn(storeId, job.getKind(), List.of(job.getReference())).stream()
+                        .anyMatch(other -> other.getCreatedAt().isAfter(job.getCreatedAt()))) {
+            // Plik zlecono po anulowaniu jeszcze raz: przywrócone makro wczytałoby go podwójnie.
+            throw ApiException.conflict("Tę inwentaryzację zlecono już jeszcze raz");
+        }
         job.restore();
         jobs.flush();
         dispatch(storeId, Instant.now());
@@ -939,13 +1013,20 @@ public class AgentMacroService {
         boolean originPending = !jobs.findOriginPending(storeId).isEmpty();
         List<AgentMacroJob> active = new ArrayList<>(jobs.findActiveForUpdate(storeId));
         boolean behindExclusive = false;
+        Set<String> earlier = new HashSet<>();
+        active.forEach(job -> earlier.addAll(articleCodes(job)));
         for (AgentMacroJob job : queued) {
+            // Także zlecenie, które samo czeka, trzyma kolejność swoich artykułów.
+            Set<String> own = articleCodes(job);
+            boolean sameArticle = own.stream().anyMatch(earlier::contains);
+            earlier.addAll(own);
             if (job.getRetryAt() != null && job.getRetryAt().isAfter(now)) {
                 continue;
             }
             String before = job.getWaitReason();
             String blocked = originPending && job.getKind() != AgentMacroKind.SUPPLIER_ORIGIN ? WAITS_FOR_ORIGIN
-                    : behindExclusive ? WAITS_FOR_EARLIER : blockedBy(job, active);
+                    : behindExclusive ? WAITS_FOR_EARLIER : sameArticle ? WAITS_FOR_ARTICLE
+                    : waitsForOwn(job, active) ? WAITS_FOR_OWN : blockedBy(job, active);
             if (blocked != null) {
                 job.waiting(blocked);
                 behindExclusive |= EXCLUSIVE_KINDS.contains(job.getKind());
@@ -994,6 +1075,34 @@ public class AgentMacroService {
         }
     }
 
+    /** Kody artykułów makra z {@link #ARTICLE_KINDS}, bez zer wiodących; inne rodzaje nie mają żadnych. */
+    private static Set<String> articleCodes(AgentMacroJob job) {
+        if (!ARTICLE_KINDS.contains(job.getKind()) || job.getMacro() == null) {
+            return Set.of();
+        }
+        return ARTICLE_CODE.matcher(job.getMacro()).results()
+                .map(match -> (match.group(1) == null ? match.group(2) : match.group(1)).replaceFirst("^0+", ""))
+                .collect(Collectors.toSet());
+    }
+
+    /** Zadanie z asystenta bez wybranego komputera: o tym, gdzie idzie, decyduje kolejka osoby. */
+    private static boolean ownQueue(AgentMacroJob job) {
+        return job.getCreatedBy() != null && job.getTargetAgentId() == null && TASK_KINDS.contains(job.getKind());
+    }
+
+    /** Czy odlicza albo trwa wcześniejsze zadanie tej samej osoby: następne czeka na jego komputer. */
+    private static boolean waitsForOwn(AgentMacroJob job, List<AgentMacroJob> active) {
+        return ownQueue(job) && active.stream().anyMatch(other -> !other.getId().equals(job.getId())
+                && TASK_KINDS.contains(other.getKind()) && other.getCreatedBy() != null
+                && other.getCreatedBy().getId().equals(job.getCreatedBy().getId()));
+    }
+
+    /** Komputer, który przed chwilą skończył zadanie tej samej osoby, albo {@code null}. */
+    private UUID lastComputer(AgentMacroJob job, Instant now) {
+        return !ownQueue(job) ? null : jobs.findFinishedAgentIds(job.getStore().getId(), job.getCreatedBy().getId(),
+                TASK_KINDS, now.minus(SAME_COMPUTER), Limit.of(1)).stream().findFirst().orElse(null);
+    }
+
     /** Powód, dla którego zlecenie musi poczekać na trwające makra sklepu, albo {@code null}. */
     private static String blockedBy(AgentMacroJob job, List<AgentMacroJob> active) {
         List<AgentMacroJob> others = active.stream().filter(other -> !other.getId().equals(job.getId())).toList();
@@ -1007,6 +1116,11 @@ public class AgentMacroService {
         if (job.getKind() == AgentMacroKind.PENDING_LABELS
                 && others.stream().anyMatch(other -> other.getKind() == AgentMacroKind.PENDING_LABELS)) {
             return WAITS_FOR_EARLIER;
+        }
+        // Dwa pliki naraz w jednej inwenturze: na różnych komputerach Mercalys mógłby zgubić ilości z jednego z nich.
+        if (job.getKind() == AgentMacroKind.INVENTORY_LOAD
+                && others.stream().anyMatch(other -> other.getKind() == AgentMacroKind.INVENTORY_LOAD)) {
+            return WAITS_FOR_INVENTORY;
         }
         return others.stream().anyMatch(other -> EXCLUSIVE_KINDS.contains(other.getKind())) ? WAITS_FOR_EARLIER
                 : null;
@@ -1089,13 +1203,29 @@ public class AgentMacroService {
             job.originChanged(Instant.now());
         }
         announce(job);
-        return new AgentMacroApi.Start(job.getMacro(), ReportSaveMacro.OPEN_LINE, job.getKind().name(),
+        return new AgentMacroApi.Start(macroFor(job), ReportSaveMacro.OPEN_LINE, job.getKind().name(),
                 job.getKind() == AgentMacroKind.ITM8_COLLECT, (int) runTimeout(job).toMinutes(),
                 uploads(job), job.getKind() == AgentMacroKind.PRODUCT_FILES
                         ? ProductFileMacro.files(job.getMacro()) : List.of());
     }
 
+    /** Treść dla komputera: makro z oczekującymi etykietami dostaje aktualną nomenklaturę sklepu. */
+    private String macroFor(AgentMacroJob job) {
+        if (job.getKind() == AgentMacroKind.MARKET_REPORTS) {
+            return marketAccounts.signIn(job.getStore().getId(), job.getMacro());
+        }
+        if (!PendingLabelsMacro.hasLabels(job.getMacro())) {
+            return job.getMacro();
+        }
+        return PendingLabelsMacro.withNomenclature(job.getMacro(), nomenclatures
+                .findByStoreIdAndLevelOrderByCode(job.getStore().getId(), NomenclatureLevel.SUBFAMILY).stream()
+                .map(Nomenclature::getCode).toList());
+    }
+
     private static List<AgentMacroApi.Upload> uploads(AgentMacroJob job) {
+        if (job.getKind() == AgentMacroKind.MARKET_REPORTS) {
+            return MarketMacro.files(job.getMacro());
+        }
         return job.getKind() != AgentMacroKind.BASE_RECEIVE ? List.of()
                 : BaseReceiveMacro.noteFiles(job.getMacro()).stream()
                         .map(file -> new AgentMacroApi.Upload(file.supplierCode(), file.path())).toList();
@@ -1107,6 +1237,10 @@ public class AgentMacroService {
         AgentMacroJob job = running(agent, id);
         if (uploads(job).stream().noneMatch(upload -> upload.key().equals(key))) {
             throw ApiException.badRequest("Makro nie zapisuje takiego pliku");
+        }
+        if (job.getKind() == AgentMacroKind.MARKET_REPORTS) {
+            marketImports.save(agent.storeId(), key, file);
+            return;
         }
         receiving.saveNote(agent.storeId(), job.getReference(), key, file);
     }
@@ -1149,6 +1283,7 @@ public class AgentMacroService {
         return job.getKind() == AgentMacroKind.MEA_CODES || job.getKind() == AgentMacroKind.CAD_PRIORITY
                 || job.getKind() == AgentMacroKind.PLU_PRIORITY || job.getKind() == AgentMacroKind.DATA_UPDATE
                 || job.getKind() == AgentMacroKind.PENDING_LABELS || job.getKind() == AgentMacroKind.PRODUCT_FILES
+                || job.getKind() == AgentMacroKind.MARKET_REPORTS
                 ? LONG_RUN_TIMEOUT : RUN_TIMEOUT;
     }
 
@@ -1162,6 +1297,9 @@ public class AgentMacroService {
             if (job.getKind() == AgentMacroKind.BASE_CLOSE && Boolean.TRUE.equals(request.ok())) {
                 baseClosed(job);
             }
+        } else if (job.getKind() == AgentMacroKind.MARKET_REPORTS) {
+            // Dni bez danych w Markecie („521-2026-12-25=EMPTY”).
+            codes.addAll(MarketMacro.emptyKeys(request.codes()));
         } else if (request.codes() != null) {
             request.codes().forEach(code -> {
                 String digits = code == null ? "" : code.replaceAll("\\D", "").replaceFirst("^0+", "");
@@ -1264,6 +1402,7 @@ public class AgentMacroService {
             }
             AgentMachineStates.State state = states.forOffer(agent.getId()).orElse(null);
             String reason = taken.contains(agent.getId()) ? "trwa inne makro"
+                    : agentTooOld(agent, job.getKind()) ? "potrzebny ARetilo " + MarketMacro.AGENT_VERSION + " albo nowszy"
                     : unavailable(state, now, job.getKind());
             if (reason == null) {
                 candidates.put(agent, state);
@@ -1272,9 +1411,12 @@ public class AgentMacroService {
             }
         }
         // Preferowany komputer (wybrany w Ustawieniach sklepu) dostaje makro zawsze, gdy może je wykonać; dopiero bez
-        // niego wolny (2 min bez ruchu), potem najdłużej nieużywany.
+        // niego wolny (2 min bez ruchu), potem najdłużej nieużywany. Przed nim tylko komputer, który właśnie skończył
+        // zadanie tej samej osoby: jej kolejka zostaje na jednym komputerze.
+        UUID last = lastComputer(job, now);
         StoreAgent best = candidates.keySet().stream()
-                .min(Comparator.<StoreAgent, Boolean>comparing(agent -> !agent.isPreferred())
+                .min(Comparator.<StoreAgent, Boolean>comparing(agent -> !agent.getId().equals(last))
+                        .thenComparing(agent -> !agent.isPreferred())
                         .thenComparing(agent -> !free(candidates.get(agent), now))
                         .thenComparing(agent -> -candidates.get(agent).idleAt(now)))
                 .orElse(null);
@@ -1345,9 +1487,13 @@ public class AgentMacroService {
                 && !state.playerAtLeast(PendingLabelsMacro.PLAYER_MAJOR, PendingLabelsMacro.PLAYER_MINOR)) {
             return "potrzebny odtwarzacz makr RetiloDo " + PendingLabelsMacro.PLAYER_VERSION + " albo nowszy";
         }
-        if (kind == AgentMacroKind.PROTOCOL
+        if ((kind == AgentMacroKind.PROTOCOL || kind == AgentMacroKind.INVENTORY_LOAD)
                 && !state.playerAtLeast(ProtocolMacro.PLAYER_MAJOR, ProtocolMacro.PLAYER_MINOR)) {
             return "potrzebny odtwarzacz makr RetiloDo " + ProtocolMacro.PLAYER_VERSION + " albo nowszy";
+        }
+        if (kind == AgentMacroKind.MARKET_REPORTS
+                && !state.playerAtLeast(MarketMacro.PLAYER_MAJOR, MarketMacro.PLAYER_MINOR)) {
+            return "potrzebny odtwarzacz makr RetiloDo " + MarketMacro.PLAYER_VERSION + " albo nowszy";
         }
         if (state.locked()) {
             return "ekran zablokowany";
@@ -1356,6 +1502,12 @@ public class AgentMacroService {
             return "trwa inne makro";
         }
         return null;
+    }
+
+    /** Raporty z Marketu wysyła z komputera dopiero nowszy agent. */
+    private static boolean agentTooOld(StoreAgent agent, AgentMacroKind kind) {
+        return kind == AgentMacroKind.MARKET_REPORTS && !AgentMachineStates.versionAtLeast(agent.getLastVersion(),
+                MarketMacro.AGENT_MAJOR, MarketMacro.AGENT_MINOR);
     }
 
     private AgentMacroApi.Computer computer(StoreAgent agent, String runningTitle, Instant now) {

@@ -1,19 +1,29 @@
 import * as Clipboard from 'expo-clipboard'
-import { memo, useCallback, useState } from 'react'
-import { Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native'
+import { memo, useCallback, useMemo, useState } from 'react'
+import { Alert, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { CodeScanner } from '@/components/CodeScanner'
 import { FullSheet } from '@/components/FullSheet'
 import { TrashIcon } from '@/components/icons'
 import { Button, Field, Muted } from '@/components/ui'
-import { codeKey, codesFrom, MAX_CODES, useCodeArticles } from '@/lib/assistant-codes'
+import {
+  addCodes,
+  badPrice,
+  badQuantity,
+  codeKey,
+  type CodeRow,
+  codesFrom,
+  MAX_CODES,
+  useCodeArticles,
+} from '@/lib/assistant-codes'
 import { money } from '@/lib/format'
 import { useTheme } from '@/lib/theme'
 
 /**
  * Kody, których dotyczy pytanie: skanowane po kolei, wklejone z Excela albo wpisane. W pytaniu osoba pisze tylko, co
- * z nimi zrobić. Nazwa i cena z kartoteki pokazują od razu, czy to właściwy towar.
+ * z nimi zrobić. Nazwa i cena z kartoteki pokazują od razu, czy to właściwy towar. Przy kodzie można dopisać ilość,
+ * a po odkryciu pola także cenę.
  */
 export function CodeTableSheet({
   storeId,
@@ -25,10 +35,10 @@ export function CodeTableSheet({
 }: {
   storeId: string
   visible: boolean
-  codes: string[]
+  codes: CodeRow[]
   /** Nazwy i ceny wymagają podglądu Wprowadzania danych. */
   canLookUp: boolean
-  onChange: (codes: string[]) => void
+  onChange: (codes: CodeRow[]) => void
   onClose: () => void
 }) {
   return (
@@ -48,9 +58,9 @@ function CodeTable({
   onClose,
 }: {
   storeId: string
-  codes: string[]
+  codes: CodeRow[]
   canLookUp: boolean
-  onChange: (codes: string[]) => void
+  onChange: (codes: CodeRow[]) => void
   onClose: () => void
 }) {
   const t = useTheme()
@@ -58,20 +68,24 @@ function CodeTable({
   const [text, setText] = useState('')
   const [scanning, setScanning] = useState(false)
   // Wyczyszczone kody zostają do „Przywróć”, dopóki lista jest pusta.
-  const [cleared, setCleared] = useState<string[]>([])
-  const articles = useCodeArticles(storeId, codes, canLookUp)
+  const [cleared, setCleared] = useState<CodeRow[]>([])
+  const [priceOpen, setPriceOpen] = useState(false)
+  // Wpisana cena idzie z pytaniem, więc nie może być schowana.
+  const priced = codes.some((row) => row.price.trim() !== '')
+  const showPrice = priceOpen || priced
+  const eans = useMemo(() => codes.map((row) => row.code), [codes])
+  const articles = useCodeArticles(storeId, eans, canLookUp)
 
   /** Dodaje kody z tekstu; zwraca napis dla skanera. */
   const add = (typed: string): string => {
     const found = codesFrom(typed)
     if (found.length === 0) return 'To nie jest kod EAN ani ITM8'
-    const fresh = [...new Set(found)].filter((code) => !codes.includes(code))
-    if (fresh.length === 0) return found.length > 1 ? 'Te kody już są na liście' : 'Już jest na liście'
-    if (codes.length >= MAX_CODES) return `Lista jest pełna (${MAX_CODES} kodów)`
-    onChange([...codes, ...fresh].slice(0, MAX_CODES))
-    return codes.length + fresh.length > MAX_CODES
-      ? `Na liście mieści się ${MAX_CODES} kodów, reszta została pominięta`
-      : `Dodano, razem ${codes.length + fresh.length}`
+    const { rows, skipped } = addCodes(codes, found)
+    if (skipped > 0 && rows.length === codes.length) return `Lista jest pełna (${MAX_CODES} kodów)`
+    onChange(rows)
+    if (skipped > 0) return `Na liście mieści się ${MAX_CODES} kodów, reszta została pominięta`
+    if (rows.length === codes.length) return found.length > 1 ? 'Te kody już są na liście' : 'Już jest na liście'
+    return `Dodano, razem ${rows.length}`
   }
   const addTyped = (typed: string) => {
     if (!typed.trim()) return
@@ -86,17 +100,23 @@ function CodeTable({
     else Alert.alert('Schowek jest pusty', 'Skopiuj najpierw kolumnę kodów, np. z Excela albo z wiadomości.')
   }
 
-  const remove = useCallback((code: string) => onChange(codes.filter((other) => other !== code)), [codes, onChange])
+  const remove = useCallback((id: number) => onChange(codes.filter((row) => row.id !== id)), [codes, onChange])
+  const edit = useCallback(
+    (id: number, changes: Partial<CodeRow>) =>
+      onChange(codes.map((row) => (row.id === id ? { ...row, ...changes } : row))),
+    [codes, onChange],
+  )
   const known = articles.isSuccess && !articles.isPlaceholderData
-  const renderItem = ({ item, index }: { item: string; index: number }) => {
-    const article = articles.data?.get(codeKey(item))
+  const renderItem = ({ item }: { item: CodeRow }) => {
+    const article = articles.data?.get(codeKey(item.code))
     return (
-      <CodeRow
-        code={item}
-        position={index + 1}
+      <CodeItem
+        row={item}
         name={article ? [article.name, article.brand].filter(Boolean).join(' - ') : null}
         price={article?.regularPrice ?? null}
         missing={known && !article}
+        showPrice={showPrice}
+        onEdit={edit}
         onRemove={remove}
       />
     )
@@ -127,8 +147,18 @@ function CodeTable({
       </View>
       <FlatList
         data={codes}
-        keyExtractor={(code) => code}
+        keyExtractor={(row) => String(row.id)}
         renderItem={renderItem}
+        automaticallyAdjustKeyboardInsets
+        ListHeaderComponent={
+          codes.length > 0 && !priced ? (
+            <Button
+              title={showPrice ? 'Ukryj cenę' : 'Dopisz ceny'}
+              variant="ghost"
+              onPress={() => setPriceOpen(!priceOpen)}
+            />
+          ) : undefined
+        }
         ListEmptyComponent={
           <Muted style={styles.empty}>
             Zeskanuj towary po kolei albo wklej całą kolumnę z Excela. W pytaniu napisz tylko, co z nimi zrobić.
@@ -179,25 +209,32 @@ function CodeTable({
   )
 }
 
-const CodeRow = memo(function CodeRow({
-  code,
-  position,
+const CodeItem = memo(function CodeItem({
+  row,
   name,
   price,
   missing,
+  showPrice,
+  onEdit,
   onRemove,
 }: {
-  code: string
-  position: number
+  row: CodeRow
   name: string | null
   price: number | null
   missing: boolean
-  onRemove: (code: string) => void
+  showPrice: boolean
+  onEdit: (id: number, changes: Partial<CodeRow>) => void
+  onRemove: (id: number) => void
 }) {
   const t = useTheme()
+  const { id, code } = row
+  const input = (bad: boolean) => [
+    styles.number,
+    { color: t.text, backgroundColor: t.card, borderColor: bad ? t.danger : t.border },
+  ]
   return (
     <View style={[styles.row, { borderColor: t.border }]}>
-      <Muted style={styles.position}>{position}.</Muted>
+      <Muted style={styles.position}>#{id}</Muted>
       <View style={styles.rowText}>
         <Text selectable style={[styles.code, { color: t.text }]}>
           {code}
@@ -211,8 +248,32 @@ const CodeRow = memo(function CodeRow({
           <Text style={[styles.name, { color: t.danger, fontWeight: '500' }]}>Nie ma w kartotece</Text>
         ) : null}
       </View>
+      <View style={styles.numbers}>
+        <TextInput
+          value={row.quantity}
+          onChangeText={(quantity) => onEdit(id, { quantity })}
+          placeholder="szt."
+          placeholderTextColor={t.mutedText}
+          keyboardType="decimal-pad"
+          selectTextOnFocus
+          accessibilityLabel={`Ilość, kod ${code}`}
+          style={input(badQuantity(row))}
+        />
+        {showPrice ? (
+          <TextInput
+            value={row.price}
+            onChangeText={(next) => onEdit(id, { price: next })}
+            placeholder="cena zł"
+            placeholderTextColor={t.mutedText}
+            keyboardType="decimal-pad"
+            selectTextOnFocus
+            accessibilityLabel={`Cena w zł, kod ${code}`}
+            style={input(badPrice(row))}
+          />
+        ) : null}
+      </View>
       <Pressable
-        onPress={() => onRemove(code)}
+        onPress={() => onRemove(id)}
         accessibilityRole="button"
         accessibilityLabel={`Usuń kod ${code}`}
         style={({ pressed }) => [styles.remove, { opacity: pressed ? 0.5 : 1 }]}
@@ -228,10 +289,22 @@ const styles = StyleSheet.create({
   buttons: { flexDirection: 'row', gap: 10 },
   empty: { fontSize: 15, lineHeight: 21, paddingVertical: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8, borderBottomWidth: StyleSheet.hairlineWidth },
-  position: { width: 26, fontVariant: ['tabular-nums'] },
+  position: { width: 30, fontVariant: ['tabular-nums'] },
   rowText: { flex: 1, gap: 2, paddingVertical: 10 },
   code: { fontSize: 16, fontWeight: '500', fontVariant: ['tabular-nums'] },
   name: { fontSize: 14, lineHeight: 19 },
+  numbers: { gap: 6, paddingVertical: 8 },
+  number: {
+    width: 84,
+    height: 44,
+    paddingHorizontal: 10,
+    paddingVertical: 0,
+    borderWidth: 1,
+    borderRadius: 10,
+    fontSize: 16,
+    textAlign: 'right',
+    fontVariant: ['tabular-nums'],
+  },
   remove: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   bottom: { paddingHorizontal: 20, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth },
 })

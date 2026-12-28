@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -624,6 +625,39 @@ class CollectorIntegrationTests {
         byte[] setup = mvc.perform(get("/api/collector/setup")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsByteArray();
         assertThat(new String(setup, 0, 2, StandardCharsets.US_ASCII)).isEqualTo("MZ");
+    }
+
+    @Test
+    void androidCollectorGetsItsOwnProgram() throws Exception {
+        String key = newCollector();
+        Map<String, String> manifest = lines(mvc.perform(get("/api/collector/program")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + key).header("X-Collector-Version", "android/0.9.0"))
+                .andExpect(status().isOk()).andReturn().getResponse());
+        String latest = manifest.get("version");
+        assertThat(manifest).containsEntry("files", "retilo-kolektor.apk");
+        mvc.perform(get(url("")).cookie(owner)).andExpect(jsonPath("$[0].newVersion").value(latest));
+
+        assertThat(lines(mvc.perform(get("/api/collector/status").header(HttpHeaders.AUTHORIZATION, "Bearer " + key)
+                .header("X-Collector-Version", "android/" + latest)).andReturn().getResponse()))
+                .containsEntry("program", latest);
+        mvc.perform(get(url("")).cookie(owner)).andExpect(jsonPath("$[0].newVersion").doesNotExist());
+
+        byte[] update = mvc.perform(get("/api/collector/program/retilo-kolektor.apk?version=" + latest)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + key)
+                        .header("X-Collector-Version", "android/0.9.0"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        byte[] first = mvc.perform(get("/api/collector/android")).andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CONTENT_TYPE, "application/vnd.android.package-archive"))
+                .andReturn().getResponse().getContentAsByteArray();
+        assertThat(update).isEqualTo(first);
+        assertThat(manifest.get("retilo-kolektor.apk.sha256")).isEqualTo(HexFormat.of().formatHex(
+                MessageDigest.getInstance("SHA-256").digest(first)));
+        // Program Windows CE nie jest dla Androida.
+        mvc.perform(get("/api/collector/program/Kolektor.exe?version=" + latest)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + key).header("X-Collector-Version", "android/0.9.0"))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/collector/android/qr")).andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CONTENT_TYPE, "image/svg+xml"));
     }
 
     @Test

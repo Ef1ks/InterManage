@@ -94,6 +94,7 @@ import com.intermanage.backend.storeprotocol.service.StoreProtocolService;
 import com.intermanage.backend.transfernote.component.OrderFormReader;
 import com.intermanage.backend.transfernote.component.TransferArticles;
 import com.intermanage.backend.transfernote.component.TransferStores;
+import com.intermanage.backend.transfernote.dto.TransferMovement;
 import com.intermanage.backend.transfernote.dto.TransferNoteRequests;
 import com.intermanage.backend.transfernote.dto.TransferNoteResponse;
 import com.intermanage.backend.transfernote.dto.TransferSource;
@@ -101,6 +102,7 @@ import com.intermanage.backend.transfernote.entity.TransferLineSource;
 import com.intermanage.backend.transfernote.entity.TransferNoteKind;
 import com.intermanage.backend.transfernote.service.TransferNoteScanService;
 import com.intermanage.backend.transfernote.service.TransferNoteService;
+import com.intermanage.backend.transfernote.service.TransferReceiptService;
 import com.intermanage.backend.transfernote.service.TransferSourceService;
 
 import tools.jackson.databind.JsonNode;
@@ -151,7 +153,7 @@ public class AssistantTools {
     private static final DateTimeFormatter TABLE_DAY = DateTimeFormatter.ofPattern("d.MM.yyyy");
     private static final String[] REPORT_KINDS = Arrays.stream(AssistantReportKind.values())
             .map(kind -> kind.name().toLowerCase(Locale.ROOT)).toArray(String[]::new);
-    /** Rodzaje protokołów dla modelu; MM ma własne narzędzia. */
+    /** Rodzaje protokołów dla modelu: wszystkie z Wprowadzania danych. */
     private static final Map<String, ProtocolKind> PROTOCOL_KINDS = protocolKinds();
     private static final int DELIVERY_PAGE = 100;
     private static final int DELIVERY_PAGES = 20;
@@ -170,6 +172,11 @@ public class AssistantTools {
             || principal.has("DATA_ENTRY:VIEW") || principal.has("DELI_ORDERS:VIEW");
     private static final Predicate<AppUserPrincipal> TRANSFER_NOTES_EDIT = principal -> principal.isOwner()
             || principal.has("DATA_ENTRY:EDIT") || principal.has("DELI_ORDERS:EDIT");
+    /** Przyjąć MM z innego sklepu może też osoba od Dokumentów. */
+    private static final Predicate<AppUserPrincipal> TRANSFER_RECEIPTS_EDIT = principal ->
+            TRANSFER_NOTES_EDIT.test(principal) || principal.has("DOCUMENTS:EDIT");
+    private static final String WAITING_NOTE = "note:";
+    private static final String WAITING_DOCUMENT = "document:";
 
     /**
      * Wywołanie narzędzia: sklep i osoba z żądania, artykuły, o które pytano, ze stratami pytanych okresów (do kart
@@ -326,9 +333,7 @@ public class AssistantTools {
     private static Map<String, ProtocolKind> protocolKinds() {
         Map<String, ProtocolKind> kinds = new LinkedHashMap<>();
         for (ProtocolKind kind : ProtocolKind.values()) {
-            if (kind != ProtocolKind.TRANSFER) {
-                kinds.put(kind.name().toLowerCase(Locale.ROOT), kind);
-            }
+            kinds.put(kind.name().toLowerCase(Locale.ROOT), kind);
         }
         return kinds;
     }
@@ -398,6 +403,7 @@ public class AssistantTools {
     private final TransferNoteScanService transferScans;
     private final TransferSourceService transferSources;
     private final TransferStores transferStores;
+    private final TransferReceiptService transferReceipts;
     private final AssistantReports reports;
     private final AssistantDocumentReader documentReader;
     private final TransferArticles matching;
@@ -412,13 +418,14 @@ public class AssistantTools {
             SaleFixService saleFixes, StockTransferService stockTransfers,
             ArticleDeletionService articleDeletions, TransferNoteService transferNotes,
             TransferNoteScanService transferScans, TransferSourceService transferSources,
-            TransferStores transferStores, AssistantDocumentReader documentReader, TransferArticles matching,
+            TransferStores transferStores, TransferReceiptService transferReceipts, AssistantDocumentReader documentReader, TransferArticles matching,
             StoreProtocolService protocols, ArticleLookup lookup) {
         this.lookup = lookup;
         this.protocols = protocols;
         this.documentReader = documentReader;
         this.matching = matching;
         this.transferStores = transferStores;
+        this.transferReceipts = transferReceipts;
         this.transferNotes = transferNotes;
         this.transferScans = transferScans;
         this.transferSources = transferSources;
@@ -531,7 +538,9 @@ public class AssistantTools {
                                 + "ciasta 2, reszta 1. Zmiana Karty PLU artykułu, który ma już kod PLU („zmień skład”, "
                                 + "„zmień producenta”, „zmień przechowywanie”, „termin przydatności 7 dni”): podaj tylko "
                                 + "pola, które osoba chce zmienić (jedno, kilka albo wszystkie); reszta zostaje bez "
-                                + "zmian, a numer PLU i jednostka (też na sztuki) się nie zmieniają: o wagę nie pytaj. Tekst ze zdjęcia etykiety też zmienia kartę. "
+                                + "zmian, a numer PLU i jednostka (też na sztuki) się nie zmieniają: o wagę nie pytaj. "
+                                + "Zmiana typu PLU na sztuki albo na wagę to propose_sale_fix, nigdy replace (nowy PLU "
+                                + "jest zawsze na wagę). Tekst ze zdjęcia etykiety też zmienia kartę. "
                                 + "„Wyczyść Karty PLU”, „usuń skład”: podaj pola w clear. „Usuń PLU” bez nowego: remove = true.",
                         object(properties("itm8", string("ITM8 artykułu naszego sklepu (z find_articles) albo EAN"),
                                 "replace", bool("Osoba chce usunąć obecny kod PLU i założyć go od nowa"),
@@ -587,7 +596,8 @@ public class AssistantTools {
                                 + "zatwierdzeniu sprawdza w Mercalys jednostkę "
                                 + "miary, Rodzaj sprz. (2 = tradycyjny, 1 = samoobsługa), Przejście na kasy (2 = podać "
                                 + "cenę, 4 = waga, 1 = blokada), VAT i jednostkę sprzedaży w multikodach (przy "
-                                + "każdym kodzie: na wagę kg, na sztuki szt), poprawia złe, "
+                                + "każdym kodzie: na wagę kg, na sztuki szt) i Typ PLU (na wagę albo na sztuki, numer "
+                                + "PLU i skład zostają), poprawia złe, "
                                 + "drukuje oczekujące etykiety i wysyła ceny na kasy. Wszystkie artykuły w jednym "
                                 + "wywołaniu. Wynik: current* = dane z kartoteki, pozostałe = co będzie na karcie, doubt "
                                 + "= co w kartotece przeczy zgłoszeniu.",
@@ -693,7 +703,9 @@ public class AssistantTools {
                         ARTICLE_STATS, this::articlePurchases),
                 new Tool("propose_protocol",
                         "Pokazuje osobie do zatwierdzenia protokół w Mercalys: straty (likwidacje), reprezentacja "
-                                + "(towar dla kuchni, garmażu, poczęstunek), potrzeby sklepu, reklama albo darowizna. "
+                                + "(towar dla kuchni, garmażu, poczęstunek), potrzeby sklepu, reklama, darowizna albo sam "
+                                + "protokół MM (transfer; MM z innym sklepem, wydaną i przyjętą, robi "
+                                + "update_transfer_note). "
                                 + "Po „Tak” komputer sklepu wprowadza protokół i drukuje go. Jeden protokół = jedno "
                                 + "wywołanie ze wszystkimi towarami; ten sam towar podany dwa razy sumuje się.",
                         object(Map.of("kind", enumOf("Rodzaj protokołu", PROTOCOL_KINDS.keySet().toArray(String[]::new)),
@@ -701,7 +713,8 @@ public class AssistantTools {
                                         "code", string("EAN albo ITM8 artykułu"),
                                         "product", string("Gdy kodu nie ma: nazwa towaru słowami osoby albo z kartki, z "
                                                 + "marką i gramaturą; program dopasuje artykuł albo da go wybrać osobie"),
-                                        "quantity", number("Ilość w sztukach albo kg; puste, gdy na kartce nieczytelna"),
+                                        "quantity", number("Ilość w sztukach albo kg; na minusie tylko, gdy osoba "
+                                                + "chce minus (cofnięcie protokołu); puste, gdy na kartce nieczytelna"),
                                         "note", string("Skąd ilość, gdy ją przeliczono, np. „2 op. × 6 szt.”"))),
                                         "description", "Towary na protokole"),
                                 "copies", Map.of("type", "integer", "description", "Ile kopii wydruku, 0 = bez wydruku; "
@@ -723,12 +736,21 @@ public class AssistantTools {
                                 + "raz na pytanie, ze wszystkimi plikami.",
                         object(Map.of()), TRANSFER_NOTES_EDIT, this::readOrderForms),
                 new Tool("update_transfer_note",
-                        "Zmienia szkic MM albo zakłada nowy (puste note), też bez formularza: dopisuje towary po "
+                        "Zmienia szkic MM albo zakłada nowy (puste note): wydanie towaru do innego sklepu albo "
+                                + "przyjęcie towaru z innego sklepu (direction). Ilości zawsze zwykłe, bez minusa: "
+                                + "znak w dokumencie ustawia program. Dopisuje towary po "
                                 + "kodzie albo nazwie z ilością, zmienia ilości i wskazuje artykuł przy nierozpoznanej pozycji. Artykuł, który już "
                                 + "jest w szkicu, dostaje podaną ilość (nie sumę); ilość 0 = nie jedzie.",
                         object(Map.of("note", string("Id szkicu MM z nawiasu [MM …] albo z wyniku narzędzia; puste = "
                                         + "nowa MM"),
-                                "store", string("Numer albo nazwa sklepu, dla którego jest MM (gdy osoba go podała)"),
+                                "direction", enumOf("Tylko przy nowym szkicu, wymagane: issue = wydajemy towar do "
+                                        + "innego sklepu, receive = przyjęliśmy towar z innego sklepu", "issue",
+                                        "receive"),
+                                "waiting", string("Tylko przyjęcie: id czekającej MM z list_waiting_transfers albo "
+                                        + "waitingTransfers, gdy osoba przyjmuje właśnie ją. Z pustym note i items "
+                                        + "powstaje przyjęcie całej MM; przy szkicu łączy go z tą MM"),
+                                "store", string("Numer albo nazwa drugiego sklepu (gdy osoba go podała): przy issue "
+                                        + "ten, który dostaje towar, przy receive ten, od którego przyszedł"),
                                 "items", Map.of("type", "array", "items", object(Map.of(
                                         "code", string("EAN albo ITM8 artykułu; puste, gdy zmienia się tylko ilość "
                                                 + "pozycji line"),
@@ -737,7 +759,11 @@ public class AssistantTools {
                                         "quantity", number("Ilość w sztukach albo kg"),
                                         "line", string("Id pozycji szkicu, gdy osoba wskazuje jej artykuł albo ilość"
                                                 ))), "description", "Artykuły i zmiany")), "items"),
-                        TRANSFER_NOTES_EDIT, this::updateTransferNote),
+                        TRANSFER_RECEIPTS_EDIT, this::updateTransferNote),
+                new Tool("list_waiting_transfers",
+                        "MM, które inne sklepy wydały dla tego sklepu, a nikt ich tu jeszcze nie przyjął: id, sklep, "
+                                + "data i towary z ilościami.",
+                        object(Map.of()), TRANSFER_RECEIPTS_EDIT, this::listWaitingTransfers),
                 new Tool("show_transfer_notes",
                         "Otwiera osobie obok rozmowy listę MM z ostatnich 60 dni do wycofania albo poprawy "
                                 + "(cała MM albo wybrane pozycje i ilości) i zwraca najnowsze z nich.",
@@ -1627,12 +1653,39 @@ public class AssistantTools {
     private Object updateTransferNote(Call call) {
         Context context = call.context;
         JsonNode items = call.args.path("items");
-        if (!items.isArray() || items.isEmpty() && call.text("store") == null) {
+        String waiting = call.text("waiting");
+        boolean linking = waiting != null && !waiting.isEmpty();
+        if (!linking && (!items.isArray() || items.isEmpty() && call.text("store") == null)) {
             throw new ToolError("Brak artykułów (items)");
         }
         String id = call.text("note");
-        UUID note = id == null || id.isEmpty() ? transferNotes.create(call.storeId(), context.principal.getId())
-                : uuid(id, "note");
+        String direction = call.text("direction");
+        boolean draftKnown = id != null && !id.isEmpty();
+        if (!draftKnown && !linking && (direction == null || direction.isEmpty())) {
+            throw new ToolError("Nie wiadomo, w którą stronę idzie towar: zapytaj przez ask_choice „Wydajemy czy "
+                    + "przyjmujemy?”");
+        }
+        boolean received = linking || "receive".equals(direction);
+        if (!draftKnown && !received && !TRANSFER_NOTES_EDIT.test(context.principal)) {
+            throw new ToolError("Ta osoba może przyjąć MM, ale wydać nie: wydanie wymaga edycji Wprowadzania danych "
+                    + "albo Zamówienia garmażu");
+        }
+        UUID note;
+        if (draftKnown) {
+            note = uuid(id, "note");
+            transferNotes.requireAccess(call.storeId(), note, context.principal, "EDIT");
+            boolean receipt = transferNotes.get(call.storeId(), note).kind() == TransferNoteKind.RECEIPT;
+            if (linking && !receipt || direction != null && !direction.isEmpty() && receipt != received) {
+                throw new ToolError("Ten szkic to " + (receipt ? "przyjęcie" : "wydanie")
+                        + ". W drugą stronę załóż nowy: puste note i wszystkie towary");
+            }
+        } else if (linking && items.isEmpty()) {
+            note = transferReceipts.open(call.storeId(), waitingId(waiting, WAITING_NOTE),
+                    waitingId(waiting, WAITING_DOCUMENT), context.principal.getId()).id();
+            linking = false;
+        } else {
+            note = transferNotes.create(call.storeId(), context.principal.getId(), received);
+        }
         context.transferNotes.add(note);
         List<Map<String, Object>> errors = new ArrayList<>();
         String store = call.text("store");
@@ -1645,7 +1698,7 @@ public class AssistantTools {
                             context.principal);
                 } else {
                     errors.add(fields("store", store, "error", matching.isEmpty()
-                            ? "Nie ma takiego sklepu z tym samym NIP-em, a MM można wystawić tylko dla takiego"
+                            ? "Nie ma takiego sklepu z tym samym NIP-em. Inny NIP: potrzebna faktura, nie MM"
                             : "Pasuje kilka sklepów, zapytaj o który chodzi"));
                 }
             } catch (ApiException e) {
@@ -1675,14 +1728,52 @@ public class AssistantTools {
                 errors.add(fields("code", code, "product", name, "line", line, "error", e.getMessage()));
             }
         }
-        context.calls.add(new AssistantToolCall("update_transfer_note", "Zmiany w MM: " + items.size() + " poz."));
         TransferNoteResponse draft = transferNotes.get(call.storeId(), note);
+        if (linking) {
+            draft = transferReceipts.link(call.storeId(), note, waitingId(waiting, WAITING_NOTE),
+                    waitingId(waiting, WAITING_DOCUMENT));
+        } else if (draft.sourceNoteId() != null || draft.sourceDocumentId() != null) {
+            // Dopisany towar może być z tej samej MM.
+            draft = transferReceipts.link(call.storeId(), note, draft.sourceNoteId(), draft.sourceDocumentId());
+        }
+        context.calls.add(new AssistantToolCall("update_transfer_note", (draft.kind() == TransferNoteKind.RECEIPT
+                ? "Przyjęcie MM, zmiany: " : "Zmiany w MM: ") + items.size() + " poz."));
         // Bez sklepu MM nie powstanie: model ma z czego zapytać osobę.
         List<String> choice = draft.targetName() != null || draft.kind() == TransferNoteKind.REVERSAL ? null
                 : transferStores.allowed(call.storeId()).stream()
                         .map(one -> one.getNumber() + " " + one.getName()).toList();
+        List<Map<String, Object>> suggested = transferReceipts.suggestions(call.storeId(), note).stream().limit(5)
+                .map(one -> {
+                    Map<String, Object> found = waiting(one.movement());
+                    found.put("commonPositions", one.common());
+                    return found;
+                }).toList();
         return fields("draft", transferNote(draft), "errors", errors.isEmpty() ? null : errors, "storesToChoose",
-                choice);
+                choice, "waitingTransfers", suggested.isEmpty() ? null : suggested);
+    }
+
+    private static UUID waitingId(String value, String prefix) {
+        if (value.startsWith(prefix)) {
+            return uuid(value.substring(prefix.length()), "waiting");
+        }
+        if (!value.startsWith(WAITING_NOTE) && !value.startsWith(WAITING_DOCUMENT)) {
+            throw new ToolError("Niepoprawne waiting: użyj id z list_waiting_transfers albo waitingTransfers");
+        }
+        return null;
+    }
+
+    private Object listWaitingTransfers(Call call) {
+        List<TransferMovement> found = transferReceipts.incoming(call.storeId()).waiting();
+        call.context.calls.add(new AssistantToolCall("list_waiting_transfers", "MM do przyjęcia: " + found.size()));
+        return fields("total", found.size(), "waiting", found.stream().limit(10).map(AssistantTools::waiting).toList());
+    }
+
+    private static Map<String, Object> waiting(TransferMovement movement) {
+        return new LinkedHashMap<>(fields("id", movement.noteId() != null ? WAITING_NOTE + movement.noteId()
+                : WAITING_DOCUMENT + movement.documentId(), "number", movement.number(), "from", movement.fromStore(),
+                "date", movement.date(), "positions", movement.lines().size(), "goods",
+                movement.lines().stream().limit(40).map(line -> fields("name", line.name(), "ean", line.ean(),
+                        "quantity", line.issued())).toList()));
     }
 
     /** Ilości od modelu nie przechodzą walidacji żądania, więc granice sprawdzamy tutaj. */
@@ -1717,13 +1808,17 @@ public class AssistantTools {
         List<TransferNoteResponse.Line> included = note.lines().stream().filter(line -> !line.removed()).toList();
         boolean scanned = note.lines().stream().anyMatch(line -> line.source() == TransferLineSource.FORM
                 || line.source() == TransferLineSource.HANDWRITTEN);
-        return fields("note", note.id(), "status", note.status(), "store", note.targetName(),
+        return fields("note", note.id(), "direction", note.kind() == TransferNoteKind.RECEIPT
+                        ? "PRZYJĘCIE od sklepu store" : "WYDANIE do sklepu store", "status", note.status(), "store",
+                note.targetName(), "receivedTransfer", note.kind() == TransferNoteKind.RECEIPT ? note.sourceNumber()
+                        : null,
                 "order", note.order() == null ? scanned ? "nie dopasowano, osoba wybierze w szkicu" : null
                         : "zamówienie z dostawą " + note.order().deliveryDate(),
                 "warnings", note.warnings().isEmpty() ? null : note.warnings(),
                 "lines", included.stream().map(line -> fields("line", line.id(), "name",
                         line.name() == null ? line.readName() : line.name(), "ean", line.ean(), "ordered",
-                        line.orderedQuantity(), "quantity", line.quantity() == null ? "nie wpisano" : line.quantity(),
+                        line.sourceItm8() == null ? line.orderedQuantity() : null, "issued",
+                        line.sourceItm8() == null ? null : line.orderedQuantity(), "quantity", line.quantity() == null ? "nie wpisano" : line.quantity(),
                         "handwritten", line.source() == TransferLineSource.HANDWRITTEN ? true : null,
                         "written", line.source() == TransferLineSource.FORM ? null : line.readName(),
                         "unit", line.unit(), "check", line.readNote(), "candidates", line.itm8() != null ? null
@@ -1742,8 +1837,9 @@ public class AssistantTools {
             default -> "zatwierdzona, w trakcie na komputerze sklepu";
         };
         StringBuilder text = new StringBuilder(note.kind() == TransferNoteKind.REVERSAL
-                ? "MM na minus do " + note.sourceNumber() : "MM").append(" id ").append(note.id())
-                .append(" dla ").append(note.targetName() == null ? "nieznanego sklepu" : note.targetName())
+                ? "MM na minus do " + note.sourceNumber() : note.kind() == TransferNoteKind.RECEIPT ? "Przyjęcie MM"
+                        : "Wydanie MM").append(" id ").append(note.id())
+                .append(note.kind() == TransferNoteKind.RECEIPT ? " od " : " dla ").append(note.targetName() == null ? "nieznanego sklepu" : note.targetName())
                 .append("; pozycje: ").append(note.lines().stream().filter(line -> !line.removed()
                         && line.quantity() != null && line.quantity().signum() != 0).count());
         if (note.status().equals("DRAFT")) {

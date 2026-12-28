@@ -353,6 +353,13 @@ class StockTransferIntegrationTests {
                 .andExpect(jsonPath("$.stepsTotal").value(2)).andReturn().getResponse().getContentAsString();
         assertThat(jdbc.queryForObject("select macro from agent_macro_jobs where id = ?::uuid", String.class,
                 JsonPath.<String>read(body, "$.id"))).contains("^a-1{Enter}", "^a2,5{Enter}");
+        // Ten sam artykuł w kilku wierszach idzie do makra raz, z sumą; po zniesieniu się ilości nie ma go wcale.
+        String same = table(owner, minus + "," + plus + "," + minus + "," + plus).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(jdbc.queryForObject("select macro from agent_macro_jobs where id = ?::uuid", String.class,
+                JsonPath.<String>read(same, "$.id"))).containsOnlyOnce("^a5901752110083{Enter}")
+                .containsOnlyOnce("^a5900000000001{Enter}").contains("^a-2{Enter}", "^a5{Enter}");
+        table(owner, minus + "," + plus + "," + minus.replace("-1", "1")).andExpect(status().isBadRequest());
         table(owner, plus + "," + plus).andExpect(status().isBadRequest());
         table(owner, minus + "," + minus).andExpect(status().isBadRequest());
         table(owner, minus + ",{\"ean\":\"59|1\",\"quantity\":1}").andExpect(status().isBadRequest());

@@ -50,6 +50,8 @@ const NO_FILTERS: CatalogListFilters = {
   saleTo: '',
 }
 
+const hasFilter = (filters: CatalogListFilters) => Object.values(filters).some((value) => value.trim() !== '')
+
 type TextFilter = 'itm8' | 'ean' | 'name' | 'brand' | 'supplier' | 'nomenclature'
 type ColumnKey = TextFilter | 'purchase' | 'sale' | 'stock' | 'rotation'
 
@@ -232,14 +234,17 @@ export function CatalogListDialog({
   const [collecting, setCollecting] = useState(false)
   const [bulkAdding, setBulkAdding] = useState(false)
   const debounced = useDebouncedValue(filters, 300)
-  const list = useCatalogList(storeId, debounced, sort, open)
-  const items = list.data?.pages.flatMap((page) => page.items) ?? []
+  // Kartoteka wczytuje się dopiero na żądanie: po wpisaniu filtra albo „Pokaż wszystkie”, nie po otwarciu okna.
+  const [showAll, setShowAll] = useState(false)
+  const filtered = hasFilter(filters)
+  const wanted = filtered || showAll
+  const list = useCatalogList(storeId, debounced, sort, open && wanted && (showAll || hasFilter(debounced)))
+  const items = wanted ? (list.data?.pages.flatMap((page) => page.items) ?? []) : []
   const loadMoreRef = useLoadMore<HTMLTableRowElement>(
     () => list.fetchNextPage(),
-    Boolean(list.hasNextPage) && !list.isFetchingNextPage,
+    wanted && Boolean(list.hasNextPage) && !list.isFetchingNextPage,
     items.length,
   )
-  const filtered = Object.values(filters).some((value) => value.trim() !== '')
   const setFilter = (key: keyof CatalogListFilters, value: string) => {
     // Wpisany albo wyczyszczony dostawca zastępuje dostawcę z dostawy.
     if (key === 'supplier' && deliveryActive) onDeliverySupplierChange?.(false)
@@ -248,6 +253,7 @@ export function CatalogListDialog({
   const clearFilters = () => {
     if (deliveryActive) onDeliverySupplierChange?.(false)
     setFilters(NO_FILTERS)
+    setShowAll(false)
   }
   const toggleDeliverySupplier = () => {
     if (deliveryFilter === null) return
@@ -479,8 +485,13 @@ export function CatalogListDialog({
     }
   }
 
+  const changeOpen = (next: boolean) => {
+    if (!next) setShowAll(false)
+    onOpenChange(next)
+  }
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={changeOpen}>
       <DialogContent className="gap-3 p-6 sm:max-w-384">
         {/* Tytuł, ukryte kolumny i „Dodaj wszystkie” w jednym wierszu (pr-10 zostawia miejsce na krzyżyk okna). */}
         <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1.5 pr-10 text-sm">
@@ -637,7 +648,16 @@ export function CatalogListDialog({
               </tr>
             </thead>
             <tbody className="divide-y">
-              {list.isError ? (
+              {!wanted ? (
+                <MessageRow span={columns.length + 1}>
+                  <span className="flex flex-col items-center gap-3">
+                    Wpisz nazwę, markę, EAN albo ITM8, żeby znaleźć artykuł.
+                    <Button variant="outline" onClick={() => setShowAll(true)}>
+                      Pokaż wszystkie artykuły
+                    </Button>
+                  </span>
+                </MessageRow>
+              ) : list.isError ? (
                 <MessageRow span={columns.length + 1} className="text-destructive">
                   Nie udało się wczytać kartoteki.
                 </MessageRow>

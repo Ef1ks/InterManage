@@ -190,8 +190,8 @@ class PluCodeIntegrationTests {
         await(() -> macroJob(id) != null);
         String macro = jdbc.queryForObject("select macro from agent_macro_jobs where id = ?::uuid", String.class,
                 macroJob(id));
-        // Kod 24 jest dodatkowym kodem: karta po EAN-ie z kartoteki, sprawdzona po ITM8, PLU na wierszu kodu 24.
-        assertThat(macro).contains("^a" + CURD_EAN + "{Enter}").contains("^0*99006878$")
+        // Kod 24 jest dodatkowym kodem: karta po ITM8, PLU na wierszu kodu 24.
+        assertThat(macro).contains("txtZ1_CodeITM_TxtBox|^a99006878{Enter}").contains("^0*99006878$")
                 .contains("WEBDBLROW|Mercalys|dgDetail|2400010000000|")
                 .contains("WEBSET|Mercalys|txtZ15_Composition_TxtBox|mleko, smietanka|");
 

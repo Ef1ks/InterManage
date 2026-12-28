@@ -55,6 +55,7 @@ static class Win
     const int SW_MINIMIZE = 6;
     const int SW_RESTORE = 9;
     const uint WM_CLOSE = 0x0010;
+    const uint WM_SETTEXT = 0x000C;
     const uint WM_GETTEXT = 0x000D;
     const uint WM_GETTEXTLENGTH = 0x000E;
     const uint BM_CLICK = 0x00F5;
@@ -255,6 +256,20 @@ static class Win
             }
         }
         return false;
+    }
+
+    /// <summary>Klik w przycisk komunikatem do kontrolki, bez czekania (przycisk może otworzyć okno modalne).</summary>
+    public static void PressButton(IntPtr button) => PostMessage(button, BM_CLICK, IntPtr.Zero, IntPtr.Zero);
+
+    /// <summary>Wpisuje tekst wprost w pole innego programu (WM_SETTEXT).</summary>
+    public static void SetControlText(IntPtr control, string text) =>
+        SendMessageTimeout(control, WM_SETTEXT, IntPtr.Zero, new StringBuilder(text), SMTO_ABORTIFHUNG, 2000, out _);
+
+    /// <summary>Główne okno w tym punkcie ekranu.</summary>
+    public static IntPtr At(int x, int y)
+    {
+        var hwnd = WindowFromPoint(new Point { X = x, Y = y });
+        return hwnd == IntPtr.Zero ? hwnd : GetAncestor(hwnd, GA_ROOT);
     }
 
     /// <summary>Okno właściciela (GW_OWNER), np. PDF, do którego należy okno „Zapisz jako”.</summary>

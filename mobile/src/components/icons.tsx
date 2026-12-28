@@ -626,6 +626,17 @@ export function UsersRoundIcon(props: IconProps) {
   )
 }
 
+export function ArrowLeftRightIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <Path d="M8 3 4 7l4 4" />
+      <Path d="M4 7h16" />
+      <Path d="m16 21 4-4-4-4" />
+      <Path d="M20 17H4" />
+    </Icon>
+  )
+}
+
 export function TruckIcon(props: IconProps) {
   return (
     <Icon {...props}>

@@ -4,11 +4,12 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Zlecenie usunięcia artykułów. {@code status}: {@code WAITING} (makro w kolejce), {@code RUNNING}, {@code DONE},
+ * Zlecenie usunięcia artykułów. {@code status}: {@code WAITING} (makro w kolejce, a przy
+ * {@code waitsForTransfer} jeszcze niezlecone: najpierw ma się skończyć przeniesienie stanu), {@code RUNNING}, {@code DONE},
  * {@code FAILED} (powód w {@code failure}, „Ponów” bierze tylko nieusunięte), {@code CANCELLED}.
  */
 public record ArticleDeletionResponse(UUID id, String status, String failure, List<Line> lines, String computer,
-        Integer queuePosition) {
+        Integer queuePosition, boolean waitsForTransfer) {
 
     /**
      * {@code state}: {@code PENDING}, {@code DELETED}, {@code ABSENT} (nie było go już w Mercalys) albo

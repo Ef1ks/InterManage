@@ -1,13 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query'
 import * as Haptics from 'expo-haptics'
 import { Image } from 'expo-image'
-import { router, Stack } from 'expo-router'
+import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Alert,
   FlatList,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -66,6 +65,7 @@ import {
   CameraIcon,
   ChevronDownIcon,
   FileIcon,
+  ImageIcon,
   InboxIcon,
   MessageIcon,
   PlusIcon,
@@ -75,7 +75,7 @@ import {
   ZapIcon,
 } from '@/components/icons'
 import { KeyboardScreen } from '@/components/KeyboardScreen'
-import { OptionSheet } from '@/components/OptionSheet'
+import { OptionSheet, type SheetOption } from '@/components/OptionSheet'
 import { PhotoViewer } from '@/components/PhotoViewer'
 import { StoreOrdersSheet } from '@/components/StoreOrdersSheet'
 import { TransferNoteCards, TransferProvider, type TransferContext } from '@/components/transfer-notes'
@@ -90,7 +90,6 @@ import {
   MAX_FILES,
   MAX_QUESTION,
   storeListKeys,
-  useAskAssistant,
   useAssistantConversation,
   useAssistantStatus,
   useConversationActions,
@@ -110,7 +109,20 @@ import {
   quickRequest,
   type QuickDraft,
 } from '@/lib/assistant-quick'
-import { codesFrom, isCodeColumn, MAX_CODES, splitCodes, withCodes } from '@/lib/assistant-codes'
+import { askAssistant, askedQuestion, forgetQuestion, restoreQuestion, type Asked } from '@/lib/assistant-ask'
+import {
+  addCodes,
+  badPrice,
+  badQuantity,
+  type CodeRow,
+  codesFrom,
+  isCodeColumn,
+  MAX_CODES,
+  restoreCodes,
+  splitCodes,
+  withCodes,
+  withoutMarkers,
+} from '@/lib/assistant-codes'
 import { declinedQuestions, pendingQuestions, type PendingQuestion } from '@/lib/assistant-questions'
 import { suggestions, type Suggestion } from '@/lib/assistant-suggestions'
 import { useAuth } from '@/lib/auth'
@@ -118,6 +130,7 @@ import { PDF_TYPE, pickDocuments, pickImages } from '@/lib/chat-images'
 import { chatThemeColors, useChatColors } from '@/lib/chat-themes'
 import { addDays, date, dayOf, shortDate, timeOf } from '@/lib/format'
 import { onLiveMessage } from '@/lib/live'
+import { setAssistantStore, setAssistantVisible } from '@/lib/push'
 import { useTheme } from '@/lib/theme'
 import { readCopies, writeCopies } from '@/lib/transfer-notes'
 import { useBottomInset } from '@/lib/use-bottom-inset'
@@ -135,7 +148,7 @@ const isImage = (file: AssistantFile) => file.type.startsWith('image/')
 const VISIBLE = { viewAreaCoveragePercentThreshold: 10 }
 
 const NO_FILES: AssistantFile[] = []
-const NO_CODES: string[] = []
+const NO_CODES: CodeRow[] = []
 const NO_QUESTIONS: PendingQuestion[] = []
 const NO_COMMANDS: QuickCommand[] = []
 
@@ -154,11 +167,14 @@ function inserted(before: string, after: string) {
  */
 export default function AssistantScreen() {
   const { store } = useAuth()
+  // Z powiadomienia o odpowiedzi; po ręcznej zmianie sklepu adres dalej wskazuje rozmowę poprzedniego.
+  const params = useLocalSearchParams<{ store?: string; conversation?: string }>()
+  const opened = params.store === store?.id ? (params.conversation ?? null) : null
   // Zmiana sklepu zaczyna od nowa: rozmowa należy do sklepu.
-  return store ? <AssistantChat key={store.id} storeId={store.id} /> : <Loading />
+  return store ? <AssistantChat key={store.id} storeId={store.id} opened={opened} /> : <Loading />
 }
 
-function AssistantChat({ storeId }: { storeId: string }) {
+function AssistantChat({ storeId, opened }: { storeId: string; opened: string | null }) {
   const t = useTheme()
   const c = useChatColors()
   const backdrop = chatThemeColors(undefined, useColorScheme() === 'dark')
@@ -166,17 +182,41 @@ function AssistantChat({ storeId }: { storeId: string }) {
   const bottom = useBottomInset()
   const queryClient = useQueryClient()
   const { me, canSeeArticles } = useAuth()
-  const [conversationId, setConversationId] = useState<string | null>(null)
+  const userId = me?.id ?? ''
+  // Pytanie widać od razu, zanim przyjdzie odpowiedź; zadane przed wyjściem z ekranu wraca razem z rozmową.
+  const [pending, setPending] = useState<Asked | null>(() => askedQuestion(userId, storeId))
+  const asking = pending !== null
+  const [conversationId, setConversationId] = useState<string | null>(pending?.conversationId ?? opened)
+  // Dotknięcie powiadomienia przy otwartym ekranie; trwające pytanie samo otworzy swoją rozmowę.
+  const [lastOpened, setLastOpened] = useState(opened)
+  if (opened !== lastOpened) {
+    setLastOpened(opened)
+    if (opened && !pending) setConversationId(opened)
+  }
+  useEffect(() => {
+    setAssistantStore(storeId)
+    return () => setAssistantStore(null)
+  }, [storeId])
+  useFocusEffect(
+    useCallback(() => {
+      setAssistantVisible(true)
+      return () => setAssistantVisible(false)
+    }, []),
+  )
   const [listOpen, setListOpen] = useState(false)
   const [text, setText] = useState('')
   const [typing, setTyping] = useState(false)
   const [files, setFiles] = useState<AssistantFile[]>([])
   const [picking, setPicking] = useState(false)
-  // Pytanie widać od razu, zanim przyjdzie odpowiedź.
-  const [pending, setPending] = useState<{ text: string; files: AssistantFile[] } | null>(null)
+  const [attachOpen, setAttachOpen] = useState(false)
   // Kody, których dotyczy pytanie; idą razem z nim.
-  const [codes, setCodes] = useState<string[]>(NO_CODES)
+  const [codes, setCodes] = useState<CodeRow[]>(NO_CODES)
   const [codesOpen, setCodesOpen] = useState(false)
+  // Błąd przychodzi po czasie: wtedy liczy się to, co jest w polach teraz, a nie przy wysyłaniu.
+  const latest = useRef({ codes, text })
+  useEffect(() => {
+    latest.current = { codes, text }
+  }, [codes, text])
   const [ordersOpen, setOrdersOpen] = useState(false)
   const [viewed, setViewed] = useState<ViewedPhoto | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -203,7 +243,6 @@ function AssistantChat({ storeId }: { storeId: string }) {
 
   const status = useAssistantStatus(storeId)
   const conversation = useAssistantConversation(storeId, conversationId)
-  const { mutate: askMutate, isPending: asking } = useAskAssistant(storeId)
   const configured = status.data?.configured ?? true
   const commands = status.data?.quickCommands ?? NO_COMMANDS
   const { mutate: quickMutate, isPending: running } = useQuickCommand(storeId)
@@ -218,7 +257,54 @@ function AssistantChat({ storeId }: { storeId: string }) {
   const canUse = !!me && (me.owner || !!me.permissions.DATA_ENTRY)
   // Jak w API MM: Wprowadzanie danych albo Zamówienie garmażu.
   const canEditNotes = canEdit || me?.permissions.DELI_ORDERS === 'EDIT'
-  const canSeeNotes = !!me && (me.owner || !!me.permissions.DATA_ENTRY || !!me.permissions.DELI_ORDERS)
+  // Przyjąć MM z innego sklepu może też osoba od Dokumentów.
+  const canReceiveNotes = canEditNotes || me?.permissions.DOCUMENTS === 'EDIT'
+  const canSeeNotes =
+    !!me && (me.owner || !!me.permissions.DATA_ENTRY || !!me.permissions.DELI_ORDERS || !!me.permissions.DOCUMENTS)
+
+  // Aplikacja była zamknięta w trakcie odpowiedzi: numer pytania został w telefonie, reszta jest na serwerze.
+  useEffect(() => {
+    if (askedQuestion(userId, storeId)) return
+    let active = true
+    void restoreQuestion(queryClient, userId, storeId).then((question) => {
+      if (!active || !question) return
+      setPending(question)
+      setConversationId(question.conversationId)
+    })
+    return () => {
+      active = false
+    }
+  }, [queryClient, userId, storeId])
+
+  // Wynik odbiera ekran, który jest otwarty; po wyjściu zostaje do następnego otwarcia.
+  useEffect(() => {
+    if (!pending) return
+    let active = true
+    pending.result.then(
+      (id) => {
+        if (!active) return
+        forgetQuestion(userId, storeId, pending)
+        setPending(null)
+        setConversationId(id)
+      },
+      (error: unknown) => {
+        if (!active) return
+        forgetQuestion(userId, storeId, pending)
+        setPending(null)
+        if (!pending.clicked) {
+          // To, co osoba dopisała w trakcie, zostaje; pytanie wraca przed tym.
+          const restored = restoreCodes(pending.codes, latest.current.codes, latest.current.text)
+          setText([pending.typed, restored.text].filter(Boolean).join('\n'))
+          setFiles((current) => [...pending.files, ...current].slice(0, MAX_FILES))
+          setCodes(restored.rows)
+        }
+        Alert.alert('Asystent nie odpowiedział', errorText(error, 'Spróbuj ponownie.'))
+      },
+    )
+    return () => {
+      active = false
+    }
+  }, [pending, userId, storeId])
 
   const refresh = useCallback(() => {
     if (conversationId) void queryClient.invalidateQueries({ queryKey: conversationKey(storeId, conversationId) })
@@ -289,6 +375,7 @@ function AssistantChat({ storeId }: { storeId: string }) {
     () => ({
       storeId,
       canEdit: canEditNotes,
+      canReceive: canReceiveNotes,
       copies,
       setCopies: (value) => {
         setCopies(value)
@@ -306,7 +393,7 @@ function AssistantChat({ storeId }: { storeId: string }) {
         input.current?.focus()
       },
     }),
-    [storeId, canEditNotes, copies, messages],
+    [storeId, canEditNotes, canReceiveNotes, copies, messages],
   )
 
   const nextSteps = useMemo(
@@ -385,12 +472,26 @@ function AssistantChat({ storeId }: { storeId: string }) {
     const sent = clicked ? NO_FILES : files
     const sentCodes = clicked ? NO_CODES : codes
     if ((!question && sent.length === 0 && sentCodes.length === 0) || asking || picking || !configured) return
+    const wrong = sentCodes.find((row) => badQuantity(row) || badPrice(row))
+    if (wrong) {
+      Alert.alert(`Popraw ${badQuantity(wrong) ? 'ilość' : 'cenę'}`, `Kod #${wrong.id}: ${wrong.code}`, [
+        { text: 'OK', onPress: () => setCodesOpen(true) },
+      ])
+      return
+    }
     const full = withCodes(question, sentCodes)
     if (full.length > MAX_QUESTION) {
       Alert.alert('Pytanie jest za długie', `Ma ${full.length} z ${MAX_QUESTION} znaków. Skróć je albo podziel na dwa.`)
       return
     }
-    setPending({ text: full, files: sent })
+    setPending(
+      askAssistant(queryClient, userId, storeId, full, conversationId, {
+        typed: question,
+        codes: sentCodes,
+        files: sent,
+        clicked,
+      }),
+    )
     setAddingToNote(false)
     if (!clicked) {
       setText('')
@@ -398,25 +499,13 @@ function AssistantChat({ storeId }: { storeId: string }) {
       setCodes(NO_CODES)
     }
     list.current?.scrollToOffset({ offset: 0, animated: true })
-    askMutate(
-      { question: full, conversationId, files: sent },
-      {
-        onSuccess: (reply) => {
-          setPending(null)
-          setConversationId(reply.conversation.id)
-        },
-        onError: (error) => {
-          setPending(null)
-          if (!clicked) {
-            // To, co osoba dopisała w trakcie, zostaje; pytanie wraca przed tym.
-            setText((current) => [question, current].filter(Boolean).join('\n'))
-            setFiles((current) => [...sent, ...current].slice(0, MAX_FILES))
-            setCodes((current) => [...new Set([...sentCodes, ...current])].slice(0, MAX_CODES))
-          }
-          Alert.alert('Asystent nie odpowiedział', errorText(error, 'Spróbuj ponownie.'))
-        },
-      },
-    )
+  }
+
+  /** Zmiana na liście; numery usuniętych kodów znikają też z pytania. */
+  const changeCodes = (next: CodeRow[]) => {
+    const removed = codes.filter((row) => !next.some((other) => other.id === row.id)).map((row) => row.id)
+    setText((current) => withoutMarkers(current, removed))
+    setCodes(next)
   }
 
   /** Kolumna kodów wklejona do pytania idzie na listę kodów, a w polu zostaje miejsce na to, co z nimi zrobić. */
@@ -426,9 +515,9 @@ function AssistantChat({ storeId }: { storeId: string }) {
       setText(next)
       return
     }
-    const all = [...new Set([...codes, ...codesFrom(added.text)])]
-    if (all.length > MAX_CODES) Alert.alert(`Na liście mieści się ${MAX_CODES} kodów`, 'Reszta została pominięta.')
-    setCodes(all.slice(0, MAX_CODES))
+    const { rows, skipped } = addCodes(codes, codesFrom(added.text))
+    if (skipped > 0) Alert.alert(`Na liście mieści się ${MAX_CODES} kodów`, 'Reszta została pominięta.')
+    setCodes(rows)
     setText(added.rest)
   }
 
@@ -444,7 +533,7 @@ function AssistantChat({ storeId }: { storeId: string }) {
       }
       const picked = await pickImages(source, limit)
       if (picked === null) {
-        Alert.alert('Brak zgody', 'Zezwól aplikacji na zdjęcia albo aparat w ustawieniach telefonu.')
+        Alert.alert('Brak zgody', 'Zezwól aplikacji na aparat w ustawieniach telefonu.')
         return
       }
       setFiles((current) => [...current, ...picked].slice(0, MAX_FILES))
@@ -454,19 +543,27 @@ function AssistantChat({ storeId }: { storeId: string }) {
       setPicking(false)
     }
   }
-  // Android mieści trzy przyciski, więc rezygnuje się tam dotknięciem obok albo „wstecz”.
-  const chooseFiles = () =>
-    Alert.alert(
-      'Dodaj do pytania',
-      undefined,
-      [
-        { text: 'Zrób zdjęcie', onPress: () => void addFiles('camera') },
-        { text: 'Galeria', onPress: () => void addFiles('library') },
-        { text: 'Plik (PDF, Excel, Word…)', onPress: () => void addFiles('files') },
-        ...(Platform.OS === 'ios' ? [{ text: 'Anuluj', style: 'cancel' as const }] : []),
-      ],
-      { cancelable: true },
-    )
+  const fileOptions: SheetOption[] = [
+    {
+      label: 'Zrób zdjęcie',
+      icon: (color) => <CameraIcon color={color} size={20} />,
+      opens: true,
+      onPress: () => void addFiles('camera'),
+    },
+    {
+      label: 'Zdjęcia z galerii',
+      icon: (color) => <ImageIcon color={color} size={20} />,
+      opens: true,
+      onPress: () => void addFiles('library'),
+    },
+    {
+      label: 'Dokument',
+      detail: 'PDF, Excel, Word i inne',
+      icon: (color) => <FileIcon color={color} size={20} />,
+      opens: true,
+      onPress: () => void addFiles('files'),
+    },
+  ]
 
   const openConversation = (id: string | null) => {
     setListOpen(false)
@@ -636,6 +733,12 @@ function AssistantChat({ storeId }: { storeId: string }) {
                   keyboardShouldPersistTaps="handled"
                 />
               )}
+              <OptionSheet
+                visible={attachOpen}
+                title="Dodaj do pytania"
+                options={fileOptions}
+                onClose={() => setAttachOpen(false)}
+              />
               <TransferNoteSheet value={openNote} onClose={() => setOpenNote(null)} />
               <StoreOrdersSheet
                 storeId={storeId}
@@ -784,7 +887,7 @@ function AssistantChat({ storeId }: { storeId: string }) {
             <InsideButton
               label="Dodaj zdjęcie albo skan"
               disabled={!configured || picking || files.length >= MAX_FILES}
-              onPress={chooseFiles}
+              onPress={() => setAttachOpen(true)}
             >
               {picking ? <ActivityIndicator color={t.mutedText} /> : <CameraIcon color={t.mutedText} size={22} />}
             </InsideButton>
@@ -839,7 +942,7 @@ function AssistantChat({ storeId }: { storeId: string }) {
         visible={codesOpen}
         codes={codes}
         canLookUp={canUse}
-        onChange={setCodes}
+        onChange={changeCodes}
         onClose={() => setCodesOpen(false)}
       />
       <FullSheet visible={listOpen} title="Rozmowy" onClose={() => setListOpen(false)}>
@@ -1174,9 +1277,9 @@ function QuestionCodes({ codes }: { codes: string[] }) {
       <View style={{ gap: 4 }}>
         <Text style={{ color: c.text, fontSize: 14 }}>Kody ({codes.length})</Text>
         {open
-          ? codes.map((code, index) => (
+          ? codes.map((code) => (
               <Text key={code} selectable style={{ color: c.text, fontSize: 14, fontVariant: ['tabular-nums'] }}>
-                {index + 1}. {code}
+                {code}
               </Text>
             ))
           : null}

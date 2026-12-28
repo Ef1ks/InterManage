@@ -21,6 +21,7 @@ public interface ArticleDeletionMapper {
     @Mapping(target = "lines", source = "lines")
     @Mapping(target = "computer", source = "macro.computer")
     @Mapping(target = "queuePosition", source = "macro.queuePosition")
+    @Mapping(target = "waitsForTransfer", expression = "java(macro == null && status.equals(\"WAITING\"))")
     ArticleDeletionResponse toResponse(ArticleDeletion deletion, String status, String failure,
             List<ArticleDeletionResponse.Line> lines, AgentMacroApi.Job macro);
 

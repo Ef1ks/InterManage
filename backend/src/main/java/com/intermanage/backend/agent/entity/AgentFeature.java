@@ -36,6 +36,10 @@ public enum AgentFeature {
     MEA_CODES_MACRO,
     /** Dostawa z bazy pobrana w tle wprowadza się sama (po jednej naraz); domyślnie wyłączone. */
     BASE_DELIVERY_MACRO,
+    /** Sprzedaż godzinowa i zmiany cen na kasie z programu Market; domyślnie wyłączone (wymaga logowania sklepu). */
+    MARKET_REPORTS_MACRO,
+    /** Sprzedaż po nomenklaturze z Mercalys w trakcie dnia, co godzinę; domyślnie wyłączona (zajmuje Mercalys). */
+    SALES_TODAY_MACRO,
     /** Makra zlecane z przeglądarki na komputer sklepu. */
     REMOTE_MACROS
 }

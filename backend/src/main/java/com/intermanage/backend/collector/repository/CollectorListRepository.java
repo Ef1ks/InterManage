@@ -39,4 +39,10 @@ public interface CollectorListRepository extends JpaRepository<CollectorList, UU
             where l.storeId = :storeId and l.deletedAt is null and l.receivedAt >= :since and not exists (
                 select 1 from CollectorListProtocol p where p.listId = l.id and p.undoneAt is null)""")
     long countWaiting(UUID storeId, Instant since);
+
+    /** Ile nieusuniętych inwentaryzacji powstało z listy. */
+    @Query(value = """
+            select count(*) from collector_files f join collector_file_sources s on s.file_id = f.id
+            where s.list_id = :listId and f.kind = 'INVENTORY' and f.deleted_at is null""", nativeQuery = true)
+    long countInventories(UUID listId);
 }

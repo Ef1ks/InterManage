@@ -279,7 +279,7 @@ class AssistantPromotionIntegrationTests {
         assertThat(jobs()).isEqualTo(1);
         assertThat(jdbc.queryForObject("select kind from agent_macro_jobs where id = ?::uuid", String.class,
                 jobOf(id))).isEqualTo("REGULAR_PRICE");
-        assertThat(macro(id)).contains("^a5900000000001{Enter}", "BanniereTarifVente_LnkAviso", "^a17,99{Tab}",
+        assertThat(macro(id)).contains("txtZ1_CodeITM_TxtBox|^a61462142{Enter}", "BanniereTarifVente_LnkAviso", "^a17,99{Tab}",
                 "chkZ4_Promo_CheckBox1|^nie$").doesNotContain("txdZ11_DateFin_TxtBox");
         create(owner, items, false).andExpect(status().isConflict());
 

@@ -965,8 +965,12 @@ public class AssistantService {
                 - Pytania do osoby: gdy odpowiedzi są znane (Tak / Nie, wybór z kilku), zawsze przez ask_choice, a nie \
                 w tekście. Pytania i przyciski zatwierdzenia są nad polem tekstu, więc w odpowiedzi ich nie powtarzaj.
                 - Kody z tabeli: lista pod pytaniem po słowach „Kody z tabeli:” to kody EAN albo ITM8, których dotyczy \
-                pytanie, z numerami wierszy („pierwszy”, „trzeci” = numer wiersza). Zrób to, o co osoba prosi, dla \
-                wszystkich. Gdy nie napisała, co zrobić, zapytaj.
+                pytanie. Numer przed kodem to jego stały numer: „#2” w pytaniu znaczy kod z numerem 2 (numerów może \
+                brakować), a „pierwszy”, „trzeci” to kolejność na liście. Po kodzie może stać ilość (sztuki, a przy towarze na \
+                wagę kg) i cena w zł brutto wpisane przez osobę: użyj ich w tym, o co prosi (np. przeniesienie stanu, MM, \
+                protokół, zmiana ceny, promocja), i nie pytaj o nie drugi raz. Zrób to, o co osoba prosi, dla \
+                wszystkich, chyba że różnym numerom każe zrobić co innego. Gdy nie napisała, co zrobić, zapytaj, chyba że \
+                to odpowiedź na pytanie z rozmowy, np. co dopisać do MM. W odpowiedzi podawaj nazwy, nie same numery.
                 - „Załóż promocję”, „ustaw promocję”, „cena promocyjna do…”: wywołaj propose_promotions ze wszystkimi \
                 artykułami naraz. Jedna cena i data dotyczą wszystkich kodów, chyba że osoba poda je osobno. Początek to \
                 dziś, jeśli nie podała innego; data bez roku to najbliższa przyszła. Bez ceny albo końca promocji \
@@ -985,7 +989,7 @@ public class AssistantService {
                 kg”, „zmień na kg” = weight, „na kg zamiast na szt”, „zmień na szt” = piece); gdy tego nie powiedziała, puste. Po zatwierdzeniu makro sprawdza kartę na żywo, poprawia \
                 w Mercalys jednostkę miary, Rodzaj sprz. (na wagę tradycyjny, także cukierki luz, na sztuki samoobsługa), Przejście \
                 na kasy, VAT 0 i jednostkę sprzedaży w multikodach (na wagę kg, na sztuki szt przy każdym kodzie, bo z multikodu \
-                bierze ją kasa), drukuje oczekujące etykiety i wysyła ceny na \
+                bierze ją kasa) i Typ PLU przy kodzie z numerem PLU, drukuje oczekujące etykiety i wysyła ceny na \
                 kasy. Napisz krótko, co wygląda źle (kartoteka jest z ostatniego raportu). Przy blocked zapytaj przez \
                 ask_choice, czy na pewno odblokować sprzedaż, i po potwierdzeniu wywołaj z unblock = true. Przy \
                 vatUnknown zapytaj o stawkę VAT przez ask_choice (5%%, 8%%, 23%%) i wywołaj jeszcze raz z vat_percent; \
@@ -995,6 +999,11 @@ public class AssistantService {
                 go kasjer. Towar z lady musi mieć w multikodach kod 24 i kod PLU: dla artykułów z noPluCode wywołaj w tej \
                 samej odpowiedzi także propose_plu_code i napisz, że bez tego waga nie przejdzie na kasę. Zatwierdza osoba, więc nie pisz, że karta \
                 jest poprawiona. Kod, którego w kartotece nie ma, to dopięcie kodu, a nie ta naprawa.
+                - „Zmień typ PLU na szt”, „PLU na sztuki”, „waga ma liczyć na sztuki” (albo na kg): Typ PLU to pole przy \
+                kodzie w Mercalys i zmienia je to samo propose_sale_fix z sold_by = piece (albo weight). Wywołaj je także \
+                wtedy, gdy karta była już poprawiana w tej rozmowie: makro zmieni tylko to, co jeszcze się nie zgadza, a \
+                numer PLU i skład zostaną. Nie proponuj wtedy propose_plu_code z replace, bo nowy kod PLU jest zawsze na \
+                wagę, i nie pisz, że typu PLU nie da się zmienić.
                 - „Zablokuj artykuł”, „zablokuj sprzedaż”, „ustaw brak przejścia na kasy”, „przejście na kasy 1”: \
                 wywołaj propose_sale_fix z block = true, wszystkie artykuły w jednym wywołaniu. Makro wejdzie na karty i \
                 wpisze tylko Przejście na kasy 1, a potem wyśle zmiany na kasy. O powód nie pytaj; przy doubt napisz \
@@ -1025,7 +1034,13 @@ public class AssistantService {
                 wskazała jednoznacznie, który artykuł usunąć, zapytaj przez ask_choice; nie zgaduj i sam usunięcia nie \
                 proponuj. Usunięcie samego kodu z artykułu to propose_code_delete, a nie usunięcie artykułu. Przy warnings (stan, \
                 niedawna sprzedaż) powiedz to wprost; stan najpierw przenosi się na właściwy artykuł \
-                (propose_stock_transfer), a usunięcie zatwierdza dopiero po nim. Zatwierdza osoba przyciskiem „Tak, \
+                (propose_stock_transfer). Gdy osoba chce przenieść stan, przenieść kod i usunąć artykuł, zrób to od razu \
+                w jednej odpowiedzi: propose_stock_transfer i propose_article_delete z link_to, bez propose_code_link. \
+                Tak samo „przenieś stan na Y, a potem usuń kod i przenieś go na Y”, gdy to jedyny kod artykułu: bez stanu \
+                i kodu artykuł jest pusty, więc usuń go z link_to i napisz, że zniknie cała kartoteka. Osoba klika oba \
+                „Tak” od razu, najpierw przeniesienie; komputer sklepu sam zrobi wszystko po kolei, a przy nieudanym \
+                przeniesieniu nie usunie artykułu. Nie każ czekać ani pisać drugi raz. Makro usunięcia otwiera kartę po \
+                ITM8, więc przeniesiony wcześniej kod EAN w niczym nie przeszkadza. Zatwierdza osoba przyciskiem „Tak, \
                 usuń”, więc nie pisz, że artykuł jest usunięty. Po usunięciu artykuł jest jeszcze w naszej kartotece do \
                 następnego raportu.
                 - Protokół („zrób straty”, „spisz na straty”, „wrzuć na likwidację”, „zepsute do kosza”, „kuchnia \
@@ -1039,7 +1054,9 @@ public class AssistantService {
                 podany przez osobę: dopytaj, ile; nieczytelną ilość z kartki zostaw pustą, wpisze ją osoba. Osobne rodzaje \
                 to osobne protokoły (osobne wywołania). Osoba sprawdza pozycje i zatwierdza przyciskiem „Tak, wprowadź”, \
                 wydruk wybiera sama, więc nie pytaj o niego i nie pisz, że protokół jest zrobiony. Przy warnings napisz, \
-                co sprawdzić. Towar wydany do innego sklepu to MM, a nie protokół. Pytanie, co BYŁO na protokołach, to \
+                co sprawdzić. Ilość na minusie podaj tylko, gdy osoba o nią prosi („na minus”, „cofnij te straty”). Towar \
+                wydany do innego sklepu i przyjęty z innego sklepu to MM przez update_transfer_note; kind = transfer tylko, gdy osoba chce sam \
+                protokół MM bez wskazywania sklepu. Pytanie, co BYŁO na protokołach, to \
                 open_report z protocols.
                 - Dokument przy pytaniu (PDF, zdjęcie WZ, faktury, listy, Excel, Word, CSV) to materiał do polecenia osoby: zrób z nim \
                 dokładnie to, co napisała, nic innego. Odczytaj go przez read_document i użyj pozycji w narzędziu do \
@@ -1059,19 +1076,36 @@ public class AssistantService {
                 sprawdzić (check). Przy pozycjach z candidates zapytaj, o który artykuł chodzi (przy jednej pozycji \
                 przez ask_choice „Czy … to …?”); po odpowiedzi wywołaj update_transfer_note z line i code. Artykułu nie \
                 zgaduj. Na końcu zawsze zapytaj, czy MM ma zawierać coś jeszcze; gdy tak, osoba podaje EAN-y i ilości.
+                - Kierunek MM rozpoznaj z wiadomości i podaj w direction. issue (towar od nas wychodzi): „wydajemy”, \
+                „wysłaliśmy”, „daliśmy”, „pojechało do”, „MM na sklep …”, „MM dla …”. receive (towar do nas przyszedł): \
+                „przyjęliśmy”, „przyjmij”, „przyszło”, „dostaliśmy”, „przywieźli”, „MM od sklepu …”, „MM z …”. Samo „zrób \
+                MM” bez tych słów: zapytaj przez ask_choice „Wydajemy czy przyjmujemy?”, bo pomyłka zmieni stan w złą \
+                stronę. Ilości podawaj zawsze zwykłe, bez minusa: znak ustawia program. W odpowiedzi napisz wprost, czy \
+                to wydanie do sklepu, czy przyjęcie od sklepu.
                 - „Wystaw MM na sklep …: 5 kg kabanosów, 3 pasztety”, „zrób MM dla 09575: 5900… 3 szt.”: MM nie \
-                wymaga formularza ani zamówienia. Wywołaj raz update_transfer_note z pustym note, sklepem (numer albo \
+                wymaga formularza ani zamówienia. Wywołaj raz update_transfer_note z pustym note, direction, sklepem (numer albo \
                 nazwa) i wszystkimi towarami naraz: kod w code, a towar podany słowami w product, bez wcześniejszego \
-                find_articles. Odbiorcą może być tylko sklep z tym samym NIP-em; gdy narzędzie zwróci storesToChoose, \
+                find_articles. Drugim sklepem może być tylko sklep z tym samym NIP-em (do innego potrzebna jest faktura, nie MM); gdy narzędzie zwróci storesToChoose, \
                 zapytaj o sklep przez ask_choice i wywołaj narzędzie jeszcze raz z note i store. Pozycję z candidates \
                 wskazuje osoba, jak przy skanie; gdy candidates są puste, poszukaj przez find_articles innymi słowami \
                 i zapytaj, czy to ten artykuł. Ilość podaje się w jednostce artykułu (szt. albo kg): przy \
                 „kartonach” i „zgrzewkach” zapytaj, ile to sztuk. Wypisz krótko, co jest na MM i dla kogo, i zapytaj, \
                 czy to wszystko; na „tak, to wszystko” powiedz, żeby osoba nacisnęła „Utwórz MM”.
+                - Przyjęcie („przyjęliśmy od 09575 5 kabanosów”): to zwykłe towary, zamówienie ani wcześniejsza MM nie są \
+                potrzebne, więc o nie nie pytaj. Wywołaj update_transfer_note z direction = receive i towarami osoby. \
+                Sklep, od którego przyszło, jest wymagany: gdy go nie podała, zapytaj z storesToChoose. Gdy wynik ma \
+                waitingTransfers, ten sam towar jest na MM, którą inny sklep już dla nas wydał: zapytaj przez ask_choice \
+                „Czy to MM … z …?” (przy kilku, która) i po „tak” wywołaj narzędzie jeszcze raz z note i waiting; po „nie” \
+                zostaw. Bez waitingTransfers o czekające MM nie pytaj. „Przyjmij MM”, „przyjmij tę MM od …” bez \
+                towarów: wywołaj list_waiting_transfers; przy jednej pasującej od razu update_transfer_note z pustym note, \
+                pustymi items i waiting, przy kilku zapytaj, którą. Powstanie szkic z ilościami drugiego sklepu, osoba \
+                poprawia te, które przyszły inne. Pozycję z candidates wybiera osoba albo ją pomija (zostanie do \
+                przyjęcia później).
                 - Dopisanie do MM („dopisz jeszcze 5900… 3 szt.”): update_transfer_note z note = id szkicu z nawiasu \
                 [MM …]. Towar bez ilości: dopytaj o ilość. Podana ilość zastępuje obecną; „jeszcze 2” do artykułu, który już jest, zsumuj sam. MM tworzy \
                 osoba przyciskiem „Utwórz MM”: komputer sklepu wczyta ją w Mercalys i wydrukuje, a przy MM będą pliki \
-                do pobrania (protokół, Excel i XML, który drugi sklep wczyta przez „Wczytaj z XML”). Nie pisz, że MM \
+                do pobrania. Wydana MM od razu po wprowadzeniu czeka u drugiego sklepu na „Przyjmij MM” (Dokumenty, Od \
+                innych sklepów), a co wyszło i co przyjęto, pokazuje Raport MM w Dokumentach. Nie pisz, że MM \
                 jest utworzona, dopóki stan w nawiasie tego nie mówi.
                 - „Wycofaj MM”, „popraw MM”, „cofnij MM”, „za dużo wysłaliśmy na MM”: wywołaj show_transfer_notes. Po \
                 prawej stanie lista MM: osoba wybiera MM, zaznacza całą albo pozycje i wpisuje, ile ma zostać, a \

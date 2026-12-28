@@ -89,7 +89,7 @@ public final class PluCardMacro {
     /**
      * Co wpisać: teksty już oczyszczone ({@link PluText}); {@code null} = pole bez zmian. {@code ean}: kod wagi, na
      * którego wierszu powstaje PLU. {@code cardEan} i {@code itm8}: gdy kod wagi jest dodatkowym kodem artykułu (kod
-     * PLU na prośbę z asystenta), karta otwiera się po EAN-ie z kartoteki i sprawdza po ITM8, bo karta otwarta po
+     * PLU na prośbę z asystenta), karta otwiera się i sprawdza po ITM8, bo karta otwarta po
      * dodatkowym kodzie pokazuje kod priorytetowy; puste = karta po {@code ean}. Pusty {@code labelFormat} = format
      * etykiety zostaje. {@code replace}: kod PLU, który już jest, makro usuwa i zakłada od nowa, a teksty Karty PLU
      * przenosi (chyba że są nowe). {@code textsOnly}: kod PLU już jest i zmieniają się tylko teksty i termin Karty
@@ -193,7 +193,14 @@ public final class PluCardMacro {
         String hasPlu = "ma-plu" + suffix;
         String end = "koniec" + suffix;
         String eanValue = "^0*" + ean.replaceFirst("^0+", "") + "$";
-        String open = card.cardEan() == null ? ean : card.cardEan();
+        // Artykuł z ITM8 otwiera się po nim: EAN z kartoteki mógł tymczasem przejść na inny artykuł. Wpisany ITM8 stoi w
+        // polu od razu, więc na wczytanie karty czekamy przy EAN-ie.
+        boolean byItm8 = card.itm8() != null && identity(card).equals(ITM8_FIELD);
+        List<String> open = byItm8
+                ? List.of(web("WEBKEY", ITM8_FIELD, "^a" + card.itm8().strip().replaceFirst("^0+", "") + "{Enter}"),
+                        web("WEBVALUE", EAN_FIELD, "^0*[1-9]\\d*$", PAGE_TIMEOUT_MS))
+                : List.of(web("WEBKEY", EAN_FIELD, "^a" + (card.cardEan() == null ? ean : card.cardEan()) + "{Enter}"),
+                        web("WEBVALUE", ITM8_FIELD, "^0*[1-9]\\d*$", PAGE_TIMEOUT_MS));
         // Karta po dodatkowym kodzie: sprawdzana po ITM8 artykułu, a nie po EAN-ie w polu.
         String cardCheck = card.itm8() == null ? web("WEBVALUE", EAN_FIELD, eanValue)
                 : web("WEBVALUE", identity(card), "^0*" + card.itm8().strip().replaceFirst("^0+", "") + "$");
@@ -203,9 +210,8 @@ public final class PluCardMacro {
         if (card.textsOnly()) {
             return textsOnly(card, open, cardCheck, eanValue);
         }
-        List<String> out = new ArrayList<>(List.of(
-                web("WEBKEY", EAN_FIELD, "^a" + open + "{Enter}"),
-                web("WEBVALUE", ITM8_FIELD, "^0*[1-9]\\d*$", PAGE_TIMEOUT_MS),
+        List<String> out = new ArrayList<>(open);
+        out.addAll(List.of(
                 cardCheck,
                 // Jednostka miary karty inna niż kg: kg i zapis karty, zanim makro wejdzie w EAN-y.
                 web("WEBIFVALUE", CARD_UNIT, "^(?!\\s*0*" + KG_UNIT + "\\s*$)", unitKg, 500),
@@ -257,11 +263,10 @@ public final class PluCardMacro {
      * numeru makro staje, zanim coś zmieni), „Karta PLU” z nowymi tekstami, Powrót, Powrót, ZER. Jednostki karty
      * i wiersza ani typu PLU nie rusza.
      */
-    private static List<String> textsOnly(Card card, String open, String cardCheck, String eanValue) {
-        List<String> out = new ArrayList<>(List.of(
-                "# Zmiana Karty PLU (bez nowego kodu)",
-                web("WEBKEY", EAN_FIELD, "^a" + open + "{Enter}"),
-                web("WEBVALUE", ITM8_FIELD, "^0*[1-9]\\d*$", PAGE_TIMEOUT_MS),
+    private static List<String> textsOnly(Card card, List<String> open, String cardCheck, String eanValue) {
+        List<String> out = new ArrayList<>(List.of("# Zmiana Karty PLU (bez nowego kodu)"));
+        out.addAll(open);
+        out.addAll(List.of(
                 cardCheck,
                 web("WEBWAIT", EAN_CODES, "", PAGE_TIMEOUT_MS),
                 web("WEBCLICK", EAN_CODES)));
@@ -316,12 +321,11 @@ public final class PluCardMacro {
      * Samo usunięcie kodu PLU: karta artykułu, „Kod EAN13”, wiersz, „Usuń PLU”, Powrót, ZER. Kod wagi i jednostka
      * zostają. Wiersz bez kodu PLU (usunięty już ręcznie) to też koniec z powodzeniem.
      */
-    private static List<String> remove(Card card, String open, String cardCheck, String eanValue, String suffix) {
+    private static List<String> remove(Card card, List<String> open, String cardCheck, String eanValue, String suffix) {
         String gone = "bez-plu" + suffix;
-        List<String> out = new ArrayList<>(List.of(
-                "# Usunięcie kodu PLU (bez nowego)",
-                web("WEBKEY", EAN_FIELD, "^a" + open + "{Enter}"),
-                web("WEBVALUE", ITM8_FIELD, "^0*[1-9]\\d*$", PAGE_TIMEOUT_MS),
+        List<String> out = new ArrayList<>(List.of("# Usunięcie kodu PLU (bez nowego)"));
+        out.addAll(open);
+        out.addAll(List.of(
                 cardCheck,
                 web("WEBWAIT", EAN_CODES, "", PAGE_TIMEOUT_MS),
                 web("WEBCLICK", EAN_CODES)));

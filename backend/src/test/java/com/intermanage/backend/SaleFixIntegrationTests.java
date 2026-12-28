@@ -129,7 +129,7 @@ class SaleFixIntegrationTests {
                 .andReturn().getResponse().getContentAsString(), "$.id");
         create(owner, items).andExpect(status().isConflict());
         String macro = macro(id);
-        assertThat(macro).contains("txtZ4_CodeEAN_TxtBox|^a5901752110083{Enter}", "lstZ28_Unite_TxtBox|^a2{Tab}",
+        assertThat(macro).contains("txtZ1_CodeITM_TxtBox|^a6745431{Enter}", "lstZ28_Unite_TxtBox|^a2{Tab}",
                 "lstZ43_PassageCaisse_TxtBox|^a2{Tab}", "lstZ5_TVA_TxtBox|^a6{Tab}", "WEBLABELS", "WEBTILLS")
                 .doesNotContain("lstZ43_PassageCaisse_TxtBox|^a4{Tab}");
         // Po zmianie rodzaju sprzedaży pytanie Mercalys dostaje „Tak”, zanim makro ruszy dalej.
@@ -175,13 +175,21 @@ class SaleFixIntegrationTests {
         String id = JsonPath.read(create(owner, "[" + ordered(reply, 0) + "]").andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString(), "$.id");
         String macro = macro(id);
-        assertThat(macro).containsSubsequence("txtZ4_CodeEAN_TxtBox|^a5900000000001{Enter}",
+        assertThat(macro).containsSubsequence("txtZ1_CodeITM_TxtBox|^a61462142{Enter}",
                 "WEBREAD|Mercalys|lstZ28_Unite_TxtBox|SZTKARTA|", "WEBREAD|Mercalys|lstZ05_Unite_TxtBox|SZTKOD|",
                 "#STEP|karta 6745431", "lstZ12_TypeVente_TxtBox|^a1{Tab}", "lstZ28_Unite_TxtBox|^a%SZTKARTA%{Tab}",
                 "lstZ43_PassageCaisse_TxtBox|^a2{Tab}", "dgDetail|%PRIO%|", "lstZ05_Unite_TxtBox|^a%SZTKOD%{Tab}",
-                "dgDetail|3001752110088|", "lstZ05_Unite_TxtBox|^a%SZTKOD%{Tab}", "dgDetail|5901752110999|",
-                "na szt w multikodach", "WEBLABELS").doesNotContain("lstZ05_Unite_TxtBox|^a2{Tab}");
+                // Typ PLU 1 także wtedy, gdy jednostka kodu już jest dobra, i tylko na kodzie z numerem PLU.
+                "txtZ12_CodePLU_TxtBox|", "lstZ16_TypePLU_TxtBox|^a1{Tab}", "LABEL|kod-jednostka-6745431-prio",
+                "txtZ12_CodePLU_TxtBox|", "lstZ16_TypePLU_TxtBox|^a1{Tab}", "btnB4_Valider_LnkBouton",
+                "w multikodach, Typ PLU 1", "dgDetail|3001752110088|", "lstZ05_Unite_TxtBox|^a%SZTKOD%{Tab}", "dgDetail|5901752110999|",
+                "na szt w multikodach", "WEBLABELS").doesNotContain("lstZ05_Unite_TxtBox|^a2{Tab}",
+                        "lstZ16_TypePLU_TxtBox|^a2{Tab}");
         assertRunnable(macro);
+        Pattern goodUnit = Pattern.compile(macro.lines().filter(line -> line.contains("lstZ05_Unite_TxtBox|^(?!(?!"))
+                .findFirst().orElseThrow().split("\\|")[3].replace("%SZTKOD%", "1"));
+        assertThat(List.of("1", "01", "3")).allMatch(value -> goodUnit.matcher(value).find());
+        assertThat(List.of("", "2", "10")).noneMatch(value -> goodUnit.matcher(value).find());
         Pattern number = Pattern.compile(macro.lines().filter(line -> line.contains("|SZTKOD|")).findFirst()
                 .orElseThrow().split("\\|")[4]);
         assertThat(List.of("1", "01", "5", "20")).allMatch(value -> number.matcher(value).find());
@@ -276,7 +284,7 @@ class SaleFixIntegrationTests {
         String id = JsonPath.read(create(owner, items).andExpect(status().isOk()).andReturn().getResponse()
                 .getContentAsString(), "$.id");
         String macro = macro(id);
-        assertThat(macro.lines().filter(line -> line.startsWith("WEBKEY") && !line.contains("txtZ4_CodeEAN")))
+        assertThat(macro.lines().filter(line -> line.startsWith("WEBKEY") && !line.contains("txtZ1_CodeITM")))
                 .containsOnly("WEBKEY|Mercalys|lstZ43_PassageCaisse_TxtBox|^a1{Tab}").hasSize(2);
         assertThat(macro).containsSubsequence("#STEP|karta 6745431", "Ustawiono 6745431: Przejście na kasy 1",
                 "#STEP|karta 61462142", "WEBLABELS", "WEBTILLS").doesNotContain("lnkZ4_CodeEAN", "lstZ22_CodeTVA");

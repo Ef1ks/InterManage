@@ -168,6 +168,46 @@ namespace Intermanage.Collector
             }
         }
 
+        /// <summary>
+        /// Tryb inwentaryzacji (od 1.20.0): na ekranie są tylko listy do liczenia, a zwykłe wracają po wyłączeniu.
+        /// Zapamiętany na kolektorze, przełącznik w Menu i w Ustawieniach.
+        /// </summary>
+        public static bool InventoryMode
+        {
+            get { return Value("inventoryMode", "0") == "1"; }
+            set
+            {
+                values["inventoryMode"] = value ? "1" : "0";
+                Save();
+            }
+        }
+
+        /// <summary>Trwająca inwentura sklepu z /status: „48 nazwa”; pusty tekst = nikt jeszcze nie wpisał numeru.</summary>
+        public static string Inventory
+        {
+            get { return Value("inventory", ""); }
+            set
+            {
+                string next = value == null ? "" : value;
+                if (Value("inventory", "") != next)
+                {
+                    values["inventory"] = next;
+                    Save();
+                }
+            }
+        }
+
+        /// <summary>Sam numer trwającej inwentury albo pusty tekst.</summary>
+        public static string InventoryNumber
+        {
+            get
+            {
+                string text = Inventory;
+                int space = text.IndexOf(' ');
+                return space < 0 ? text : text.Substring(0, space);
+            }
+        }
+
         /// <summary>Wielkość tekstu (od 1.11.0): 0 zwykła, 1 duża, 2 największa; działa po ponownym uruchomieniu.</summary>
         public static int TextSize
         {

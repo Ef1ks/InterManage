@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 
-import { api, ApiError, filePart, readStored, writeStored } from './api'
+import { api, ApiError, readStored, writeStored } from './api'
 import {
   deletionWorking,
   taskWorking,
@@ -334,7 +334,7 @@ export type QuickQuestion = { text: string; options: { label: string; answer: Pa
 
 type QuickReply = { reply: AssistantReply | null; question: QuickQuestion | null }
 
-type AssistantReply = {
+export type AssistantReply = {
   conversation: AssistantConversationSummary
   question: AssistantMessage
   answer: AssistantMessage
@@ -344,8 +344,6 @@ type AssistantReply = {
 export const MAX_FILES = 10
 export const MAX_QUESTION = 3500
 
-/** Odpowiedź to kilka rund modelu i narzędzi, ze zdjęciami jeszcze odczyt etykiety. */
-const ASK_TIMEOUT_MS = 180_000
 /**
  * Co ile odświeżyć stan zleceń, dopóki komputer sklepu nad nimi pracuje. Zmiany przychodzą strumieniem na żywo
  * (`ASSISTANT_TOPICS`), więc przy działającym strumieniu tylko na zapas.
@@ -365,12 +363,12 @@ export const ASSISTANT_TOPICS = new Set([
   'new-articles',
 ])
 
-const path = (storeId: string) => `/stores/${storeId}/assistant`
-const statusKey = (storeId: string) => ['stores', storeId, 'assistant', 'status'] as const
+export const assistantPath = (storeId: string) => `/stores/${storeId}/assistant`
+export const statusKey = (storeId: string) => ['stores', storeId, 'assistant', 'status'] as const
 export const conversationKey = (storeId: string, id: string) =>
   ['stores', storeId, 'assistant', 'conversations', id] as const
 
-export const assistantPhotoPath = (storeId: string, id: string) => `/api${path(storeId)}/photos/${id}`
+export const assistantPhotoPath = (storeId: string, id: string) => `/api${assistantPath(storeId)}/photos/${id}`
 
 export const codeLinkWorking = (link: CodeLink) =>
   link.status === 'WAITING' || (link.status === 'NO_ARTICLE' && link.articleQueued && !link.failure)
@@ -410,18 +408,20 @@ const complete = (message: AssistantMessage): AssistantMessage => ({
 export function useAssistantStatus(storeId: string) {
   return useQuery({
     queryKey: statusKey(storeId),
-    queryFn: () => api<AssistantStatus>(path(storeId)),
+    queryFn: () => api<AssistantStatus>(assistantPath(storeId)),
     enabled: storeId !== '',
   })
+}
+
+export async function fetchConversation(storeId: string, id: string) {
+  const conversation = await api<AssistantConversation>(`${assistantPath(storeId)}/conversations/${id}`)
+  return { ...conversation, messages: conversation.messages.map(complete) }
 }
 
 export function useAssistantConversation(storeId: string, id: string | null) {
   return useQuery({
     queryKey: conversationKey(storeId, id ?? ''),
-    queryFn: async () => {
-      const conversation = await api<AssistantConversation>(`${path(storeId)}/conversations/${id}`)
-      return { ...conversation, messages: conversation.messages.map(complete) }
-    },
+    queryFn: () => fetchConversation(storeId, id ?? ''),
     enabled: storeId !== '' && id !== null,
     // Stan zleceń mógł się zmienić od ostatniego otwarcia rozmowy.
     staleTime: 30_000,
@@ -438,7 +438,7 @@ export function useReportView(storeId: string, conversationId: string, messageId
     queryKey: ['stores', storeId, 'assistant-report', messageId, index],
     queryFn: () =>
       api<AssistantReportView>(
-        `${path(storeId)}/conversations/${conversationId}/messages/${messageId}/reports/${index}`,
+        `${assistantPath(storeId)}/conversations/${conversationId}/messages/${messageId}/reports/${index}`,
         { timeoutMs: 60_000 },
       ),
     enabled: storeId !== '',
@@ -469,17 +469,26 @@ export const answerQuestion = (
   kind: QuestionKind,
   answered: boolean,
 ) =>
-  api<void>(`${path(storeId)}/conversations/${conversationId}/messages/${messageId}/answered`, {
+  api<void>(`${assistantPath(storeId)}/conversations/${conversationId}/messages/${messageId}/answered`, {
     method: 'PUT',
     json: { kind, answered },
   })
 
 /** Odpowiedź od razu trafia do pamięci rozmowy, więc nowa rozmowa nie miga wczytywaniem. */
-function remember(queryClient: QueryClient, storeId: string, { conversation, question, answer }: AssistantReply) {
+export function remember(
+  queryClient: QueryClient,
+  storeId: string,
+  { conversation, question, answer }: AssistantReply,
+) {
   queryClient.setQueryData<AssistantConversation>(conversationKey(storeId, conversation.id), (current) => ({
     id: conversation.id,
     title: conversation.title,
-    messages: [...(current?.messages ?? []), complete(question), complete(answer)],
+    messages: [
+      // Rozmowa mogła się w międzyczasie wczytać z serwera już z tą odpowiedzią.
+      ...(current?.messages ?? []).filter(({ id }) => id !== question.id && id !== answer.id),
+      complete(question),
+      complete(answer),
+    ],
   }))
 }
 
@@ -488,36 +497,11 @@ export function useQuickCommand(storeId: string) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (body: QuickRequest & { conversationId: string | null }) =>
-      api<QuickReply>(`${path(storeId)}/quick`, { method: 'POST', json: body }),
+      api<QuickReply>(`${assistantPath(storeId)}/quick`, { method: 'POST', json: body }),
     onSuccess: ({ reply }) => {
       if (!reply) return
       remember(queryClient, storeId, reply)
       void queryClient.invalidateQueries({ queryKey: statusKey(storeId) })
-    },
-  })
-}
-
-export function useAskAssistant(storeId: string) {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: ({ files, ...body }: { question: string; conversationId: string | null; files: AssistantFile[] }) => {
-      const url = `${path(storeId)}/ask`
-      if (files.length === 0) {
-        return api<AssistantReply>(url, { method: 'POST', json: body, timeoutMs: ASK_TIMEOUT_MS })
-      }
-      const form = new FormData()
-      form.append('question', body.question)
-      if (body.conversationId) form.append('conversationId', body.conversationId)
-      files.forEach((file) => form.append('files', filePart(file.uri, file.name, file.type)))
-      return api<AssistantReply>(url, { method: 'POST', form, timeoutMs: ASK_TIMEOUT_MS })
-    },
-    onSuccess: (reply) => remember(queryClient, storeId, reply),
-    onSettled: (_reply, error, { conversationId }) => {
-      void queryClient.invalidateQueries({ queryKey: statusKey(storeId) })
-      // Zerwane połączenie: serwer mógł odpowiedzieć i zapisać rozmowę mimo błędu w telefonie.
-      if (error && conversationId) {
-        void queryClient.invalidateQueries({ queryKey: conversationKey(storeId, conversationId) })
-      }
     },
   })
 }
@@ -527,12 +511,12 @@ export function useConversationActions(storeId: string) {
   const onSuccess = () => queryClient.invalidateQueries({ queryKey: statusKey(storeId) })
   return {
     remove: useMutation({
-      mutationFn: (id: string) => api<void>(`${path(storeId)}/conversations/${id}`, { method: 'DELETE' }),
+      mutationFn: (id: string) => api<void>(`${assistantPath(storeId)}/conversations/${id}`, { method: 'DELETE' }),
       onSuccess,
     }),
     restore: useMutation({
       mutationFn: (id: string) =>
-        api<AssistantConversationSummary>(`${path(storeId)}/conversations/${id}/restore`, { method: 'POST' }),
+        api<AssistantConversationSummary>(`${assistantPath(storeId)}/conversations/${id}/restore`, { method: 'POST' }),
       onSuccess,
     }),
   }

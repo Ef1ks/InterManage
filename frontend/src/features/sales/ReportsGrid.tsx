@@ -1,4 +1,5 @@
 import {
+  ActivityIcon,
   ArrowLeftRightIcon,
   BadgeAlertIcon,
   BadgePercentIcon,
@@ -6,6 +7,7 @@ import {
   CalendarDaysIcon,
   ChevronRightIcon,
   CircleMinusIcon,
+  ClockIcon,
   CircleOffIcon,
   ClipboardListIcon,
   FileStackIcon,
@@ -18,6 +20,7 @@ import {
   ListChecksIcon,
   PackageXIcon,
   PercentIcon,
+  ReceiptTextIcon,
   ScaleIcon,
   SparklesIcon,
   StoreIcon,
@@ -77,6 +80,21 @@ const REPORT_GROUPS: { title: string; reports: Report[] }[] = [
         icon: CalendarDaysIcon,
       },
       {
+        path: salesPaths.todaySales,
+        title: 'Sprzedaż dzisiaj',
+        description:
+          'Które działy sprzedają w trakcie dnia: od rejonu do artykułów, z udziałem w obrocie wobec zeszłego tygodnia.',
+        icon: ActivityIcon,
+        fromDocuments: 'Z Mercalys, co godzinę',
+      },
+      {
+        path: salesPaths.hourlySales,
+        title: 'Sprzedaż godzinowa',
+        description: 'Klienci, sprzedaż i koszyk w każdej godzinie dnia, obok tego samego dnia tydzień wcześniej.',
+        icon: ClockIcon,
+        fromDocuments: 'Z programu kasowego, co godzinę',
+      },
+      {
         path: salesPaths.comparison,
         title: 'Porównanie sprzedaży',
         description:
@@ -117,6 +135,14 @@ const REPORT_GROUPS: { title: string; reports: Report[] }[] = [
     // Najpierw Weryfikacja przyjęć (zbiera wszystkie anomalie bonu), za nią raporty jej części,
     // potem kartoteka i dostawcy.
     reports: [
+      {
+        path: salesPaths.tillPriceChanges,
+        title: 'Zmiany cen na kasie',
+        description:
+          'Ceny poprawiane ręcznie przez kasjerów: co trzeba poprawić w systemie i ile sklep na tym stracił. Bez papierosów.',
+        icon: ReceiptTextIcon,
+        fromDocuments: 'Z programu kasowego, co rano',
+      },
       {
         path: salesPaths.lowMargins,
         title: 'Weryfikacja przyjęć',

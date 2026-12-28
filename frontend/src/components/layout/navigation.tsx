@@ -25,6 +25,7 @@ import {
   MegaphoneIcon,
   MessagesSquareIcon,
   NewspaperIcon,
+  PackageCheckIcon,
   PackageIcon,
   ScanBarcodeIcon,
   ScrollTextIcon,
@@ -64,6 +65,7 @@ import { IncomingTransfersBadge } from '@/features/documents/IncomingTransfersBa
 import { NewDownloadsBadge } from '@/features/downloads/DownloadUpdatesBanner'
 import { salesPaths } from '@/features/sales/paths'
 import { shelfMapPaths } from '@/features/shelf-map/paths'
+import { inventoryPath } from '@/features/store-inventory/paths'
 import { stocktakePath } from '@/features/stocktake/paths'
 import { PartnerInvitationsBadge } from '@/features/store-settings/PartnerInvitationsBadge'
 import { TimeAttentionBadge } from '@/features/staff-time/TimeAttentionBadge'
@@ -363,6 +365,15 @@ const GROUPS: GroupSpec[] = [
     icon: DatabaseIcon,
     items: [
       { category: 'INVENTORY', section: STOCK },
+      {
+        key: 'inventory',
+        section: STOCK,
+        path: inventoryPath,
+        label: 'Inwentaryzacja',
+        description: 'Trwająca inwentura: numer z Mercalys, listy wgrane z kolektorów i policzone artykuły.',
+        icon: PackageCheckIcon,
+        visible: (me) => hasPermission(me, 'INVENTORY'),
+      },
       {
         key: 'stocktake',
         section: STOCK,

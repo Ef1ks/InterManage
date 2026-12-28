@@ -155,6 +155,8 @@ export type DeletionRequest = {
     codes: { ean: string; status: 'WAITING' | 'DONE' | 'FAILED' | 'NO_ARTICLE'; failure: string | null }[]
   }[]
   queuePosition: number | null
+  /** Makro ruszy samo po przeniesieniu stanu z tego artykułu (starszy serwer tego nie podaje). */
+  waitsForTransfer?: boolean
 }
 
 /** `link`: dokąd po usunięciu idą kody EAN; bez niego samo usunięcie. */

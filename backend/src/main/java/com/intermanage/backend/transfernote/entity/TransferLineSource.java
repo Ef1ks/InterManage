@@ -9,5 +9,7 @@ public enum TransferLineSource {
     /** Dodana przez osobę kodem albo nazwą. */
     ADDED,
     /** Zmiana ilości z wycofywanej albo poprawianej MM. */
-    CORRECTION
+    CORRECTION,
+    /** Pozycja MM drugiego sklepu, którą ten sklep przyjmuje. */
+    TRANSFER
 }

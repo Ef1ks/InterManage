@@ -208,7 +208,7 @@ const DECLINED: { kind: QuestionKind; label: string; pending: (message: Assistan
   },
   {
     kind: 'TRANSFER_NOTE',
-    label: 'MM do innego sklepu',
+    label: 'MM z innym sklepem',
     pending: (message) => message.transferNotes?.notes.some(({ status }) => status === 'DRAFT') ?? false,
   },
   {

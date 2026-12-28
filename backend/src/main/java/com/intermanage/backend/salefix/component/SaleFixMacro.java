@@ -24,7 +24,8 @@ import com.intermanage.backend.product.component.PendingProduct;
  * na kasy (2 = podać cenę, 4 = waga), wpisywane tylko, gdy na karcie jest coś innego, Zatwierdź i sprawdzenie na
  * wczytanej od nowa karcie. Na końcu „Kod EAN13” ({@link #multicodes}): kasa bierze jednostkę sprzedaży z multikodu,
  * więc towar na wagę ma tam mieć kg przy każdym kodzie, a na sztuki szt. Numeru sztuk w Mercalys nie znamy, więc makro
- * czyta go na początku z artykułu, który jest na sztuki ({@link #pieceUnit}). Przejście 1 (blokada) zmienia się tylko
+ * czyta go na początku z artykułu, który jest na sztuki ({@link #pieceUnit}). Kod z numerem PLU dostaje też Typ PLU
+ * (2 = na wagę, 1 = na sztuki), bo według niego nalicza waga; numer PLU i Karta PLU zostają. Przejście 1 (blokada) zmienia się tylko
  * przy {@link Item#unblock()}. Zablokowanie artykułu ({@link Item#blocks()}) wpisuje tylko Przejście na kasy 1.
  * Makro sprawdza pola przed zmianą, więc puszczone drugi raz niczego nie psuje.
  * Na końcu oczekujące etykiety i ceny na kasy.
@@ -66,6 +67,11 @@ public final class SaleFixMacro {
     private static final String EAN_GRID = "dgDetail";
     private static final String EAN_DETAIL = "txtZ02_CodeEAN_TxtBox";
     private static final String EAN_UNIT = "lstZ05_Unite_TxtBox";
+    private static final String EAN_PLU = "txtZ12_CodePLU_TxtBox";
+    private static final String EAN_PLU_TYPE = "lstZ16_TypePLU_TxtBox";
+    private static final String HAS_PLU = "^\\s*0*[1-9]\\d{0,3}\\s*$";
+    private static final int WEIGHED_PLU_TYPE = 2;
+    private static final int PIECE_PLU_TYPE = 1;
     private static final String EAN_APPROVE = "btnB4_Valider_LnkBouton";
     private static final String KEEP_QUESTION = "zachowa";
     private static final String PRIORITY_VAR = "PRIO";
@@ -340,7 +346,7 @@ public final class SaleFixMacro {
         return out;
     }
 
-    /** Jeden kod z listy; zapis potwierdza wiersz otwarty jeszcze raz. */
+    /** Jeden kod z listy: jednostka i, gdy ma numer PLU, Typ PLU; zapis potwierdza wiersz otwarty jeszcze raz. */
     private static List<String> codeUnit(Item item, String card, String ean, String id, int rowTimeoutMs,
             boolean pieceKnown) {
         String suffix = card + "-" + id;
@@ -362,10 +368,27 @@ public final class SaleFixMacro {
         String value = item.weighed() ? String.valueOf(KG) : "%" + EAN_PIECE_VAR + "%";
         String name = item.weighed() ? "kg" : "szt";
         String unit = "0*" + value;
-        out.add(web("WEBIFVALUE", EAN_UNIT, isNot(unit) + (item.weighed() ? "" : "(?!\\s*0*" + LITRE + "\\s*$)"), next,
-                CHECK_MS));
+        // Kod na litry przy towarze na sztuki zostaje.
+        String wrongUnit = isNot(unit) + (item.weighed() ? "" : "(?!\\s*0*" + LITRE + "\\s*$)");
+        String goodUnit = "^(?!" + wrongUnit.substring(1) + ")";
+        int pluType = item.weighed() ? WEIGHED_PLU_TYPE : PIECE_PLU_TYPE;
+        String goodType = is("0*" + pluType);
+        String unitReady = "kod-jednostka-" + suffix;
+        String save = "kod-zapis-" + suffix;
+        String noPlu = "kod-bez-plu-" + suffix;
+        out.add(web("WEBIFVALUE", EAN_UNIT, wrongUnit, unitReady, CHECK_MS));
         out.add(web("WEBKEY", EAN_UNIT, "^a" + value + "{Tab}"));
         out.add(web("WEBIFVALUE", EAN_UNIT, is(unit), failed, FIELD_MS));
+        // Typ PLU bez numeru PLU Mercalys odrzuca, więc tylko na kodzie, który go ma.
+        out.add(web("WEBIFVALUE", EAN_PLU, HAS_PLU, save, CHECK_MS));
+        out.addAll(typePlu(pluType, goodType, failed));
+        out.add(jump(save, ""));
+        out.add("LABEL|" + unitReady);
+        out.add(web("WEBIFVALUE", EAN_PLU, HAS_PLU, next, CHECK_MS));
+        out.add(web("WEBIFVALUE", EAN_PLU_TYPE, isNot("0*" + pluType), next, CHECK_MS));
+        out.addAll(typePlu(pluType, goodType, failed));
+        out.add("LABEL|" + save);
+        out.add(web("WEBIFVALUE", EAN_UNIT, goodUnit, failed, CHECK_MS));
         out.add(web("WEBIFVALUE", EAN_DETAIL, detail, failed, CHECK_MS));
         out.add(web("WEBCLICK", EAN_APPROVE));
         // Tylko zmiana istniejącego kodu; „Utworzyć zapis?” znaczyłoby, że to nie ten wiersz.
@@ -375,7 +398,11 @@ public final class SaleFixMacro {
         out.add(web("WEBIFDBLROW", EAN_GRID, ean, failed, LOAD_TIMEOUT_MS));
         out.add("SLEEP|" + AFTER_CONFIRM_MS);
         out.add(web("WEBIFVALUE", EAN_DETAIL, detail, failed, LOAD_TIMEOUT_MS));
-        out.add(web("WEBIFVALUE", EAN_UNIT, is(unit), failed, FIELD_MS));
+        out.add(web("WEBIFVALUE", EAN_UNIT, goodUnit, failed, FIELD_MS));
+        out.add(web("WEBIFVALUE", EAN_PLU, HAS_PLU, noPlu, CHECK_MS));
+        out.add(web("WEBIFVALUE", EAN_PLU_TYPE, goodType, failed, FIELD_MS));
+        out.add(jump(next, SET + card + ": kod " + ean + " na " + name + " w multikodach, Typ PLU " + pluType));
+        out.add("LABEL|" + noPlu);
         out.add(jump(next, SET + card + ": kod " + ean + " na " + name + " w multikodach"));
         out.add("LABEL|" + failed);
         out.add(closeAlert());
@@ -386,6 +413,12 @@ public final class SaleFixMacro {
         return out;
     }
 
+    private static List<String> typePlu(int type, String goodType, String failed) {
+        return List.of(
+                web("WEBKEY", EAN_PLU_TYPE, "^a" + type + "{Tab}"),
+                web("WEBIFVALUE", EAN_PLU_TYPE, goodType, failed, FIELD_MS));
+    }
+
     /** EAN i Enter; karta bez nazwy albo z innym ITM8 = {@code noCard}. Komunikaty przy otwarciu są zamykane. */
     private static List<String> openCard(Item item, String suffix, String noCard) {
         return openCard(item.ean(), item.itm8(), suffix, noCard);
@@ -394,8 +427,9 @@ public final class SaleFixMacro {
     private static List<String> openCard(String ean, String itm8, String suffix, String noCard) {
         String loaded = "wczytana-" + suffix;
         return List.of(
-                web("WEBWAIT", CARD_EAN, "", PAGE_TIMEOUT_MS),
-                web("WEBKEY", CARD_EAN, "^a" + key(ean) + "{Enter}"),
+                // Po ITM8: EAN z kartoteki mógł tymczasem przejść na inny artykuł.
+                web("WEBWAIT", identity(ean, itm8), "", PAGE_TIMEOUT_MS),
+                web("WEBKEY", identity(ean, itm8), "^a" + key(itm8) + "{Enter}"),
                 // Pytanie o historię albo komunikat (kody CN, VAT) wstrzymują wczytanie karty.
                 web("WEBIFVALUE", CARD_NAME, "\\S", loaded, LOAD_TIMEOUT_MS),
                 "LABEL|" + loaded,

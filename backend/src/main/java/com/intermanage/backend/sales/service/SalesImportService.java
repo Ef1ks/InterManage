@@ -3,9 +3,11 @@ package com.intermanage.backend.sales.service;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 
 import org.slf4j.Logger;
@@ -18,6 +20,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import com.intermanage.backend.auth.entity.AppUser;
 import com.intermanage.backend.auth.repository.AppUserRepository;
+import com.intermanage.backend.common.component.LiveEvents;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.common.exception.InvalidReportException;
 import com.intermanage.backend.sales.component.SalesReportParser;
@@ -63,9 +66,14 @@ public class SalesImportService {
     private final SaleRepository sales;
     private final StoreRepository stores;
     private final AppUserRepository users;
+    private final TodaySalesService today;
+    private final LiveEvents live;
 
     public SalesImportService(TransactionTemplate transaction, SalesReportParser reportParser, SalesMapper salesMapper,
-            SalesImportRepository imports, SaleRepository sales, StoreRepository stores, AppUserRepository users) {
+            SalesImportRepository imports, SaleRepository sales, StoreRepository stores, AppUserRepository users,
+            TodaySalesService today, LiveEvents live) {
+        this.today = today;
+        this.live = live;
         this.transaction = transaction;
         this.reportParser = reportParser;
         this.salesMapper = salesMapper;
@@ -129,11 +137,18 @@ public class SalesImportService {
             long created;
             long conflicting;
             long incomplete;
+            SalesReportHeader reportHeader;
+            final TodaySalesService.Day todaySales = new TodaySalesService.Day();
 
             @Override
             public void header(SalesReportHeader header) {
                 checkHeader(store, header);
                 firstIncompleteDay = firstIncompleteDay(header);
+                reportHeader = header;
+                if (!header.periodFrom().isBefore(firstIncompleteDay)) {
+                    // Raport samego trwającego dnia (co godzinę): nic nie trafia do sprzedaży, więc nie ma go w historii.
+                    return;
+                }
                 salesImport = imports.saveAndFlush(new SalesImport(store, fileName, header.generatedAt(),
                         header.periodFrom(), header.periodTo(), user));
             }
@@ -142,6 +157,7 @@ public class SalesImportService {
             public void batch(SalesReportBatch batch) {
                 SalesReportBatch complete = batch.before(firstIncompleteDay);
                 incomplete += batch.size() - complete.size();
+                todaySales.add(batch, firstIncompleteDay);
                 if (complete.size() == 0) {
                     return;
                 }
@@ -164,6 +180,14 @@ public class SalesImportService {
         } catch (IOException e) {
             log.warn("Nie udało się odczytać pliku importu sprzedaży", e);
             throw ApiException.badRequest("Nie udało się odczytać pliku. Sprawdź, czy nie jest uszkodzony.");
+        }
+        if (today.save(storeId, sink.firstIncompleteDay, sink.reportHeader.generatedAt(), sink.todaySales)) {
+            live.publish(storeId, "today-sales", Map.of("day", sink.firstIncompleteDay.toString()));
+        }
+        if (sink.salesImport == null) {
+            SalesReportHeader header = sink.reportHeader;
+            return new SalesImportResponse(null, fileName, header.generatedAt(), header.periodFrom(), header.periodTo(),
+                    null, Instant.now(), summary.totalRows(), 0, 0, 0, Math.toIntExact(sink.incomplete));
         }
         if (sink.created > 0) {
             sales.refreshMonthPrices(storeId, sink.salesImport.getPeriodFrom(), sink.salesImport.getPeriodTo());

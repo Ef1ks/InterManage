@@ -61,8 +61,15 @@ public final class RegularPriceMacro {
     /** Sprzedaż ze stratą i inna stawka promocyjna tego dnia: oba pytania z Tak, jak w makrze z przeglądarki. */
     private static final String OPTIONAL_QUESTIONS = "Minimalna cena;ze strat;stawki promocyjnej";
 
-    /** Artykuł (EAN z kartoteki, ITM8 do sprawdzenia karty), nowa cena i kod stawki VAT w Mercalys (może być pusty). */
-    public record Item(String ean, String itm8, BigDecimal price, String vatCode) {
+    /**
+     * Artykuł (EAN z kartoteki, ITM8 do sprawdzenia karty), nowa cena i kod stawki VAT w Mercalys (może być pusty).
+     * {@code byItm8}: karta otwiera się po ITM8, a nie po EAN-ie (zmiana ceny z asystenta).
+     */
+    public record Item(String ean, String itm8, BigDecimal price, String vatCode, boolean byItm8) {
+
+        public Item(String ean, String itm8, BigDecimal price, String vatCode) {
+            this(ean, itm8, price, vatCode, false);
+        }
     }
 
     private RegularPriceMacro() {
@@ -77,7 +84,7 @@ public final class RegularPriceMacro {
         for (int index = 0; index < items.size(); index++) {
             Item item = items.get(index);
             out.add("# " + (index + 1) + "/" + items.size() + ": EAN " + item.ean());
-            tariff(out, item.ean(), item.itm8(), item.price(), today, null, item.vatCode());
+            tariff(out, item.ean(), item.itm8(), item.price(), today, null, item.vatCode(), item.byItm8());
         }
         out.add(PendingLabelsMacro.TILLS_LINE);
         out.add("WINMIN|" + ReportSaveMacro.PROGRAM_WINDOW);
@@ -109,7 +116,7 @@ public final class RegularPriceMacro {
                 ReportSaveMacro.OPEN_LINE,
                 web("WEBENSURE", ARTICLE_MENU, ARTICLE_TAB),
                 web("WEBCLICK", ARTICLE_MENU)));
-        tariff(out, ean, itm8, price, from, to, vatCode);
+        tariff(out, ean, itm8, price, from, to, vatCode, false);
         out.add(PendingLabelsMacro.LABELS_LINE);
         out.add(PendingLabelsMacro.TILLS_LINE);
         out.add("WINMIN|" + ReportSaveMacro.PROGRAM_WINDOW);
@@ -123,11 +130,18 @@ public final class RegularPriceMacro {
      * Powrót, ZER.
      */
     private static void tariff(List<String> out, String ean, String itm8, BigDecimal amount, LocalDate from,
-            LocalDate to, String vatCode) {
+            LocalDate to, String vatCode, boolean byItm8) {
         String price = amount.setScale(2, RoundingMode.HALF_UP).toPlainString().replace('.', ',');
         out.add(web("WEBWAIT", EAN_FIELD, "", PAGE_TIMEOUT_MS));
-        out.add(web("WEBKEY", EAN_FIELD, "^a" + ean + "{Enter}"));
-        if (PendingProduct.isPending(itm8, ean)) {
+        boolean pending = PendingProduct.isPending(itm8, ean);
+        if (byItm8 && !pending) {
+            out.add(web("WEBKEY", ITM8_FIELD, "^a" + itm8.replaceFirst("^0+", "") + "{Enter}"));
+            // Wpisany ITM8 stoi w polu od razu: karta jest wczytana, gdy ma swój EAN.
+            out.add(web("WEBVALUE", EAN_FIELD, "^0*[1-9]\\d*$", PAGE_TIMEOUT_MS));
+        } else {
+            out.add(web("WEBKEY", EAN_FIELD, "^a" + ean + "{Enter}"));
+        }
+        if (pending) {
             // Artykuł sprzed raportu kartoteki: ITM8 nieznany, karta musi pokazać jego EAN.
             out.add(web("WEBVALUE", ITM8_FIELD, "^0*[1-9]\\d*$", PAGE_TIMEOUT_MS));
             out.add(web("WEBVALUE", EAN_FIELD, "^0*" + ean.replaceFirst("^0+", "") + "$", PAGE_TIMEOUT_MS));

@@ -19,8 +19,10 @@ import { PickerField } from '@/components/PickerField'
 import {
   CopiesField,
   TRANSFER_LIST,
+  TransferDirection,
   TransferNoteStatus,
   TransferWarning,
+  useCanEditNote,
   useTransferContext,
 } from '@/components/transfer-notes'
 import { Badge, Button, ErrorText, Field, Loading, Muted } from '@/components/ui'
@@ -49,6 +51,7 @@ import {
   type TransferSource,
   type TransferSourceLine,
 } from '@/lib/transfer-notes'
+import { useBottomInset } from '@/lib/use-bottom-inset'
 
 const BAD_QUANTITY = 'Wpisz ilość, np. 2 albo 1,25.'
 
@@ -81,7 +84,7 @@ export function TransferNoteSheet({ value, onClose }: { value: string | null; on
   return (
     <FullSheet
       visible={value !== null}
-      title={list ? 'Wycofaj albo popraw MM' : 'MM do innego sklepu'}
+      title={list ? 'Wycofaj albo popraw MM' : 'MM z innym sklepem'}
       onClose={() => void close()}
     >
       {value === null ? null : list ? (
@@ -105,13 +108,10 @@ function LoadError({ error, onRetry }: { error: Error; onRetry: () => void }) {
 /** Przyciski na dole okna, nad klawiaturą. */
 function BottomBar({ children }: { children: ReactNode }) {
   const t = useTheme()
-  const insets = useSafeAreaInsets()
+  const bottom = useBottomInset()
   return (
     <View
-      style={[
-        styles.bottom,
-        { backgroundColor: t.card, borderColor: t.border, paddingBottom: Math.max(insets.bottom, 12) },
-      ]}
+      style={[styles.bottom, { backgroundColor: t.card, borderColor: t.border, paddingBottom: Math.max(bottom, 12) }]}
     >
       {children}
     </View>
@@ -147,9 +147,16 @@ function NoteHeader({ note, children }: { note: TransferNote; children?: ReactNo
   return (
     <View style={{ gap: 12, paddingBottom: 12 }}>
       <View style={{ gap: 6 }}>
-        <Text style={{ color: t.text, fontSize: 20, fontWeight: '700' }}>{transferTitle(note)}</Text>
+        {note.kind === 'REVERSAL' ? (
+          <Text style={{ color: t.text, fontSize: 20, fontWeight: '700' }}>{transferTitle(note)}</Text>
+        ) : (
+          <TransferDirection note={note} />
+        )}
         <TransferNoteStatus note={note} />
         {note.kind === 'REVERSAL' && note.targetName ? <Muted>Sklep: {note.targetName}</Muted> : null}
+        {note.kind === 'RECEIPT' && note.sourceNumber ? (
+          <Muted>Numer w sklepie, który wydał towar: {note.sourceNumber}</Muted>
+        ) : null}
       </View>
       {children}
     </View>
@@ -158,13 +165,16 @@ function NoteHeader({ note, children }: { note: TransferNote; children?: ReactNo
 
 function DraftView({ note, flush }: { note: TransferNote; flush: RefObject<Flush | null> }) {
   const t = useTheme()
-  const { storeId, canEdit, copies } = useTransferContext()
+  const { storeId, copies } = useTransferContext()
+  const canEdit = useCanEditNote(note)
   const { run, isPending } = useTransferChange(storeId)
   const [approving, setApproving] = useState(false)
   /** Wpisane, a jeszcze niezapisane ilości. */
   const [edited, setEdited] = useState<Record<string, string>>({})
   const { unknown, ready } = openIssues(note)
   const reversal = note.kind === 'REVERSAL'
+  const receipt = note.kind === 'RECEIPT'
+  const linked = note.sourceNoteId !== null || note.sourceDocumentId !== null
 
   const save = async (line: TransferNoteLine, text: string) => {
     // Osoba mogła w trakcie zapisu wpisać coś nowego: tego nie gubimy.
@@ -234,6 +244,7 @@ function DraftView({ note, flush }: { note: TransferNote; flush: RefObject<Flush
         renderItem={({ item }) => (
           <DraftLine
             line={item}
+            receipt={receipt}
             text={edited[item.id]}
             canEdit={canEdit && !approving}
             onType={onType}
@@ -243,7 +254,12 @@ function DraftView({ note, flush }: { note: TransferNote; flush: RefObject<Flush
         )}
         ListHeaderComponent={
           <NoteHeader note={note}>
-            {reversal ? null : <TargetField note={note} />}
+            {reversal || (receipt && linked) ? null : <TargetField note={note} />}
+            {receipt && linked ? (
+              <Muted style={{ fontSize: 14, lineHeight: 19 }}>
+                Wpisz, ile naprawdę przyszło. Pominięta pozycja zostanie do przyjęcia później.
+              </Muted>
+            ) : null}
             {note.warnings.map((warning) => (
               <TransferWarning key={warning}>{warning}</TransferWarning>
             ))}
@@ -264,12 +280,12 @@ function DraftView({ note, flush }: { note: TransferNote; flush: RefObject<Flush
         <BottomBar>
           {needsTarget(note) ? (
             <Text style={{ color: t.danger, fontSize: 14, fontWeight: '600' }}>
-              Wybierz sklep, dla którego jest MM.
+              {receipt ? 'Wybierz sklep, od którego przyszedł towar.' : 'Wybierz sklep, dla którego jest MM.'}
             </Text>
           ) : null}
           {unknown.length > 0 ? (
             <Text style={{ color: t.danger, fontSize: 14, fontWeight: '600' }}>
-              Wybierz artykuł albo usuń: {positions(unknown.length)}.
+              Wybierz artykuł albo {receipt ? 'pomiń' : 'usuń'}: {positions(unknown.length)}.
             </Text>
           ) : null}
           <CopiesField />
@@ -282,7 +298,7 @@ function DraftView({ note, flush }: { note: TransferNote; flush: RefObject<Flush
             />
             <View style={{ flex: 1 }}>
               <Button
-                title={`Utwórz MM (${positions(ready.length)})`}
+                title={`${receipt ? 'Przyjmij MM' : 'Utwórz MM'} (${positions(ready.length)})`}
                 loading={approving}
                 disabled={
                   needsTarget(note) || unknown.length > 0 || (ready.length === 0 && Object.keys(edited).length === 0)
@@ -299,11 +315,13 @@ function DraftView({ note, flush }: { note: TransferNote; flush: RefObject<Flush
 
 /** Zamówienie albo sam sklep. Zamówienie wypełnia też ilości „zamówiono” i zostaje zrealizowane razem z MM. */
 function TargetField({ note }: { note: TransferNote }) {
-  const { storeId, canEdit } = useTransferContext()
+  const { storeId } = useTransferContext()
+  const canEdit = useCanEditNote(note)
+  const receipt = note.kind === 'RECEIPT'
   const targets = useTransferTargets(storeId)
   const { run, isPending } = useTransferChange(storeId)
   const options = useMemo(() => {
-    const orders = targets.data?.orders ?? []
+    const orders = receipt ? [] : (targets.data?.orders ?? [])
     const known = note.order && !orders.some(({ id }) => id === note.order?.id) ? [note.order, ...orders] : orders
     return [
       ...known.map((order) => ({
@@ -314,16 +332,16 @@ function TargetField({ note }: { note: TransferNote }) {
       ...(targets.data?.stores ?? []).map((store) => ({
         value: `store:${store.id}`,
         label: `${store.number} ${store.name}`,
-        hint: 'Bez zamówienia',
+        hint: receipt ? undefined : 'Bez zamówienia',
       })),
     ]
-  }, [targets.data, note.order])
+  }, [targets.data, note.order, receipt])
   const value = note.order ? `order:${note.order.id}` : note.targetStoreId ? `store:${note.targetStoreId}` : null
   return (
     <View style={{ gap: 6 }}>
       <PickerField
-        label="Dla kogo (zamówienie albo sklep)"
-        placeholder={targets.isPending ? 'Wczytuję…' : 'Wybierz zamówienie albo sklep'}
+        label={receipt ? 'Od którego sklepu' : 'Dla kogo (zamówienie albo sklep)'}
+        placeholder={targets.isPending ? 'Wczytuję…' : receipt ? 'Wybierz sklep' : 'Wybierz zamówienie albo sklep'}
         options={options}
         value={value}
         disabled={!canEdit || isPending || targets.isPending}
@@ -342,9 +360,11 @@ function TargetField({ note }: { note: TransferNote }) {
       {targets.isError ? <ErrorText>{describeError(targets.error)}</ErrorText> : null}
       {note.order ? null : (
         <Muted style={{ lineHeight: 18 }}>
-          {note.targetName && !note.targetStoreId
-            ? `Na kartce: ${note.targetName}. Nie znaleziono pasującego zamówienia.`
-            : 'Bez wybranego zamówienia żadne nie zostanie oznaczone jako zrealizowane.'}
+          {receipt
+            ? 'Tylko sklepy z tym samym NIP-em. Z innym NIP-em potrzebna jest faktura.'
+            : note.targetName && !note.targetStoreId
+              ? `Na kartce: ${note.targetName}. Nie znaleziono pasującego zamówienia.`
+              : 'Bez wybranego zamówienia żadne nie zostanie oznaczone jako zrealizowane.'}
         </Muted>
       )}
     </View>
@@ -353,6 +373,7 @@ function TargetField({ note }: { note: TransferNote }) {
 
 const DraftLine = memo(function DraftLine({
   line,
+  receipt,
   text,
   canEdit,
   onType,
@@ -360,6 +381,7 @@ const DraftLine = memo(function DraftLine({
   onChange,
 }: {
   line: TransferNoteLine
+  receipt: boolean
   /** Niezapisany wpis; brak = ilość z MM. */
   text: string | undefined
   canEdit: boolean
@@ -388,7 +410,10 @@ const DraftLine = memo(function DraftLine({
 
   const details = [
     line.ean ? `EAN ${line.ean}` : null,
-    line.orderedQuantity !== null ? `${signed ? 'Na MM' : 'Zamówiono'}: ${quantityText(line.orderedQuantity)}` : null,
+    line.sourceEan && line.sourceEan !== line.ean ? `w tamtym sklepie EAN ${line.sourceEan}` : null,
+    line.orderedQuantity !== null
+      ? `${signed ? 'Na MM' : receipt ? 'Do przyjęcia' : 'Zamówiono'}: ${quantityText(line.orderedQuantity)}`
+      : null,
   ].filter(Boolean)
   const fraction =
     line.itm8 !== null &&
@@ -433,7 +458,7 @@ const DraftLine = memo(function DraftLine({
           <Pressable
             onPress={() => onChange(line.id, { removed: true })}
             accessibilityRole="button"
-            accessibilityLabel={`Usuń z MM: ${name}`}
+            accessibilityLabel={`${receipt ? 'Pomiń' : 'Usuń z MM'}: ${name}`}
             style={({ pressed }) => [styles.remove, { opacity: pressed ? 0.5 : 1 }]}
           >
             <TrashIcon color={t.mutedText} size={20} />
@@ -484,6 +509,12 @@ const DraftLine = memo(function DraftLine({
               onPress={() => onChange(line.id, { code: code.trim() })}
             />
           </View>
+          {receipt ? (
+            <SmallButton
+              title={line.sourceItm8 ? 'Pomiń, przyjmę później' : 'Pomiń'}
+              onPress={() => onChange(line.id, { removed: true })}
+            />
+          ) : null}
         </View>
       ) : null}
     </View>
@@ -534,7 +565,9 @@ const FILES: { format: TransferFile; label: string }[] = [
 function CreatedView({ note }: { note: TransferNote }) {
   const t = useTheme()
   const insets = useSafeAreaInsets()
-  const { storeId, canEdit } = useTransferContext()
+  const { storeId } = useTransferContext()
+  const canEdit = useCanEditNote(note)
+  const receipt = note.kind === 'RECEIPT'
   const { run, isPending } = useTransferChange(storeId)
   const [sharing, setSharing] = useState<TransferFile | null>(null)
   const { status } = note
@@ -582,7 +615,8 @@ function CreatedView({ note }: { note: TransferNote }) {
             <>
               {note.failure ? <ErrorText>{note.failure}</ErrorText> : null}
               <Text style={{ color: t.text, fontSize: 14, lineHeight: 19 }}>
-                Zanim naciśniesz „Ponów”, sprawdź w Mercalys, czy ta MM już nie powstała.
+                Zanim naciśniesz „Ponów”, sprawdź w Mercalys, czy {receipt ? 'to przyjęcie' : 'ta MM'} już nie{' '}
+                {receipt ? 'powstało' : 'powstała'}.
               </Text>
               {canEdit ? <Button title="Ponów" loading={isPending} onPress={() => step('retry')} /> : null}
             </>
@@ -591,13 +625,18 @@ function CreatedView({ note }: { note: TransferNote }) {
             <Button title="Przywróć" variant="secondary" loading={isPending} onPress={() => step('restore')} />
           ) : null}
           {canEdit && (status === 'FAILED' || status === 'WAITING') ? (
-            <Button title="Anuluj MM" variant="ghost" disabled={isPending} onPress={() => step('cancel')} />
+            <Button
+              title={receipt ? 'Anuluj przyjęcie' : 'Anuluj MM'}
+              variant="ghost"
+              disabled={isPending}
+              onPress={() => step('cancel')}
+            />
           ) : null}
           {note.approvedAt ? (
             <View style={{ gap: 8 }}>
               <Text style={{ color: t.text, fontSize: 16, fontWeight: '700' }}>Pliki MM</Text>
               <View style={styles.files}>
-                {FILES.map(({ format, label }) =>
+                {FILES.filter(({ format }) => !receipt || format !== 'xml').map(({ format, label }) =>
                   sharing === format ? (
                     <View key={format} style={[styles.small, { backgroundColor: t.muted }]}>
                       <ActivityIndicator size="small" color={t.text} accessibilityLabel={`Pobieram: ${label}`} />
@@ -613,8 +652,10 @@ function CreatedView({ note }: { note: TransferNote }) {
                 )}
               </View>
               <Muted style={{ lineHeight: 18 }}>
-                Drugi sklep wczytuje XML we Wprowadzaniu danych przez „Wczytaj z XML”. Protokół jest tylko do ręcznego
-                wczytania: komputer sklepu wczytuje go sam.
+                {note.kind === 'ISSUE'
+                  ? 'Gdy komputer sklepu utworzy MM, drugi sklep zobaczy ją u siebie i naciśnie „Przyjmij MM”. '
+                  : ''}
+                Protokół jest tylko do ręcznego wczytania: komputer sklepu wczytuje go sam.
               </Muted>
             </View>
           ) : null}

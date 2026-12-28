@@ -1,0 +1,98 @@
+package com.intermanage.backend.inventory.controller;
+
+import java.util.List;
+import java.util.UUID;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.intermanage.backend.auth.security.Access;
+import com.intermanage.backend.auth.security.AppUserPrincipal;
+import com.intermanage.backend.inventory.dto.InventoryDtos;
+import com.intermanage.backend.inventory.service.StoreInventoryService;
+
+import jakarta.validation.Valid;
+
+/**
+ * Inwentura prowadzona w Mercalys: numer i początek liczenia (zmienia kierownik z {@code INVENTORY:EDIT}), pliki
+ * i policzone artykuły. Pliki wgrywa się w {@code /collector-files/{id}/load}.
+ */
+@RestController
+@RequestMapping("/api/stores/{storeId}/inventories")
+public class StoreInventoryController {
+
+    private static final String VIEW = "hasAuthority('INVENTORY:VIEW') and " + Access.STORE;
+    private static final String EDIT = "hasAuthority('INVENTORY:EDIT') and " + Access.STORE;
+
+    private final StoreInventoryService service;
+
+    public StoreInventoryController(StoreInventoryService service) {
+        this.service = service;
+    }
+
+    @GetMapping
+    @PreAuthorize(VIEW)
+    public List<InventoryDtos.Inventory> list(@PathVariable UUID storeId) {
+        return service.list(storeId);
+    }
+
+    /** Trwająca inwentura; widzi ją też osoba, która wgrywa pliki z Kolektorów i Wprowadzania danych. */
+    @GetMapping("/current")
+    @PreAuthorize("hasAnyAuthority('INVENTORY:VIEW', 'DATA_ENTRY:VIEW') and " + Access.STORE)
+    public InventoryDtos.Current current(@PathVariable UUID storeId) {
+        return service.current(storeId);
+    }
+
+    @PostMapping
+    @PreAuthorize(EDIT)
+    @ResponseStatus(HttpStatus.CREATED)
+    public InventoryDtos.Inventory create(@PathVariable UUID storeId,
+            @Valid @RequestBody InventoryDtos.SaveRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return service.create(storeId, request, principal.getId());
+    }
+
+    @PutMapping("/{id}")
+    @PreAuthorize(EDIT)
+    public InventoryDtos.Inventory update(@PathVariable UUID storeId, @PathVariable UUID id,
+            @Valid @RequestBody InventoryDtos.SaveRequest request) {
+        return service.update(storeId, id, request);
+    }
+
+    @PostMapping("/{id}/close")
+    @PreAuthorize(EDIT)
+    public InventoryDtos.Inventory close(@PathVariable UUID storeId, @PathVariable UUID id,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return service.close(storeId, id, principal.getId());
+    }
+
+    @PostMapping("/{id}/reopen")
+    @PreAuthorize(EDIT)
+    public InventoryDtos.Inventory reopen(@PathVariable UUID storeId, @PathVariable UUID id) {
+        return service.reopen(storeId, id);
+    }
+
+    @GetMapping("/{id}")
+    @PreAuthorize(VIEW)
+    public InventoryDtos.Details details(@PathVariable UUID storeId, @PathVariable UUID id) {
+        return service.details(storeId, id);
+    }
+
+    @GetMapping("/{id}/articles")
+    @PreAuthorize(VIEW)
+    public InventoryDtos.Articles articles(@PathVariable UUID storeId, @PathVariable UUID id,
+            @RequestParam(defaultValue = "") String search, @RequestParam(defaultValue = "0") int offset,
+            @RequestParam(defaultValue = "100") int limit) {
+        return service.articles(storeId, id, search, offset, limit);
+    }
+}

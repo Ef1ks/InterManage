@@ -38,6 +38,15 @@ public final class TransferNoteRequests {
     public record ChangeTarget(UUID orderId, UUID storeId) {
     }
 
+    /** MM drugiego sklepu: z aplikacji ({@code noteId}) albo z raportu dokumentów ({@code documentId}). */
+    public record Source(UUID noteId, UUID documentId) {
+    }
+
+    /** „Wyjaśnione”: czego dotyczy (jedno id) i dlaczego ilości się różnią. */
+    public record Explain(UUID noteId, UUID documentId, UUID receiptId,
+            @NotBlank(message = "Napisz, skąd jest różnica") @Size(max = 500) String description) {
+    }
+
     public record Approve(@Min(0) @Max(9) int copies) {
     }
 

@@ -113,8 +113,8 @@ export function PrinterSettings({ storeId }: { storeId: string }) {
       <div className="grid max-w-prose gap-1">
         <h3 className="font-medium">Drukarki Bluetooth</h3>
         <p className="text-sm text-muted-foreground">
-          Kolektory dostają tę listę na podstawce, a pracownik wybiera na kolektorze swoją drukarkę (Menu, Drukarka).
-          Adres Bluetooth jest na wydruku konfiguracji drukarki i na naklejce pod baterią.
+          Kolektory pobierają tę listę same, a pracownik wybiera na kolektorze swoją drukarkę (Menu, Drukarka). Adres
+          Bluetooth jest na wydruku konfiguracji drukarki i na naklejce pod baterią.
         </p>
       </div>
       {active.length === 0 ? (

@@ -159,6 +159,7 @@ class ProductionCardIntegrationTests {
                 .andExpect(jsonPath("$.length()").value(1));
         mvc.perform(get(documentCards + "/candidates").cookie(owner))
                 .andExpect(jsonPath("$.length()").value(0));
+        jdbc.update("update stores set nip = '5250000001' where id in (?::uuid, ?::uuid)", storeA, storeB);
         send(put("/api/stores/" + storeA + "/documents/mm/" + transfer + "/transfer-target"),
                 "{\"storeId\":\"" + storeB + "\"}").andExpect(status().isOk());
         String incoming = mvc.perform(get("/api/stores/" + storeB + "/incoming-transfers").cookie(owner))

@@ -13,7 +13,7 @@ import { Link } from 'react-router'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { useCan } from '@/features/auth/api'
 import { useDeliOverview } from '@/features/deli-order/api'
-import { useIncomingTransfersCount } from '@/features/documents/api'
+import { useIncomingNotesCount, useUnresolvedTransfersCount } from '@/features/documents/transfers-api'
 import { useStorePartners } from '@/features/store-settings/api'
 import { useTimeAttention } from '@/features/staff-time/api'
 import { useTimeRequestCount } from '@/features/staff-time/requests-api'
@@ -43,7 +43,8 @@ export function AttentionCard({ storeId }: { storeId: string }) {
 
   const time = useTimeAttention(storeId, canTime)
   const deli = useDeliOverview(storeId, canDeli)
-  const transfers = useIncomingTransfersCount(storeId, canDocuments)
+  const transfers = useIncomingNotesCount(storeId, canDocuments)
+  const differences = useUnresolvedTransfersCount(storeId, canDocuments)
   const partners = useStorePartners(storeId, canPartners)
   const requests = useTimeRequestCount(storeId, canRequests)
 
@@ -89,14 +90,24 @@ export function AttentionCard({ storeId }: { storeId: string }) {
     )
   }
   if (canDocuments) {
-    items.push({
-      key: 'transfers',
-      label: 'Ruchy międzymagazynowe do wprowadzenia',
-      to: '/dokumenty/do-wprowadzenia',
-      icon: TruckIcon,
-      count: transfers.data ?? 0,
-      pending: transfers.isPending,
-    })
+    items.push(
+      {
+        key: 'transfers',
+        label: 'MM z innych sklepów do przyjęcia',
+        to: '/dokumenty/do-wprowadzenia',
+        icon: TruckIcon,
+        count: transfers.data ?? 0,
+        pending: transfers.isPending,
+      },
+      {
+        key: 'transfer-differences',
+        label: 'MM z różnicą do wyjaśnienia',
+        to: '/dokumenty/raport-mm?roznice=tak',
+        icon: TruckIcon,
+        count: differences.data ?? 0,
+        pending: differences.isPending,
+      },
+    )
   }
   if (canPartners) {
     items.push({

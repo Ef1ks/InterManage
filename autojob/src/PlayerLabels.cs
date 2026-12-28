@@ -12,8 +12,10 @@ namespace Intermanage.AutoJob;
 /// kolei, od najniższego; format z więcej niż limitem stron czeka, reszta idzie do druku (PDF zamykany, „Drukowanie
 /// przebiegło prawidłowo?” Tak, a gdy tabela po wydruku nie jest pusta, Powrót i ten sam format jeszcze raz). Potem „WG NOMENKLATURY” tylko
 /// dla formatów, które czekały: rejon od 0 do kolejnych końców (np. 10, 46, 99); za dużo stron = koniec zakresu w dół
-/// (połowa albo podany procent), po udanym mniejszym zakresie znowu do pełnego końca. Rejon, którego nie da się już
-/// podzielić, zostaje w raporcie do ręcznego wydruku. Tryb TEST niczego nie drukuje: wchodzi w format, czyta liczbę stron
+/// (połowa albo podany procent), po udanym mniejszym zakresie znowu do pełnego końca. Jeden rejon z za dużą liczbą stron
+/// dzielimy tak samo rodzinami, a jedną rodzinę podrodzinami, zawsze na prawdziwych numerach z nomenklatury sklepu
+/// (#NOMENKLATURA; rejon 1 ma rodziny 1-31 i 39: 1/99/99 → 1/16/99 → 1/8/99). Dopiero
+/// podrodzina, której nie da się podzielić, zostaje w raporcie do ręcznego wydruku. Tryb TEST niczego nie drukuje: wchodzi w format, czyta liczbę stron
 /// i wraca, jakby format był wydrukowany.
 /// </summary>
 sealed partial class Player
@@ -25,6 +27,8 @@ sealed partial class Player
     const string LabelsByNomenclature = "dtlBoites__ctl2_lkbBoite_LinkAviso";
     const string LabelsItmField = "txtZ1_ItmMin_TxtBox";
     const string LabelsNomenclatureEnd = "nclZ8_NomenclatureMax_LD1_TxtBox";
+    const string LabelsNomenclatureFamilyEnd = "nclZ8_NomenclatureMax_LD2_TxtBox";
+    const string LabelsNomenclatureSubfamilyEnd = "nclZ8_NomenclatureMax_LD3_TxtBox";
     const string LabelsNomenclatureStart = "nclZ7_NomenclatureMin_LD1_TxtBox";
     const string LabelsApprove = "btnB2_Valider_LnkBouton";
     const string LabelsDateFrom = "txdZ01_DateDebut_TxtBox";
@@ -48,8 +52,8 @@ sealed partial class Player
     /** Ponowne wejścia w ten sam format, gdy tabela po wydruku nie jest pusta: zabezpieczenie przed pętlą. */
     const int LabelsMaxReprints = 5;
     /** Zakresy nomenklatury w jednym makrze (każdy to wejście w Oczekuje i wszystkie formaty). */
-    const int LabelsMaxRanges = 30;
-    const int LabelsTestRanges = 6;
+    const int LabelsMaxRanges = 60;
+    const int LabelsTestRanges = 10;
 
     /// <summary>Koniec zakresu rejonów i o ile procent go zmniejszać, gdy któryś format ma za dużo stron.</summary>
     sealed class LabelsEnd
@@ -68,6 +72,9 @@ sealed partial class Player
         public int Printed;
         public int LockRetries = MercalysLockRetries;
         public string LastLock = "";
+        /** Sprawdzone zakresy nomenklatury i czy skończył się ich limit na jedno makro. */
+        public int Ranges;
+        public bool RangesOver;
     }
 
     /// <summary>"" albo opis problemu; summary to raport dla podsumowania makra.</summary>
@@ -121,56 +128,13 @@ sealed partial class Player
 
         // 2. Duże formaty po nomenklaturze: rejon 0..koniec, za dużo stron = mniejszy zakres, potem znowu pełny koniec.
         var left = new SortedSet<int>(big);
-        var done = -1; // rejony 0..done są wydrukowane we wszystkich formatach z left
-        var ranges = 0;
-        var maxRanges = run.Print ? LabelsMaxRanges : LabelsTestRanges;
+        var done = 0; // rejony 0..done są wydrukowane we wszystkich formatach z left; od 0, bo koniec 0 Mercalys zamienia na 99
         foreach (var target in ends)
         {
-            while (done < target.End && left.Count > 0)
-            {
-                var end = target.End;
-                while (true)
-                {
-                    if (++ranges > maxRanges)
-                    {
-                        run.Report.Append(run.Print ? "Za dużo zakresów nomenklatury w jednym makrze, reszta przy następnym.\n"
-                            : "Test kończy się po " + maxRanges + " zakresach nomenklatury.\n");
-                        return "";
-                    }
-                    problem = OpenLabelsBox(run, LabelsByNomenclature, LabelsNomenclatureEnd, out empty, end);
-                    if (problem != "")
-                        return problem;
-                    var tooBig = new SortedSet<int>();
-                    if (!empty)
-                    {
-                        var rangeEnd = end;
-                        problem = LabelFormats(run,
-                            (out bool none) => OpenLabelsBox(run, LabelsByNomenclature, LabelsNomenclatureEnd, out none, rangeEnd),
-                            left, "rejony 0-" + end, out tooBig);
-                        if (problem != "")
-                            return problem;
-                    }
-                    else
-                        run.Report.Append("Rejony 0-").Append(end).Append(": brak etykiet\n");
-                    if (tooBig.Count == 0)
-                    {
-                        done = end;
-                        break;
-                    }
-                    var next = ShrinkLabelEnd(end, done, target.Cut);
-                    if (next < 0)
-                    {
-                        // Jeden rejon ma za dużo stron: tego formatu nie da się podzielić rejonami.
-                        foreach (var format in tooBig)
-                            left.Remove(format);
-                        run.Report.Append("ZOSTAJE DO RĘCZNEGO WYDRUKU: format ").Append(string.Join(", ", tooBig))
-                            .Append(", rejon ").Append(end).Append(" ma ponad ").Append(run.MaxPages).Append(" stron\n");
-                        done = end;
-                        break;
-                    }
-                    end = next;
-                }
-            }
+            problem = SplitLabels(run, left, new int[0], done, target.End, target.Cut, null);
+            if (problem != "" || run.RangesOver)
+                return problem;
+            done = target.End;
         }
         if (left.Count > 0 && done < 99)
             run.Report.Append("Rejony powyżej ").Append(done).Append(" nie były sprawdzane (ostatni koniec zakresu w makrze).\n");
@@ -178,24 +142,131 @@ sealed partial class Player
     }
 
     /// <summary>
-    /// Mniejszy koniec zakresu nad już wydrukowanymi rejonami (0..done): połowa (10 → 5 → 3) albo o podany procent
-    /// (99 → 74 przy 25). -1, gdy zostaje jeden rejon i nie ma czego dzielić.
+    /// Drukuje formaty z left po kawałkach jednego poziomu nomenklatury: rejony (parent pusty), rodziny jednego rejonu
+    /// albo podrodziny jednej rodziny, od done do target. Za duży zakres kończy się na środkowym z prawdziwych numerów
+    /// (<see cref="LabelNumbers"/>), a pojedynczy numer dzielimy poziom niżej. Zakres zawsze zaczyna się od 0/0/0, bo
+    /// wcześniejsze etykiety są już wydrukowane. known: formaty, o których już wiadomo, że cały zakres jest dla nich za
+    /// duży. Format, którego nie da się podzielić, znika z left.
     /// </summary>
-    internal static int ShrinkLabelEnd(int end, int done, int cut)
+    string SplitLabels(LabelsRun run, SortedSet<int> left, int[] parent, int done, int target, int cut, SortedSet<int>? known)
     {
-        var low = Math.Max(done, 0);
-        var keep = (end - low) * (100 - cut) / 100.0;
-        var next = low + (int)(cut == 50 ? Math.Ceiling(keep) : Math.Floor(keep));
-        if (next >= end)
-            next = end - 1;
-        return next > done ? next : -1;
+        var maxRanges = run.Print ? LabelsMaxRanges : LabelsTestRanges;
+        var end = target;
+        while (done < target && left.Count > 0)
+        {
+            var tooBig = known;
+            known = null;
+            if (tooBig == null)
+            {
+                if (++run.Ranges > maxRanges)
+                {
+                    run.RangesOver = true;
+                    run.Report.Append(run.Print ? "Za dużo zakresów nomenklatury w jednym makrze, reszta przy następnym.\n"
+                        : "Test kończy się po " + maxRanges + " zakresach nomenklatury.\n");
+                    return "";
+                }
+                var path = parent.Concat(new[] { end }).ToArray();
+                var name = LabelRangeName(path);
+                var problem = OpenLabelsBox(run, LabelsByNomenclature, LabelsNomenclatureEnd, out var empty, path);
+                if (problem != "")
+                    return problem;
+                tooBig = new SortedSet<int>();
+                if (empty)
+                    run.Report.Append(name).Append(": brak etykiet\n");
+                else
+                {
+                    problem = LabelFormats(run,
+                        (out bool none) => OpenLabelsBox(run, LabelsByNomenclature, LabelsNomenclatureEnd, out none, path),
+                        left, name, out tooBig);
+                    if (problem != "")
+                        return problem;
+                }
+                if (tooBig.Count == 0)
+                {
+                    done = end;
+                    end = target;
+                    continue;
+                }
+            }
+            var numbers = LabelNumbers(labelNomenclature, parent, done, end);
+            if (numbers.Count > 1)
+            {
+                end = numbers[LabelsKeep(numbers.Count, cut) - 1];
+                continue;
+            }
+            var single = parent.Concat(numbers).ToArray();
+            if (single.Length < 3)
+            {
+                var problem = SplitLabels(run, left, single, 0, 99, 50, tooBig);
+                if (problem != "" || run.RangesOver)
+                    return problem;
+            }
+            else
+            {
+                foreach (var format in tooBig)
+                    left.Remove(format);
+                run.Report.Append("ZOSTAJE DO RĘCZNEGO WYDRUKU: format ").Append(string.Join(", ", tooBig))
+                    .Append(", nomenklatura ").Append(string.Join("/", single)).Append(" ma ponad ")
+                    .Append(run.MaxPages).Append(" stron\n");
+            }
+            done = numbers[0];
+            end = target;
+        }
+        return "";
+    }
+
+    static string LabelRangeName(int[] path) => path.Length switch
+    {
+        1 => "rejony 0-" + path[0],
+        2 => "rejon " + path[0] + ", rodziny 0-" + path[1],
+        _ => "rejon " + path[0] + ", rodzina " + path[1] + ", podrodziny 0-" + path[2],
+    };
+
+    /** Prawdziwe podrodziny sklepu (6 cyfr) z linii #NOMENKLATURA tego makra; puste = serwer ich nie podał. */
+    SortedSet<int> labelNomenclature = new();
+
+    /// <summary>
+    /// Linia „#NOMENKLATURA|010101-06,010201-14,…” (dokleja ją serwer z nomenklatury sklepu): podrodziny jednej rodziny
+    /// jako kolejne numery „od-do”. Bez linii pusty zbiór.
+    /// </summary>
+    internal static SortedSet<int> ParseLabelNomenclature(string macro)
+    {
+        var codes = new SortedSet<int>();
+        var line = Regex.Match(macro, @"^#NOMENKLATURA\|([\d,-]+)", RegexOptions.IgnoreCase | RegexOptions.Multiline);
+        foreach (Match part in Regex.Matches(line.Groups[1].Value, @"(\d{4})(\d\d)(?:-(\d\d))?"))
+        {
+            var last = Ahk.Int(part.Groups[part.Groups[3].Success ? 3 : 2].Value);
+            for (var number = Ahk.Int(part.Groups[2].Value); number <= last; number++)
+                codes.Add(Ahk.Int(part.Groups[1].Value) * 100 + number);
+        }
+        return codes;
+    }
+
+    /// <summary>
+    /// Numery rejonów, rodzin rejonu albo podrodzin rodziny (zależnie od parent) większe od done i najwyżej end. Gdy
+    /// nomenklatura żadnego nie zna (brak linii albo nowy numer w Mercalys), wszystkie kolejne liczby.
+    /// </summary>
+    internal static List<int> LabelNumbers(SortedSet<int> codes, int[] parent, int done, int end)
+    {
+        var numbers = codes.Select(code => new[] { code / 10000, code / 100 % 100, code % 100 })
+            .Where(code => code.Take(parent.Length).SequenceEqual(parent))
+            .Select(code => code[parent.Length]).Distinct().Where(number => number > done && number <= end)
+            .OrderBy(number => number).ToList();
+        return numbers.Count > 0 ? numbers : Enumerable.Range(done + 1, end - done).ToList();
+    }
+
+    /// <summary>Ile pierwszych numerów zostaje w mniejszym zakresie: połowa w górę albo o podany procent mniej.</summary>
+    internal static int LabelsKeep(int count, int cut)
+    {
+        var keep = count * (100 - cut) / 100.0;
+        return Math.Min(count - 1, Math.Max(1, (int)(cut == 50 ? Math.Ceiling(keep) : Math.Floor(keep))));
     }
 
     /// <summary>
     /// Oczekuje z menu, pole wyboru (ITM8 albo nomenklatura), Zatwierdź i ekran daty z formatem. Przy nomenklaturze rejon
-    /// od 0 do end (rodziny i podrodziny bez zmian). empty = Mercalys pokazał komunikat zamiast ekranu daty.
+    /// od 0 do end (rejon, rodzina, podrodzina; niepodane = 99). empty = Mercalys pokazał komunikat zamiast ekranu daty.
     /// </summary>
-    string OpenLabelsBox(LabelsRun run, string box, string field, out bool empty, int end = -1)
+    string OpenLabelsBox(LabelsRun run, string box, string field, out bool empty, int[]? end = null)
     {
         for (var attempt = 1; ; attempt++)
         {
@@ -222,7 +293,7 @@ sealed partial class Player
     }
 
     /// <summary>locked: Mercalys odrzucił wejście, bo tę operację przetwarza inny użytkownik (komunikat zamknięty).</summary>
-    string OpenLabelsBoxOnce(LabelsRun run, string box, string field, out bool empty, out bool locked, int end)
+    string OpenLabelsBoxOnce(LabelsRun run, string box, string field, out bool empty, out bool locked, int[]? end)
     {
         empty = false;
         locked = false;
@@ -249,12 +320,19 @@ sealed partial class Player
             problem = WebWait(run.Title, LabelsApprove, "", 10000);
         if (problem != "")
             return LockOr(run, problem, out locked);
-        if (end >= 0)
+        if (end != null)
         {
             Pause(500);
             problem = LabelsField(run.Title, LabelsNomenclatureStart, "0");
-            if (problem == "")
-                problem = LabelsField(run.Title, field, end.ToString(CultureInfo.InvariantCulture));
+            // Rodzina i podrodzina zawsze, bo Mercalys mógłby pamiętać poprzedni zakres; drugi obieg tylko sprawdza, czy
+            // wyjście z kolejnego pola nie zmieniło wcześniejszego.
+            var fields = new[] { field, LabelsNomenclatureFamilyEnd, LabelsNomenclatureSubfamilyEnd };
+            for (var i = 0; problem == "" && i < fields.Length * 2; i++)
+            {
+                var level = i % fields.Length;
+                problem = LabelsField(run.Title, fields[level],
+                    (level < end.Length ? end[level] : 99).ToString(CultureInfo.InvariantCulture));
+            }
             if (problem != "")
                 return LockOr(run, problem, out locked);
         }
