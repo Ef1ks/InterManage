@@ -1210,10 +1210,15 @@ public class AgentMacroService {
                         ? ProductFileMacro.files(job.getMacro()) : List.of());
     }
 
-    /** Treść dla komputera: wyjście z otwartej historii przenośnego, a inwentaryzacja sama jej używa. */
+    /** Treść dla komputera: wyjście z historii przenośnego po poprzednim makrze (inwentaryzacja sama jej używa). */
     private String macroFor(AgentMacroJob job) {
         String macro = contentFor(job);
-        return job.getKind() == AgentMacroKind.INVENTORY_LOAD ? macro : PortableHistory.leaveFirst(macro);
+        boolean historyOpen = job.getKind() != AgentMacroKind.INVENTORY_LOAD && jobs
+                .findFirstByStoreIdAndAgentIdAndIdNotAndStartedAtIsNotNullOrderByStartedAtDesc(job.getStore().getId(),
+                        job.getAgentId(), job.getId())
+                .filter(previous -> PortableHistory.leftBy(previous.getKind(), previous.getStatus()))
+                .isPresent();
+        return historyOpen ? PortableHistory.leaveFirst(macro) : macro;
     }
 
     /** Makro z oczekującymi etykietami dostaje aktualną nomenklaturę sklepu. */

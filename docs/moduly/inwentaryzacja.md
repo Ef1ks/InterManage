@@ -24,9 +24,9 @@ Strona `/inwentaryzacja` (menu Magazyn i dane, od 2026-12-27, V329): trwająca i
 - **Znacznik pliku** (`InventoryFile.station`): losowe `IM……` w nazwie, po nim makro znajduje wiersz w historii przenośnego.
 - Numer, którego Mercalys nie zna, nie wypełnia daty: makro kończy z opisem i niczego nie wczytuje.
 - Otwarte okno Przenośnego z tą samą inwenturą jest używane dalej, z inną makro je zamyka.
-- Po wczytaniu makro celowo zostaje w historii przenośnego: następna lista rusza od razu. Z otwartej historii wychodzą inne makra na swoim początku (`PortableHistory`, patrz `agent-sklepu.md`).
+- Po wczytaniu makro celowo zostaje w historii przenośnego: następna lista rusza od razu. Z otwartej historii wychodzi następne makro na tym komputerze, na swoim początku (`PortableHistory`, patrz `agent-sklepu.md`).
 - W sklepie działa jedno makro inwentaryzacji naraz, także gdy są dwa komputery.
-- **Czeka na pierwszy test na Mercalys** (2026-12-27).
+- Wczytanie z wydrukiem działa na Mercalys (10024, 2026-12-28).
 
 ## Kolektor (1.20.0)
 

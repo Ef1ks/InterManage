@@ -38,6 +38,7 @@ public final class ProtocolMacro {
     private static final int PAGE_TIMEOUT_MS = 30000;
     /** Agent zapisuje plik chwilę po zleceniu (dysk sieciowy bywa wolniejszy). */
     private static final int FILE_TIMEOUT_MS = 60000;
+    private static final int FIRST_CLICK_TIMEOUT_MS = 10000;
     /** Opracowanie dużego protokołu. */
     private static final int WORK_TIMEOUT_MS = 180000;
     private static final int PDF_TIMEOUT_MS = 60000;
@@ -64,6 +65,8 @@ public final class ProtocolMacro {
     private static final String CLOSE_TEXT = "zatwierdzi";
     private static final String PRINT_OK_TEXT = "poprawny";
 
+    private static final String AGAIN = "menu-jeszcze-raz";
+    private static final String FORM = "protokol";
     private static final String MISSING = "brak-pliku";
     private static final String DONE = "koniec";
 
@@ -126,6 +129,13 @@ public final class ProtocolMacro {
                 ReportSaveMacro.OPEN_LINE,
                 "WEBENSURE|" + WINDOW + "|" + PROTOCOL_MENU_ITEM + "|" + STOCK_TAB,
                 "WEBCLICK|" + WINDOW + "|" + PROTOCOL_MENU_ITEM,
+                // Panel otwarty nad ekranem (historia przenośnego) łyka pierwszy klik w menu i tylko się zamyka.
+                "WEBIFSEEN|" + WINDOW + "|" + TYPE_FIELD + "|" + AGAIN + "|" + FIRST_CLICK_TIMEOUT_MS,
+                "WEBGOTO|" + FORM,
+                "LABEL|" + AGAIN,
+                "WEBENSURE|" + WINDOW + "|" + PROTOCOL_MENU_ITEM + "|" + STOCK_TAB,
+                "WEBCLICK|" + WINDOW + "|" + PROTOCOL_MENU_ITEM,
+                "LABEL|" + FORM,
                 "WEBWAIT|" + WINDOW + "|" + TYPE_FIELD + "||" + PAGE_TIMEOUT_MS,
                 "WEBKEY|" + WINDOW + "|" + TYPE_FIELD + "|^a" + type + "{Enter}",
                 "SLEEP|" + AFTER_CONFIRM_SLEEP_MS,
