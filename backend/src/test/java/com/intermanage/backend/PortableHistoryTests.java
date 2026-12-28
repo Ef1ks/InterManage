@@ -9,6 +9,8 @@ import org.junit.jupiter.api.Test;
 
 import com.intermanage.backend.agent.component.PortableHistory;
 import com.intermanage.backend.agent.component.ProtocolMacro;
+import com.intermanage.backend.agent.entity.AgentMacroKind;
+import com.intermanage.backend.agent.entity.AgentMacroStatus;
 
 class PortableHistoryTests {
 
@@ -23,7 +25,6 @@ class PortableHistoryTests {
 
         int open = lines.indexOf(OPEN);
         int left = lines.indexOf("LABEL|historia-zamknieta");
-        assertThat(lines.get(open + 1)).isEqualTo("WEBIFSEEN|Mercalys|btnRetourHisto_LnkBouton|historia-zamknieta|700");
         assertThat(lines.subList(open, left).stream().filter(line -> line.startsWith("WEBCLICK|"))).containsExactly(
                 "WEBCLICK|Mercalys|mnTp_ARTICLE", "WEBCLICK|Mercalys|mnTp_ARTICLE",
                 "WEBCLICK|Mercalys|mnTv_ARTICLE_ar-e001_FicheArticle",
@@ -31,6 +32,15 @@ class PortableHistoryTests {
         // Reszta makra bez zmian.
         assertThat(lines.subList(0, open + 1)).isEqualTo(before.subList(0, open + 1));
         assertThat(lines.subList(left + 1, lines.size())).isEqualTo(before.subList(open + 1, before.size()));
+    }
+
+    @Test
+    void historyStaysAfterInventoryAndInterruptedMacrosOnly() {
+        assertThat(PortableHistory.leftBy(AgentMacroKind.INVENTORY_LOAD, AgentMacroStatus.DONE)).isTrue();
+        assertThat(PortableHistory.leftBy(AgentMacroKind.INVENTORY_LOAD, AgentMacroStatus.FAILED)).isTrue();
+        assertThat(PortableHistory.leftBy(AgentMacroKind.PROTOCOL, AgentMacroStatus.FAILED)).isTrue();
+        assertThat(PortableHistory.leftBy(AgentMacroKind.PROTOCOL, AgentMacroStatus.DONE)).isFalse();
+        assertThat(PortableHistory.leftBy(AgentMacroKind.PENDING_LABELS, AgentMacroStatus.FAILED)).isFalse();
     }
 
     @Test

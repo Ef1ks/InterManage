@@ -285,6 +285,31 @@ class AgentMacroIntegrationTests {
         resume(job).andExpect(status().isConflict());
     }
 
+    /** Inwentaryzacja zostawia otwartą historię: wychodzi z niej tylko następne makro na tym samym komputerze. */
+    @Test
+    void macroAfterInventoryLeavesOpenHistoryFirst() throws Exception {
+        String deliveryId = uploadDelivery();
+        String kasa = addAgent("Kasa");
+        String first = startedCollect(kasa, deliveryId);
+        assertThat(first).doesNotContain("mnTp_ARTICLE\r\nSLEEP|1500");
+        jdbc.update("update agent_macro_jobs set kind = 'INVENTORY_LOAD' where store_id = ?::uuid", storeId);
+        assertThat(startedCollect(kasa, deliveryId)).contains("WINOPEN|Mercalys ahk_exe Mercalys.exe\r\n"
+                + "WEBIFSEEN|Mercalys|mnTp_ARTICLE|historia-zamknieta|5000\r\nWEBCLICK|Mercalys|mnTp_ARTICLE\r\n");
+        assertThat(startedCollect(kasa, deliveryId)).isEqualTo(first);
+    }
+
+    /** Treść „Zbierz brakujące ITM8” wydana komputerowi; makro kończy się od razu. */
+    private String startedCollect(String kasa, String deliveryId) throws Exception {
+        poll(kasa, 900, false, true);
+        String job = JsonPath.read(collect(deliveryId).andExpect(jsonPath("$.status").value("OFFERED"))
+                .andReturn().getResponse().getContentAsString(), "$.id");
+        String macro = JsonPath.read(agentPost(kasa, "/macro-jobs/" + job + "/start", "").andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(), "$.macro");
+        agentPost(kasa, "/macro-jobs/" + job + "/finish", "{\"ok\":true,\"message\":\"\",\"codes\":[]}")
+                .andExpect(status().isNoContent());
+        return macro;
+    }
+
     @Test
     void meaCodeWithoutFileInMercalysStaysOnList() throws Exception {
         uploadDelivery();
