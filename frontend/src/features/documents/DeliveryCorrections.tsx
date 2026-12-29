@@ -20,6 +20,7 @@ import {
 } from '@/features/documents/format'
 import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
 import { storeLabel } from '@/features/stores/current-store'
+import { transferPaths } from '@/features/transfers/paths'
 import { ApiError } from '@/lib/api'
 import type { CorrectionCandidate, CorrectionCommonArticle, Document, DocumentSummary } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -48,10 +49,7 @@ function ReceiptOf({ transfer }: { transfer: NonNullable<Document['transferRecei
       </h3>
       <Card className="flex-row flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 tabular-nums">
         <PackageIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-        <Link
-          to={documentPaths.incomingTransfer(transfer.id)}
-          className="min-w-0 flex-1 font-medium underline-offset-4 hover:underline"
-        >
+        <Link to={transferPaths.panel} className="min-w-0 flex-1 font-medium underline-offset-4 hover:underline">
           {transfer.number}
         </Link>
       </Card>

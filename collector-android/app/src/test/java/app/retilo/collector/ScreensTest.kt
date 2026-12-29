@@ -119,6 +119,18 @@ class ScreensTest {
         assertEquals(1, rule.onAllNodesWithText("· wysłane", substring = true).fetchSemanticsNodes().size)
     }
 
+    /** MM pyta o sklep, a po wysłaniu lista jest zamknięta. */
+    @Test fun mm() = run("x") {
+        pair(); tap("Listy"); scan("5906660548089"); type("3"); tap("Dodaj")
+        tap("Wyślij"); tap("Protokół"); tap("MM"); shot("x1-sklep")
+        tap("10024 Nowa Sól"); shot("x2-wydruk"); tap("Drukuj 1 kopię")
+        rule.waitUntil(5_000) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            rule.onAllNodesWithText("Lista wysłana").fetchSemanticsNodes().isNotEmpty()
+        }
+        shot("x3-wyslana"); scan("59012344"); shot("x4-nowa")
+    }
+
     @Test fun promocje() = run("m") {
         pair(); tap("Promocje"); shot("m1-puste")
         scan("5012345678902"); shot("m2-cena")

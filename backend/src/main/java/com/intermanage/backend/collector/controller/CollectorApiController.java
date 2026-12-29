@@ -32,6 +32,7 @@ import com.intermanage.backend.collector.service.CollectorListService;
 import com.intermanage.backend.collector.service.CollectorLogService;
 import com.intermanage.backend.collector.service.CollectorNightSyncService;
 import com.intermanage.backend.collector.service.CollectorPromotionService;
+import com.intermanage.backend.collector.service.CollectorTransferService;
 import com.intermanage.backend.collector.service.StoreCollectorService;
 import com.intermanage.backend.collector.service.StorePrinterService;
 import com.intermanage.backend.collector.service.StoreCollectorService.CollectorContext;
@@ -42,6 +43,7 @@ import com.intermanage.backend.inventory.service.InventoryLoadService;
 import com.intermanage.backend.inventory.service.StoreInventoryService;
 import com.intermanage.backend.store.entity.ProtocolKind;
 import com.intermanage.backend.shelf.service.ShelfCollectorService;
+import com.intermanage.backend.store.entity.Store;
 
 /**
  * API kolektora (Windows CE {@code collector/} i Android {@code collector-android/}): bez logowania i CSRF (wyjątek w {@code SecurityConfig}), kolektor
@@ -50,17 +52,20 @@ import com.intermanage.backend.shelf.service.ShelfCollectorService;
  *
  * <pre>
  * POST /api/collector/pair     code, device, version (formularz) → key, store, storeName, name, time
- * GET  /api/collector/status   → time, catalog (wersja danych), printers (wersja listy drukarek), night (noce z łączeniem
+ * GET  /api/collector/status   → time, catalog (wersja danych), printers (wersja listy drukarek), tstores (wersja
+ *                                listy sklepów do MM, pusto = nie ma żadnego), night (noce z łączeniem
  *                                od 22:00 do 5:00, RRRRMMDD-RRRRMMDD albo pusto), store, storeName, name, shelf (daty
  *                                ważności włączone: 1|0, kolektor od 1.16.0 nie pyta już /shelf/status), shelfv (wersja
  *                                danych dat ważności, pusto gdy wyłączone: kolektor od 1.16.0 pobiera /shelf/data tylko
  *                                po jej zmianie), check (co ile
  *                                minut kolektor na podstawce sprawdza serwer, od 1.16.0)
  * GET  /api/collector/printers → printers (wersja), count, printer.N.mac|name|model|pin (drukarki Bluetooth sklepu)
+ * GET  /api/collector/transfer-stores → tstores (wersja), count, store.N.number|name (sklepy, na które można zrobić MM)
  * GET  /api/collector/catalog  → plik kartoteki spakowany zlib; nagłówki X-Catalog-Version, X-Catalog-Size, X-Catalog-Sha256
  * POST /api/collector/synced   version (formularz): kolektor zapisał dane tej wersji
  * POST /api/collector/log      log (formularz): dziennik kolektora do sprawdzenia zdalnie
- * POST /api/collector/lists   id, started, name, output (1-6 protokół, order, inventory; opcjonalnie), lines: lista;
+ * POST /api/collector/lists   id, started, name, output (1-6 protokół, order, inventory; opcjonalnie), target (numer
+ *                             sklepu przy MM, output=6), lines: lista;
  *                             ta sama drugi raz jest pomijana, z output od razu plik do kolejki plików sklepu → output=ok|opis
  * POST /api/collector/promotions id, started, start, macro (1 = ustaw makrem), lines: promocje → macro=ok|opis
  * GET  /api/collector/program  → version, files i przy każdym pliku .size i .sha256 (nowa wersja programu)
@@ -103,12 +108,15 @@ public class CollectorApiController {
     private final ProtocolMacroService protocolMacros;
     private final InventoryLoadService inventoryLoads;
     private final StoreInventoryService inventories;
+    private final CollectorTransferService transfers;
 
     public CollectorApiController(StoreCollectorService collectors, CollectorCatalogService catalog,
             CollectorProgram program, CollectorListService lists, CollectorPromotionService promotions,
             StorePrinterService printers, CollectorLogService logs, CollectorFileService files,
             CollectorNightSyncService nights, ShelfCollectorService shelf, ProtocolMacroService protocolMacros,
-            InventoryLoadService inventoryLoads, StoreInventoryService inventories) {
+            InventoryLoadService inventoryLoads, StoreInventoryService inventories,
+            CollectorTransferService transfers) {
+        this.transfers = transfers;
         this.inventoryLoads = inventoryLoads;
         this.inventories = inventories;
         this.protocolMacros = protocolMacros;
@@ -141,6 +149,7 @@ public class CollectorApiController {
         Map<String, String> values = describe(collector);
         values.put("catalog", catalog.version(collector.storeId()));
         values.put("printers", printers.version(collector.storeId()));
+        values.put("tstores", CollectorTransferService.version(transfers.targets(collector.storeId())));
         values.put("night", nights.forCollector(collector.storeId()));
         // Trwająca inwentura na ekran trybu inwentaryzacji (numer i nazwa; pusta = żadna nie trwa).
         values.put("inventory", inventories.label(collector.storeId()));
@@ -169,6 +178,24 @@ public class CollectorApiController {
             values.put(prefix + "name", printer.name());
             values.put(prefix + "model", printer.model());
             values.put(prefix + "pin", printer.pin());
+        }
+        return text(values);
+    }
+
+    /** Sklepy na pytanie „Na jaki sklep?” przy MM; kolektor pobiera listę po zmianie jej wersji w {@code /status}. */
+    @GetMapping("/transfer-stores")
+    public ResponseEntity<String> transferStores(
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @RequestHeader(value = VERSION_HEADER, required = false) String version) {
+        CollectorContext collector = collector(authorization, version);
+        List<Store> list = transfers.targets(collector.storeId());
+        Map<String, String> values = describe(collector);
+        values.put("tstores", CollectorTransferService.version(list));
+        values.put("count", String.valueOf(list.size()));
+        for (int i = 0; i < list.size(); i++) {
+            String prefix = "store." + (i + 1) + ".";
+            values.put(prefix + "number", list.get(i).getNumber());
+            values.put(prefix + "name", list.get(i).getName());
         }
         return text(values);
     }
@@ -215,7 +242,8 @@ public class CollectorApiController {
             @RequestHeader(value = VERSION_HEADER, required = false) String programVersion,
             @RequestParam UUID id, @RequestParam(required = false) String started,
             @RequestParam(required = false) String name, @RequestParam(required = false) String output,
-            @RequestParam(required = false) String print, @RequestParam String lines) {
+            @RequestParam(required = false) String print, @RequestParam(required = false) String target,
+            @RequestParam String lines) {
         CollectorContext collector = collector(authorization, programVersion);
         // Co zrobić z listy od razu: 1-6 protokół (numer pliku PROTO), order = zamówienie, inventory = inwentaryzacja.
         ProtocolKind protocol = null;
@@ -229,7 +257,9 @@ public class CollectorApiController {
         }
         lists.receive(collector, id, started, name, lines);
         Map<String, String> values = describe(collector);
-        if (protocol != null || file != null) {
+        if (protocol == ProtocolKind.TRANSFER) {
+            values.putAll(transfer(collector, id, target, print));
+        } else if (protocol != null || file != null) {
             // Lista jest już przyjęta: błąd pliku (np. protokół wyłączony w sklepie) nie może cofnąć wysyłki, bo kolektor
             // ponawiałby ją bez końca; dostaje opis, a plik da się zrobić w Danych z kolektorów.
             String outcome;
@@ -260,6 +290,25 @@ public class CollectorApiController {
             }
         }
         return text(values);
+    }
+
+    /** MM ma zawsze komplet plików i makro; {@code output} mówi, co trzeba dokończyć w aplikacji. */
+    private Map<String, String> transfer(CollectorContext collector, UUID listId, String target, String print) {
+        String outcome;
+        try {
+            int copies = print == null || print.isBlank() ? 0 : Integer.parseInt(print.strip());
+            outcome = transfers.fromCollector(collector, listId, target, copies);
+        } catch (NumberFormatException e) {
+            outcome = "nieznana liczba kopii";
+        } catch (ApiException e) {
+            outcome = e.getMessage();
+        }
+        Map<String, String> values = new LinkedHashMap<>();
+        values.put("output", outcome.replaceAll("\\s+", " "));
+        if (print != null && !print.isBlank()) {
+            values.put("macro", values.get("output"));
+        }
+        return values;
     }
 
     private String protocolMacro(CollectorContext collector, String fileName, String print) {

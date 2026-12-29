@@ -39,6 +39,8 @@ export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    /** Cała odpowiedź błędu, np. `existing` przy MM, która jest już w Mercalys. */
+    readonly problem: Record<string, unknown> = {},
   ) {
     super(message)
   }
@@ -201,7 +203,11 @@ export async function api<T>(
       setToken(null)
       onUnauthorized?.()
     }
-    throw new ApiError(await problemMessage(response, hadToken), response.status)
+    const problem = (await response
+      .clone()
+      .json()
+      .catch(() => ({}))) as Record<string, unknown> | null
+    throw new ApiError(await problemMessage(response, hadToken), response.status, problem ?? {})
   }
   if (response.status === 204) return undefined as T
   return (await response.json()) as T

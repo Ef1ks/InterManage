@@ -29,6 +29,7 @@ export type PermissionCategory =
   | 'DELIVERY_INTAKE'
   | 'SUPPLIER_OFFERS'
   | 'ASSISTANT'
+  | 'TRANSFERS'
 
 /**
  * Kategorie, które są narzędziem z własną stroną (DASHBOARD to tylko zawartość pulpitu, CHAT to zarządzanie czatem,
@@ -69,6 +70,8 @@ export type Me = {
   storePermissions: Record<string, Permissions>
   /** Ranga konta w sklepie (id sklepu → nazwa rangi). */
   storeRoles: Record<string, string>
+  /** Sklepy, w których konto jest Aderonem (właściciel wszystkie). */
+  adminStores?: string[]
   /** Sklepy, w których konto zleca zadania. */
   taskAssignStores: string[]
   /** Sklepy z włączoną mapą sklepu i datami ważności (włącza właściciel). */
@@ -6338,8 +6341,20 @@ export type InventoryDetails = {
   files: CollectorFile[]
 }
 
+/** Ręczna zmiana policzonej ilości; {@code before} puste: artykuł nie był policzony. */
+export type InventoryCorrection = {
+  id: string
+  before: number | null
+  after: number
+  change: number
+  createdAt: string
+  createdBy: string
+}
+
 export type InventoryArticles = {
   items: {
+    /** ITM8, a bez niego EAN; wskazuje artykuł przy zmianie ilości. */
+    code: string
     ean: string
     itm8: string | null
     name: string
@@ -6352,11 +6367,34 @@ export type InventoryArticles = {
     /** W cenie zakupu netto; puste bez ceny w kartotece. */
     differenceValue: number | null
     parts: { fileId: string; quantity: number }[]
+    corrections: InventoryCorrection[]
   }[]
   total: number
   /** Wszystkie pasujące do filtrów, nie tylko wczytana część. */
   summary: { shortCount: number; shortValue: number; overCount: number; overValue: number; netValue: number }
 }
+
+/** Ile artykułów ze stanem na plusie albo na minusie jest policzonych. */
+export type InventoryProgressPart = { counted: number; total: number }
+
+export type InventoryProgressGroup = {
+  /** Puste: artykuły bez nomenklatury. */
+  code: string | null
+  name: string
+  part: InventoryProgressPart
+  groups: InventoryProgressGroup[]
+}
+
+export type InventoryProgress = {
+  all: InventoryProgressPart
+  onStock: InventoryProgressPart
+  negative: InventoryProgressPart
+  groups: InventoryProgressGroup[]
+}
+
+type InventoryFilterOption = { value: string; label: string; count: number }
+
+export type InventoryFilterOptions = { brands: InventoryFilterOption[]; suppliers: InventoryFilterOption[] }
 
 /** Wynik rejonu albo rodziny; brak i nadwyżka tylko z policzonych. */
 export type InventoryNomenclature = {

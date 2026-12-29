@@ -11,6 +11,7 @@ import java.util.Map;
 
 import org.springframework.stereotype.Component;
 
+import com.intermanage.backend.common.component.PdfBarcodes;
 import com.intermanage.backend.common.component.PdfFonts;
 import com.intermanage.backend.common.component.PdfPageFooter;
 import com.intermanage.backend.common.component.StoreTime;
@@ -25,6 +26,7 @@ import com.lowagie.text.Paragraph;
 import com.lowagie.text.Phrase;
 import com.lowagie.text.Rectangle;
 import com.lowagie.text.pdf.BaseFont;
+import com.lowagie.text.pdf.PdfContentByte;
 import com.lowagie.text.pdf.PdfPCell;
 import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
@@ -32,7 +34,8 @@ import com.lowagie.text.pdf.PdfWriter;
 /**
  * Wydruk listy artykułów: wybrane kolumny w wybranej kolejności, przy grupowaniu belki rejonów, rodzin i podrodzin z
  * liczbą artykułów i wartością stanu. Wąska lista idzie pionowo, szeroka poziomo, a przy wielu kolumnach czcionka
- * maleje. Bez artykułów (same podsumowania) belki są jedynymi wierszami.
+ * maleje; kod kreskowy zachowuje swoją szerokość, żeby czytnik go odczytał. Bez artykułów (same podsumowania) belki
+ * są jedynymi wierszami.
  */
 @Component
 public class ArticleListPdf {
@@ -78,7 +81,8 @@ public class ArticleListPdf {
             document.addCreator("Intermanage");
             document.open();
             document.add(header(report, filters));
-            document.add(withArticles ? articles(report, columns, items, depth, size)
+            document.add(withArticles ? articles(report, columns, items, depth, size, document.right() - document.left(),
+                    writer.getDirectContent())
                     : summary(report, depth));
             document.close();
         } catch (DocumentException e) {
@@ -105,12 +109,8 @@ public class ArticleListPdf {
     }
 
     private PdfPTable articles(ArticleListReport report, List<ArticleListColumn> columns, List<Item> items, int depth,
-            float size) throws DocumentException {
-        float[] widths = new float[columns.size()];
-        for (int index = 0; index < columns.size(); index++) {
-            widths[index] = columns.get(index).pdfWidth();
-        }
-        PdfPTable table = new PdfPTable(widths);
+            float size, float pageWidth, PdfContentByte canvas) throws DocumentException {
+        PdfPTable table = new PdfPTable(widths(columns, pageWidth));
         table.setWidthPercentage(100);
         table.setHeaderRows(1);
         for (ArticleListColumn column : columns) {
@@ -139,6 +139,10 @@ public class ArticleListPdf {
                 }
             }
             for (ArticleListColumn column : columns) {
+                if (column == ArticleListColumn.EAN) {
+                    table.addCell(cell(PdfBarcodes.ean(canvas, item.ean())));
+                    continue;
+                }
                 PdfPCell cell = cell(new Phrase(column.format(item), font(regular, size, INK)));
                 if (column.numeric()) {
                     cell.setHorizontalAlignment(Element.ALIGN_RIGHT);
@@ -147,6 +151,19 @@ public class ArticleListPdf {
             }
         }
         return table;
+    }
+
+    /** Szerokości w punktach: kod kreskowy zawsze swoją, pozostałe kolumny dzielą resztę kartki. */
+    private static float[] widths(List<ArticleListColumn> columns, float pageWidth) {
+        float fixed = columns.contains(ArticleListColumn.EAN) ? ArticleListColumn.EAN.pdfWidth() : 0;
+        float others = (float) columns.stream().mapToDouble(ArticleListColumn::pdfWidth).sum() - fixed;
+        float scale = others > 0 ? (pageWidth - fixed) / others : 1;
+        float[] widths = new float[columns.size()];
+        for (int index = 0; index < widths.length; index++) {
+            ArticleListColumn column = columns.get(index);
+            widths[index] = column == ArticleListColumn.EAN ? fixed : column.pdfWidth() * scale;
+        }
+        return widths;
     }
 
     private PdfPTable summary(ArticleListReport report, int depth) throws DocumentException {

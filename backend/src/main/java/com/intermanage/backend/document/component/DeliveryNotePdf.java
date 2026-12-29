@@ -23,6 +23,7 @@ import java.util.stream.Stream;
 
 import org.springframework.stereotype.Component;
 
+import com.intermanage.backend.common.component.PdfBarcodes;
 import com.intermanage.backend.common.component.PdfFonts;
 import com.intermanage.backend.common.component.PdfPageFooter;
 import com.intermanage.backend.document.dto.CorrectedDelivery.CorrectedLine;
@@ -37,6 +38,7 @@ import com.lowagie.text.PageSize;
 import com.lowagie.text.Phrase;
 import com.lowagie.text.Rectangle;
 import com.lowagie.text.pdf.BaseFont;
+import com.lowagie.text.pdf.PdfContentByte;
 import com.lowagie.text.pdf.PdfPCell;
 import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
@@ -91,7 +93,7 @@ public class DeliveryNotePdf {
 
             writeHeader(document, note);
             writeTitle(document, note, bon);
-            document.add(linesTable(note.corrected().lines()));
+            document.add(linesTable(note.corrected().lines(), writer.getDirectContent()));
             writeTotals(document, note.corrected().lines());
             writeValuations(document, note.corrected().lines());
             writeRegions(document, note);
@@ -172,7 +174,7 @@ public class DeliveryNotePdf {
         document.add(title);
     }
 
-    private PdfPTable linesTable(List<CorrectedLine> lines) {
+    private PdfPTable linesTable(List<CorrectedLine> lines, PdfContentByte canvas) {
         List<Column> columns = List.of(
                 new Column("Lp.", 5, Element.ALIGN_RIGHT, line -> String.valueOf(line.lineNumber())),
                 new Column("Artykuł", 39, Element.ALIGN_LEFT, null),
@@ -206,13 +208,13 @@ public class DeliveryNotePdf {
                     phrase = new Phrase();
                     phrase.add(new Phrase((line.corrected() ? "* " : "") + Objects.toString(line.name(), "–"),
                             font(line.corrected() ? bold : regular, 8, INK)));
-                    phrase.add(new Phrase("\n" + Stream.of(line.ean(), line.itm8()).filter(Objects::nonNull)
-                            .collect(Collectors.joining(" · ")), font(regular, 6.5f, MUTED)));
+                    phrase.add(new Phrase("\n" + Objects.toString(line.itm8(), ""), font(regular, 6.5f, MUTED)));
                     if (line.corrected()) {
                         phrase.add(new Phrase("\n" + (line.originalQuantity() == null ? "dopisane korektą"
                                 : "przed korektą: ilość " + quantity(line.originalQuantity()) + ", wartość "
                                         + money(line.originalPurchaseValue())), font(regular, 6.5f, MUTED)));
                     }
+                    PdfBarcodes.addEan(phrase, canvas, line.ean());
                 } else {
                     phrase = new Phrase(column.value().apply(line), font(regular, 8, INK));
                 }

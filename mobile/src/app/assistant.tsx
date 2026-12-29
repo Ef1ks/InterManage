@@ -255,12 +255,8 @@ function AssistantChat({ storeId, opened }: { storeId: string; opened: string | 
   const [menuOpen, setMenuOpen] = useState(false)
   const canEdit = !!me && (me.owner || me.permissions.DATA_ENTRY === 'EDIT')
   const canUse = !!me && (me.owner || !!me.permissions.DATA_ENTRY)
-  // Jak w API MM: Wprowadzanie danych albo Zamówienie garmażu.
-  const canEditNotes = canEdit || me?.permissions.DELI_ORDERS === 'EDIT'
-  // Przyjąć MM z innego sklepu może też osoba od Dokumentów.
-  const canReceiveNotes = canEditNotes || me?.permissions.DOCUMENTS === 'EDIT'
-  const canSeeNotes =
-    !!me && (me.owner || !!me.permissions.DATA_ENTRY || !!me.permissions.DELI_ORDERS || !!me.permissions.DOCUMENTS)
+  const canEditNotes = !!me && (me.owner || me.permissions.TRANSFERS === 'EDIT')
+  const canSeeNotes = !!me && (me.owner || !!me.permissions.TRANSFERS)
 
   // Aplikacja była zamknięta w trakcie odpowiedzi: numer pytania został w telefonie, reszta jest na serwerze.
   useEffect(() => {
@@ -375,7 +371,6 @@ function AssistantChat({ storeId, opened }: { storeId: string; opened: string | 
     () => ({
       storeId,
       canEdit: canEditNotes,
-      canReceive: canReceiveNotes,
       copies,
       setCopies: (value) => {
         setCopies(value)
@@ -393,7 +388,7 @@ function AssistantChat({ storeId, opened }: { storeId: string; opened: string | 
         input.current?.focus()
       },
     }),
-    [storeId, canEditNotes, canReceiveNotes, copies, messages],
+    [storeId, canEditNotes, copies, messages],
   )
 
   const nextSteps = useMemo(

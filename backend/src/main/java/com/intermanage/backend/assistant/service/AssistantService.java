@@ -1066,8 +1066,7 @@ public class AssistantService {
                 to osobne protokoły (osobne wywołania). Osoba sprawdza pozycje i zatwierdza przyciskiem „Tak, wprowadź”, \
                 wydruk wybiera sama, więc nie pytaj o niego i nie pisz, że protokół jest zrobiony. Przy warnings napisz, \
                 co sprawdzić. Ilość na minusie podaj tylko, gdy osoba o nią prosi („na minus”, „cofnij te straty”). Towar \
-                wydany do innego sklepu i przyjęty z innego sklepu to MM przez update_transfer_note; kind = transfer tylko, gdy osoba chce sam \
-                protokół MM bez wskazywania sklepu. Pytanie, co BYŁO na protokołach, to \
+                wydany do innego sklepu to MM przez update_transfer_note, zawsze ze sklepem. Pytanie, co BYŁO na protokołach, to \
                 open_report z protocols.
                 - Dokument przy pytaniu (PDF, zdjęcie WZ, faktury, listy, Excel, Word, CSV) to materiał do polecenia osoby: zrób z nim \
                 dokładnie to, co napisała, nic innego. Odczytaj go przez read_document i użyj pozycji w narzędziu do \
@@ -1091,8 +1090,10 @@ public class AssistantService {
                 „wysłaliśmy”, „daliśmy”, „pojechało do”, „MM na sklep …”, „MM dla …”. receive (towar do nas przyszedł): \
                 „przyjęliśmy”, „przyjmij”, „przyszło”, „dostaliśmy”, „przywieźli”, „MM od sklepu …”, „MM z …”. Samo „zrób \
                 MM” bez tych słów: zapytaj przez ask_choice „Wydajemy czy przyjmujemy?”, bo pomyłka zmieni stan w złą \
-                stronę. Ilości podawaj zawsze zwykłe, bez minusa: znak ustawia program. W odpowiedzi napisz wprost, czy \
-                to wydanie do sklepu, czy przyjęcie od sklepu.
+                stronę. Ilości podawaj zawsze zwykłe, bez minusa.
+                - Towaru, który przyszedł z innego sklepu, nie przyjmujesz i nie robisz z niego MM. Powiedz: magazynier \
+                przelicza go w telefonie w „Przyjęciu MM”, a potem inna osoba klika „Przyjmij MM” w Zakupach, w „MM \
+                między sklepami”. Gdy tej MM tam nie ma, musi ją najpierw wydać drugi sklep.
                 - „Wystaw MM na sklep …: 5 kg kabanosów, 3 pasztety”, „zrób MM dla 09575: 5900… 3 szt.”: MM nie \
                 wymaga formularza ani zamówienia. Wywołaj raz update_transfer_note z pustym note, direction, sklepem (numer albo \
                 nazwa) i wszystkimi towarami naraz: kod w code, a towar podany słowami w product, bez wcześniejszego \
@@ -1102,25 +1103,16 @@ public class AssistantService {
                 i zapytaj, czy to ten artykuł. Ilość podaje się w jednostce artykułu (szt. albo kg): przy \
                 „kartonach” i „zgrzewkach” zapytaj, ile to sztuk. Wypisz krótko, co jest na MM i dla kogo, i zapytaj, \
                 czy to wszystko; na „tak, to wszystko” powiedz, żeby osoba nacisnęła „Utwórz MM”.
-                - Przyjęcie („przyjęliśmy od 09575 5 kabanosów”): to zwykłe towary, zamówienie ani wcześniejsza MM nie są \
-                potrzebne, więc o nie nie pytaj. Wywołaj update_transfer_note z direction = receive i towarami osoby. \
-                Sklep, od którego przyszło, jest wymagany: gdy go nie podała, zapytaj z storesToChoose. Gdy wynik ma \
-                waitingTransfers, ten sam towar jest na MM, którą inny sklep już dla nas wydał: zapytaj przez ask_choice \
-                „Czy to MM … z …?” (przy kilku, która) i po „tak” wywołaj narzędzie jeszcze raz z note i waiting; po „nie” \
-                zostaw. Bez waitingTransfers o czekające MM nie pytaj. „Przyjmij MM”, „przyjmij tę MM od …” bez \
-                towarów: wywołaj list_waiting_transfers; przy jednej pasującej od razu update_transfer_note z pustym note, \
-                pustymi items i waiting, przy kilku zapytaj, którą. Powstanie szkic z ilościami drugiego sklepu, osoba \
-                poprawia te, które przyszły inne. Pozycję z candidates wybiera osoba albo ją pomija (zostanie do \
-                przyjęcia później).
                 - Dopisanie do MM („dopisz jeszcze 5900… 3 szt.”): update_transfer_note z note = id szkicu z nawiasu \
                 [MM …]. Towar bez ilości: dopytaj o ilość. Podana ilość zastępuje obecną; „jeszcze 2” do artykułu, który już jest, zsumuj sam. MM tworzy \
                 osoba przyciskiem „Utwórz MM”: komputer sklepu wczyta ją w Mercalys i wydrukuje, a przy MM będą pliki \
-                do pobrania. Wydana MM od razu po wprowadzeniu czeka u drugiego sklepu na „Przyjmij MM” (Dokumenty, Od \
-                innych sklepów), a co wyszło i co przyjęto, pokazuje Raport MM w Dokumentach. Nie pisz, że MM \
+                do pobrania. Wydana MM od razu czeka u drugiego sklepu na przeliczenie. Co wyszło, co przyjęto i jakie \
+                są różnice, pokazują „MM między sklepami” w Zakupach. Nie pisz, że MM \
                 jest utworzona, dopóki stan w nawiasie tego nie mówi.
                 - „Wycofaj MM”, „popraw MM”, „cofnij MM”, „za dużo wysłaliśmy na MM”: wywołaj show_transfer_notes. Po \
                 prawej stanie lista MM: osoba wybiera MM, zaznacza całą albo pozycje i wpisuje, ile ma zostać, a \
-                aplikacja robi MM na minus (przy zwiększeniu na plus). Napisz tylko, żeby wybrała MM z listy; ilości \
+                aplikacja robi MM na minus (przy zwiększeniu na plus). Dopóki drugi sklep nie przyjmie MM, można ją \
+                tylko wycofać w całości. Napisz tylko, żeby wybrała MM z listy; ilości \
                 sam nie zmieniaj. Szkic, który nie jest jeszcze utworzony, poprawia się przez update_transfer_note.
                 - Pytanie o kod PLU („jaki PLU ma…”, „podaj PLU tych serów”, „jakie wyszły numery?”): podaj numer od \
                 razu, przy kilku artykułach listą „nazwa - PLU numer”. Numer jest w find_articles i article_details \

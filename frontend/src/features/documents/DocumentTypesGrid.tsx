@@ -4,11 +4,12 @@ import { Link } from 'react-router'
 
 import { FullPageMessage } from '@/components/FullPageMessage'
 import { Button } from '@/components/ui/button'
+import { useCan } from '@/features/auth/api'
 import { useDocumentsOverview } from '@/features/documents/api'
 import { DOCUMENT_ICONS, FALLBACK_ICON } from '@/features/documents/document-icons'
 import { countFormat, documentPaths, documentsWord, formatDocumentDate } from '@/features/documents/format'
-import { IncomingTransfersNotice } from '@/features/documents/IncomingTransfers'
 import { StaleDataNotice } from '@/features/documents/StaleDataNotice'
+import { transferPaths } from '@/features/transfers/paths'
 import type { DocumentTypeSummary } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
@@ -37,6 +38,7 @@ function typeSections(types: DocumentTypeSummary[]) {
 /** Wejście do modułu: kafelki typów dokumentów w sekcjach, dopiero w kafelku lista dokumentów tego typu. */
 export function DocumentTypesGrid({ storeId }: { storeId: string }) {
   const { data, isPending, isError, refetch } = useDocumentsOverview(storeId)
+  const seesTransfers = useCan('TRANSFERS')
 
   if (isError) {
     return (
@@ -51,7 +53,6 @@ export function DocumentTypesGrid({ storeId }: { storeId: string }) {
   return (
     <>
       {data && <StaleDataNotice generatedAt={data.lastReportGeneratedAt} />}
-      <IncomingTransfersNotice storeId={storeId} />
       <div className="space-y-8">
         {isPending
           ? GROUPS.map(({ title, codes }) => (
@@ -68,9 +69,10 @@ export function DocumentTypesGrid({ storeId }: { storeId: string }) {
                 key={title}
                 title={title}
                 action={
+                  seesTransfers &&
                   types.some(({ code }) => code === 'MM') && (
-                    <Button variant="outline" render={<Link to={documentPaths.transferReport} />}>
-                      Raport MM
+                    <Button variant="outline" render={<Link to={transferPaths.panel} />}>
+                      MM między sklepami
                     </Button>
                   )
                 }

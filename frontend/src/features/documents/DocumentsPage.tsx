@@ -1,18 +1,13 @@
-import { Navigate, Route, Routes } from 'react-router'
+import { Navigate, Route, Routes, useLocation, useParams } from 'react-router'
 
 import { FullPageMessage } from '@/components/FullPageMessage'
 import { PageHeader } from '@/components/PageHeader'
 import { DocumentDetail } from '@/features/documents/DocumentDetail'
 import { DocumentsList } from '@/features/documents/DocumentsList'
 import { DocumentTypesGrid } from '@/features/documents/DocumentTypesGrid'
-import {
-  IncomingNoteDetail,
-  IncomingTransferDetail,
-  IncomingTransfersPage,
-} from '@/features/documents/IncomingTransfers'
-import { TransferReportPage } from '@/features/documents/TransferReportPage'
 import { documentPaths } from '@/features/documents/format'
 import { storeLabel, useCurrentStore } from '@/features/stores/current-store'
+import { transferPaths } from '@/features/transfers/paths'
 import type { StoreSummary } from '@/lib/types'
 
 /**
@@ -33,20 +28,25 @@ export function DocumentsPage() {
 }
 
 function StoreDocuments({ store }: { store: StoreSummary }) {
+  const { search } = useLocation()
   return (
     <>
       <PageHeader title="Dokumenty" description={storeLabel(store)} />
       <Routes>
         <Route index element={<DocumentTypesGrid storeId={store.id} />} />
-        {/* Ruchy międzymagazynowe innych sklepów; stała ścieżka wygrywa z ":type". */}
-        <Route path="do-wprowadzenia" element={<IncomingTransfersPage storeId={store.id} />} />
-        <Route path="do-wprowadzenia/:transferId" element={<IncomingTransferDetail storeId={store.id} />} />
-        <Route path="do-wprowadzenia/mm/:noteId" element={<IncomingNoteDetail storeId={store.id} />} />
-        <Route path="raport-mm" element={<TransferReportPage storeId={store.id} />} />
+        {/* MM innych sklepów są w Zakupach; stare adresy (zakładki, zadania) prowadzą tam. */}
+        <Route path="do-wprowadzenia/mm/:id" element={<MovedNote />} />
+        <Route path="do-wprowadzenia/*" element={<Navigate to={transferPaths.panel} replace />} />
+        <Route path="raport-mm" element={<Navigate to={transferPaths.report + search} replace />} />
         <Route path=":type" element={<DocumentsList storeId={store.id} />} />
         <Route path=":type/:documentId" element={<DocumentDetail storeId={store.id} />} />
         <Route path="*" element={<Navigate to={documentPaths.overview} replace />} />
       </Routes>
     </>
   )
+}
+
+function MovedNote() {
+  const { id = '' } = useParams()
+  return <Navigate to={transferPaths.movement({ noteId: id, documentId: null, receiptId: null })} replace />
 }

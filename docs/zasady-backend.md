@@ -11,3 +11,7 @@
 - **Numer sklepu z raportu porównujemy bez zer wiodących** (`Store.hasNumber`, `Store.sameNumber`; raporty sklepu 09575 podają 9575), nigdy przez `equals` z `store.getNumber()`.
 - **Numer sklepu z nagłówka raportu jest wymagany** przy imporcie listy promocji, raportu dokumentów i inwentury (bez niego 400, inny sklep 409; sprawdzone na prawdziwych plikach w `ReportStoreNumberRealFileTests` i `StocktakeRealFileTests`). Kartoteka, multikody, dostawcy, sprzedaż, nomenklatura i cadencier jeszcze przyjmują raport bez odczytanego numeru: wymóg dołożyć dopiero po sprawdzeniu parsera na prawdziwym pliku, żeby nie zablokować codziennych importów.
 - **Aktualność danych z raportów:** każdy import zapisuje datę wygenerowania raportu (`report_generated_at`). Raport jest aktualny tylko w dniu wygenerowania; inaczej pokazujemy „Nieaktualne · wymaga wgrania” (`components/ReportFreshness`, `lib/report-freshness.ts`).
+
+## EAN na wydrukach PDF
+
+Na każdym wydruku EAN artykułu to kod kreskowy z małymi cyframi pod spodem (od 29.12.2026), nigdy same cyfry: w kolumnie `PdfBarcodes.ean` (szerokość `EAN_COLUMN_WIDTH`), pod nazwą artykułu `PdfBarcodes.addEan`. Wspólny wydruk tabel (`ReportTablePdf`) robi to sam dla kolumny o nagłówku „EAN”. Wyjątki: wizualizacja faktury KSeF i kolumna „EAN (same cyfry)” wybierana przy listach z kolektora.

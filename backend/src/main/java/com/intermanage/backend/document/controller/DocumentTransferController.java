@@ -23,16 +23,13 @@ import org.springframework.web.bind.annotation.RestController;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.document.dto.CorrectionCandidate;
 import com.intermanage.backend.document.dto.DocumentResponse;
-import com.intermanage.backend.document.dto.EnteredRequest;
 import com.intermanage.backend.document.dto.IncomingTransfer;
 import com.intermanage.backend.document.dto.IncomingTransfers;
 import com.intermanage.backend.document.dto.LinkDocumentRequest;
-import com.intermanage.backend.document.dto.ReceiveTransferRequest;
 import com.intermanage.backend.document.dto.SetTransferTargetRequest;
 import com.intermanage.backend.document.service.DocumentPrintService;
 import com.intermanage.backend.document.service.DocumentService;
 import com.intermanage.backend.document.service.DocumentTransferService;
-import com.intermanage.backend.document.service.DocumentTransferService.ExportFile;
 
 import jakarta.validation.Valid;
 
@@ -100,27 +97,6 @@ public class DocumentTransferController {
         return transferService.incomingTransfer(storeId, id);
     }
 
-    /** Ilości, które naprawdę przyjechały; zapis oznacza dokument jako wprowadzony. */
-    @PostMapping("/incoming-transfers/{id}/receive")
-    @PreAuthorize(EDIT)
-    public IncomingTransfer receive(@PathVariable UUID storeId, @PathVariable UUID id,
-            @Valid @RequestBody ReceiveTransferRequest request, @AuthenticationPrincipal AppUserPrincipal principal) {
-        return transferService.receive(storeId, id, request.items(), principal.getId());
-    }
-
-    /** Plik przyjęcia w przyjętych ilościach: {@code proto} (PROTO6, .Traite0) albo {@code xlsx}. */
-    @GetMapping("/incoming-transfers/{id}/export/{format}")
-    @PreAuthorize(VIEW)
-    public ResponseEntity<byte[]> export(@PathVariable UUID storeId, @PathVariable UUID id,
-            @PathVariable String format, @AuthenticationPrincipal AppUserPrincipal principal) {
-        ExportFile file = transferService.export(storeId, id, format, principal.getUsername());
-        return ResponseEntity.ok()
-                .header(HttpHeaders.CONTENT_DISPOSITION,
-                        ContentDisposition.attachment().filename(file.fileName(), StandardCharsets.UTF_8).build().toString())
-                .contentType(MediaType.parseMediaType(file.contentType()))
-                .body(file.content());
-    }
-
     /** Wydruk przyjęcia ({@code pdf} albo {@code xlsx}): dokument w przyjętych ilościach, z rozbiciem na nomenklaturę. */
     @GetMapping("/incoming-transfers/{id}/print/{format}")
     @PreAuthorize(VIEW)
@@ -158,11 +134,5 @@ public class DocumentTransferController {
         return transferService.detachReceipt(storeId, id, principal.getId());
     }
 
-    /** Oznacza dokument jako wprowadzony w tym sklepie albo cofa oznaczenie. */
-    @PutMapping("/incoming-transfers/{id}/entered")
-    @PreAuthorize(EDIT)
-    public IncomingTransfer markEntered(@PathVariable UUID storeId, @PathVariable UUID id,
-            @RequestBody EnteredRequest request, @AuthenticationPrincipal AppUserPrincipal principal) {
-        return transferService.markEntered(storeId, id, request.entered(), principal.getId());
-    }
+
 }

@@ -298,7 +298,7 @@ public class TopSalesService {
     }
 
     /** Marka bez wielkości liter i nadmiarowych spacji; pusta, gdy jej nie ma. */
-    static String brandKey(String brand) {
+    public static String brandKey(String brand) {
         return brand == null ? "" : brand.trim().replaceAll("\\s+", " ").toUpperCase(Locale.ROOT);
     }
 

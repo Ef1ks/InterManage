@@ -628,7 +628,7 @@ export function useTransferTarget(storeId: string, typeCode: string, id: string)
   }
 }
 
-/** Ruchy międzymagazynowe innych sklepów wskazane dla tego sklepu w Dokumentach; lista jest w transfers-api. */
+/** Ruchy międzymagazynowe innych sklepów wskazane dla tego sklepu; lista jest w panelu MM (features/transfers). */
 const incomingKey = (storeId: string) => ['stores', storeId, 'incoming-transfers'] as const
 const incomingPath = (storeId: string) => `/stores/${storeId}/incoming-transfers`
 
@@ -670,29 +670,6 @@ export function useTransferReceipt(storeId: string, id: string) {
   }
 }
 
-/** Oznacza dokument jako wprowadzony w tym sklepie albo cofa oznaczenie. */
-export function useMarkTransferEntered(storeId: string, id: string) {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: (entered: boolean) =>
-      api<IncomingTransfer>(`${incomingPath(storeId)}/${id}/entered`, { method: 'PUT', json: { entered } }),
-    onSuccess: (transfer) => queryClient.setQueryData([...incomingKey(storeId), id], transfer),
-  })
-}
-
-/** Ilości, które naprawdę przyjechały; zapis oznacza dokument jako wprowadzony. */
-export function useReceiveTransfer(storeId: string, id: string) {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: (items: { lineId: string; quantity: number }[]) =>
-      api<IncomingTransfer>(`${incomingPath(storeId)}/${id}/receive`, { method: 'POST', json: { items } }),
-    onSuccess: (transfer) => queryClient.setQueryData([...incomingKey(storeId), id], transfer),
-  })
-}
-
-/** Plik przyjęcia w przyjętych ilościach: PROTO6 (.Traite0) dla programu sklepu albo Excel. */
+/** Dokument z cenami i nomenklaturą w przyjętych ilościach, do wydruku. */
 export const incomingTransferPrintPath = (storeId: string, id: string, format: 'pdf' | 'xlsx') =>
   `${incomingPath(storeId)}/${id}/print/${format}`
-
-export const incomingTransferExportPath = (storeId: string, id: string, format: 'proto' | 'xlsx') =>
-  `${incomingPath(storeId)}/${id}/export/${format}`

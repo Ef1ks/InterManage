@@ -44,7 +44,8 @@ class H(BaseHTTPRequestHandler):
         print(s.command,p,s.headers.get("X-Collector-Version"),json.dumps(f,ensure_ascii=False)[:600],flush=True)
         d=f"time={datetime.datetime.now():%Y%m%d%H%M%S}\nstore=06713\nstoreName=Intermarché Wzorowo\nname=Kolektor 1\n"
         if p=="/pair": return s.out(d+"key=imk_test\n") if f.get("code")=="12345678" else s.out(json.dumps({"detail":"Kod jest zły albo wygasł. Nowy kod jest w retilo: Kolektory, Urządzenia."}),403,"application/problem+json")
-        if p=="/status": return s.out(d+f"catalog={VER}\nprinters=p1\nnight=\ninventory=48 Zimowa\nshelf=1\nshelfv=s1\ncheck=30\n")
+        if p=="/status": return s.out(d+f"catalog={VER}\nprinters=p1\nnight=\ninventory=48 Zimowa\nshelf=1\nshelfv=s1\ncheck=30\ntstores=t1\n")
+        if p=="/transfer-stores": return s.out(d+"tstores=t1\ncount=2\nstore.1.number=09575\nstore.1.name=Zielona Góra\nstore.2.number=10024\nstore.2.name=Nowa Sól\n")
         if p=="/printers": return s.out(d+"printers=p1\ncount=2\nprinter.1.mac=AC3FA4000001\nprinter.1.name=Zebra biuro\nprinter.1.model=QLn220\nprinter.1.pin=\nprinter.2.mac=AC3FA4000002\nprinter.2.name=Zebra nabiał\nprinter.2.model=ZQ520\nprinter.2.pin=\n")
         if p=="/catalog": return s.out(zlib.compress(CAT),ct="application/octet-stream",X_Catalog_Version=VER,X_Catalog_Size=len(CAT),X_Catalog_Sha256=hashlib.sha256(CAT).hexdigest())
         if p=="/lists": return s.out(d+("output=ok\n" if f.get("output") else "")+("macro=ok\n" if f.get("print") else ""))

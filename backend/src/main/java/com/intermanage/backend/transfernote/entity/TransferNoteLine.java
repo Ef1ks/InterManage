@@ -6,11 +6,16 @@ import java.util.UUID;
 
 import org.hibernate.annotations.UuidGenerator;
 
+import com.intermanage.backend.auth.entity.AppUser;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
 /** Linia MM z aplikacji (opis kolumn w V316). Usunięcie to znacznik {@code removedAt}. */
@@ -43,6 +48,9 @@ public class TransferNoteLine {
 
     @Column(length = 255)
     private String name;
+
+    @Column(length = 100)
+    private String brand;
 
     @Column(length = 20)
     private String unit;
@@ -78,6 +86,20 @@ public class TransferNoteLine {
     @Column(name = "source_ean", length = 14)
     private String sourceEan;
 
+    /** Ile policzył magazynier; {@code quantity} mogło zostać potem poprawione na komputerze. */
+    @Column(name = "counted_quantity", precision = 10, scale = 3, updatable = false)
+    private BigDecimal countedQuantity;
+
+    @Column(name = "count_note", length = 300, updatable = false)
+    private String countNote;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "changed_by")
+    private AppUser changedBy;
+
+    @Column(name = "changed_at")
+    private Instant changedAt;
+
     @Column(name = "removed_at")
     private Instant removedAt;
 
@@ -95,11 +117,17 @@ public class TransferNoteLine {
         this.readNote = cut(readNote, 500);
     }
 
-    public void article(String newItm8, String newEan, String newName, String newUnit, BigDecimal newUnitNet,
-            BigDecimal newVatPercent) {
+    /** Linia przygotowana przed zapisaniem MM. */
+    public void note(UUID id) {
+        noteId = id;
+    }
+
+    public void article(String newItm8, String newEan, String newName, String newBrand, String newUnit,
+            BigDecimal newUnitNet, BigDecimal newVatPercent) {
         itm8 = newItm8;
         ean = newEan;
         name = cut(newName, 255);
+        brand = cut(newBrand, 100);
         unit = cut(newUnit, 20);
         unitNet = newUnitNet;
         vatPercent = newVatPercent;
@@ -111,6 +139,23 @@ public class TransferNoteLine {
         sourceItm8 = issuedItm8;
         sourceEan = issuedEan;
         orderedQuantity = issued;
+    }
+
+    /** Artykuł drugiego sklepu; ilość do porównania zostaje. */
+    public void sourceArticle(String otherItm8, String otherEan) {
+        sourceItm8 = otherItm8;
+        sourceEan = otherEan;
+    }
+
+    /** Wynik liczenia magazyniera. */
+    public void counted(BigDecimal value, String note) {
+        countedQuantity = value;
+        countNote = cut(note, 300);
+    }
+
+    public void changed(AppUser by) {
+        changedBy = by;
+        changedAt = Instant.now();
     }
 
     public void candidates(String json) {
@@ -171,6 +216,26 @@ public class TransferNoteLine {
 
     public String getName() {
         return name;
+    }
+
+    public String getBrand() {
+        return brand;
+    }
+
+    public BigDecimal getCountedQuantity() {
+        return countedQuantity;
+    }
+
+    public String getCountNote() {
+        return countNote;
+    }
+
+    public AppUser getChangedBy() {
+        return changedBy;
+    }
+
+    public Instant getChangedAt() {
+        return changedAt;
     }
 
     public String getUnit() {

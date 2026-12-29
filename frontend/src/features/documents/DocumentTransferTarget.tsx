@@ -41,8 +41,8 @@ export function TransferTargetBadge({ document }: { document: DocumentSummary })
 }
 
 /**
- * Ruch międzymagazynowy dla sklepu z tym samym NIP-em: sklep docelowy widzi go w Dokumentach jako dokument do
- * wprowadzenia u siebie. Cofnięcie niczego nie kasuje - toast pozwala od razu przywrócić.
+ * Ruch międzymagazynowy dla sklepu z tym samym NIP-em: sklep docelowy dostaje go w „MM między sklepami”
+ * do przeliczenia. Cofnięcie niczego nie kasuje - toast pozwala od razu przywrócić.
  */
 export function DocumentTransferTargetSection({ storeId, document }: { storeId: string; document: Document }) {
   const canEdit = useCan('DOCUMENTS', 'EDIT')
@@ -107,7 +107,7 @@ export function DocumentTransferTargetSection({ storeId, document }: { storeId: 
             <h3 id="transfer-target" className="font-semibold">
               Dla którego sklepu jest ten dokument?
             </h3>
-            <p className="text-muted-foreground">Wskaż sklep, a zobaczy tę MM w Dokumentach i kliknie „Przyjmij MM”.</p>
+            <p className="text-muted-foreground">Wskaż sklep, a dostanie tę MM do przeliczenia i przyjęcia.</p>
           </div>
           <Button onClick={() => setOpen(true)}>
             <StoreIcon />
@@ -128,7 +128,7 @@ export function DocumentTransferTargetSection({ storeId, document }: { storeId: 
                   onSuccess: (saved) => {
                     toast.success(
                       saved.transferTarget
-                        ? `${storeLabel(saved.transferTarget.store)} zobaczy MM do przyjęcia`
+                        ? `${storeLabel(saved.transferTarget.store)} dostał MM do przeliczenia`
                         : 'Zapisano',
                     )
                     setOpen(false)

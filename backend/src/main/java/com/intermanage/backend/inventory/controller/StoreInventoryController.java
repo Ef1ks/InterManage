@@ -11,6 +11,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -119,6 +120,38 @@ public class StoreInventoryController {
     @PreAuthorize(VIEW)
     public List<InventoryDtos.NomenclatureResult> nomenclatures(@PathVariable UUID storeId, @PathVariable UUID id) {
         return service.nomenclatures(storeId, id);
+    }
+
+    /** Ile artykułów ze stanem na plusie albo na minusie jest policzonych, w całym sklepie i w nomenklaturach. */
+    @GetMapping("/{id}/progress")
+    @PreAuthorize(VIEW)
+    public InventoryDtos.Progress progress(@PathVariable UUID storeId, @PathVariable UUID id) {
+        return service.progress(storeId, id);
+    }
+
+    /** Marki i ostatni dostawcy do filtrów różnic. */
+    @GetMapping("/{id}/filter-options")
+    @PreAuthorize(VIEW)
+    public InventoryDtos.FilterOptions filterOptions(@PathVariable UUID storeId, @PathVariable UUID id) {
+        return service.filterOptions(storeId, id);
+    }
+
+    /** Ręczna zmiana policzonej ilości; w Mercalys poprawia ją człowiek. */
+    @PostMapping("/{id}/corrections")
+    @PreAuthorize(EDIT)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void correct(@PathVariable UUID storeId, @PathVariable UUID id,
+            @Valid @RequestBody InventoryDtos.CorrectionRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        service.correct(storeId, id, request, principal.getId());
+    }
+
+    @DeleteMapping("/{id}/corrections/{correctionId}")
+    @PreAuthorize(EDIT)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void undoCorrection(@PathVariable UUID storeId, @PathVariable UUID id, @PathVariable UUID correctionId,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        service.undoCorrection(storeId, id, correctionId, principal.getId());
     }
 
     /** Zatrzymuje stany na ostatnim raporcie kartoteki, bez czekania na raport z wybranego dnia. */

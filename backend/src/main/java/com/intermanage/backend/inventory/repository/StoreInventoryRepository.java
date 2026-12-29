@@ -6,9 +6,12 @@ import java.util.UUID;
 
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 
 import com.intermanage.backend.inventory.entity.StoreInventory;
+
+import jakarta.persistence.LockModeType;
 
 public interface StoreInventoryRepository extends JpaRepository<StoreInventory, UUID> {
 
@@ -20,4 +23,8 @@ public interface StoreInventoryRepository extends JpaRepository<StoreInventory, 
 
     @Query("select i from StoreInventory i where i.storeId = :storeId and i.closedAt is null")
     Optional<StoreInventory> findOpen(UUID storeId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select i from StoreInventory i where i.id = :id")
+    Optional<StoreInventory> lock(UUID id);
 }

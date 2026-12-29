@@ -14,6 +14,8 @@ namespace Intermanage.Collector
     {
         public const string Order = "order";
         public const string Inventory = "inventory";
+        /// <summary>MM: przed wysyłką program pyta, na jaki sklep (od 1.22.0).</summary>
+        public const string Transfer = "6";
 
         public static readonly string[] Protocols = { "Likwidacje", "Potrzeby sklepu", "Reklama", "Darowizna",
             "Reprezentacja", "MM" };
@@ -38,6 +40,21 @@ namespace Intermanage.Collector
             }
             return "Plik " + output;
         }
+    }
+
+    /// <summary>Sklep, na który można zrobić MM: numer dla serwera i nazwa dla człowieka.</summary>
+    internal class TransferStore
+    {
+        public readonly string Number;
+        public readonly string Name;
+
+        public TransferStore(string number, string name)
+        {
+            Number = number;
+            Name = name;
+        }
+
+        public string Label { get { return (Number + " " + Name).TrimEnd(); } }
     }
 
     /// <summary>Pozycja listy na kolektorze (protokół albo promocja), z tym, co z niej już wysłano.</summary>
@@ -656,6 +673,7 @@ namespace Intermanage.Collector
         private DateTime removed = DateTime.MinValue;
         private bool inventory;
         private bool counted;
+        private bool transferred;
         private bool failed;
 
         public ProtocolStore(string listKey)
@@ -685,10 +703,13 @@ namespace Intermanage.Collector
         public bool Inventory { get { return inventory; } }
 
         /// <summary>
-        /// Wysłana jako inwentaryzacja: zamknięta, bo do Mercalys wchodzi raz, a dopisana ilość policzyłaby towar drugi
-        /// raz. Dalsze liczenie idzie na nową listę.
+        /// Wysłana jako inwentaryzacja albo MM: zamknięta, bo do Mercalys wchodzi raz, a dopisana ilość policzyłaby towar
+        /// drugi raz. Dalszy towar idzie na nową listę.
         /// </summary>
         public bool Locked { get { return counted; } }
+
+        /// <summary>„inwentaryzacja” albo „MM”: czym poszła zamknięta lista.</summary>
+        public string LockedAs { get { return transferred ? "MM" : "inwentaryzacja"; } }
 
         /// <summary>Ostatnia wysyłka doszła, ale plik albo makro nie ruszyło (powód w {@link #LastNote}).</summary>
         public bool LastFailed { get { return failed; } }
@@ -836,6 +857,7 @@ namespace Intermanage.Collector
                 number = listNumber;
                 inventory = forInventory;
                 counted = false;
+                transferred = false;
                 name = "";
                 created = DateTime.Now;
                 removed = DateTime.MinValue;
@@ -860,11 +882,12 @@ namespace Intermanage.Collector
         /// Wysyłka zmian z nazwą listy z tej chwili. {@code output} (ListOutputs: 1-6 protokół, zamówienie,
         /// inwentaryzacja) = serwer od razu robi z niej plik na komputer sklepu; pusty = sama lista. {@code print}
         /// (od 1.17.0 z protokołem, od 1.20.0 z inwentaryzacją): liczba kopii wydruku, 0 = bez; do Mercalys od razu
-        /// wprowadza go komputer sklepu; pusty = sam plik. Inwentaryzacja to zawsze cała lista i tylko raz.
+        /// wprowadza go komputer sklepu; pusty = sam plik. Inwentaryzacja i MM to zawsze cała lista i tylko raz.
+        /// {@code store}: sklep, na który idzie MM (od 1.22.0), przy pozostałych null.
         /// </summary>
-        public void PrepareSend(string output, string print)
+        public void PrepareSend(string output, string print, TransferStore store)
         {
-            if (output == ListOutputs.Inventory)
+            if (output == ListOutputs.Inventory || output == ListOutputs.Transfer)
             {
                 lock (gate)
                 {
@@ -877,6 +900,7 @@ namespace Intermanage.Collector
                         return;
                     }
                     counted = true;
+                    transferred = output == ListOutputs.Transfer;
                 }
             }
             Dictionary<string, string> extra = new Dictionary<string, string>();
@@ -888,6 +912,11 @@ namespace Intermanage.Collector
             if (print.Length > 0)
             {
                 extra["print"] = print;
+            }
+            if (store != null)
+            {
+                extra["target"] = store.Number;
+                extra["targetName"] = store.Label;
             }
             PrepareSend(extra);
         }
@@ -923,6 +952,10 @@ namespace Intermanage.Collector
             {
                 counted = value == "1";
             }
+            else if (field == "transferred")
+            {
+                transferred = value == "1";
+            }
             else if (field == "created")
             {
                 created = Stamp(value);
@@ -939,6 +972,7 @@ namespace Intermanage.Collector
             writer.WriteLine("number=" + number);
             writer.WriteLine("inventory=" + (inventory ? "1" : ""));
             writer.WriteLine("counted=" + (counted ? "1" : ""));
+            writer.WriteLine("transferred=" + (transferred ? "1" : ""));
             writer.WriteLine("created=" + Stamp(created));
             writer.WriteLine("removed=" + Stamp(removed));
         }
@@ -1005,6 +1039,7 @@ namespace Intermanage.Collector
                 if (lines.Count == 0)
                 {
                     counted = false;
+                    transferred = false;
                 }
                 ProtocolLine line = Find(added);
                 if (line == null)
@@ -1065,13 +1100,24 @@ namespace Intermanage.Collector
         {
             string output = Pairs.Get(header, "output");
             string print = Pairs.Get(header, "print");
+            string target = Pairs.Get(header, "target");
             Dictionary<string, string> answer = Http.Text("POST", "/api/collector/lists", "id=" + id + "&started="
                 + startedAt + "&name=" + Http.Encode(Pairs.Get(header, "name"))
                 + (output.Length > 0 ? "&output=" + output : "")
-                + (print.Length > 0 ? "&print=" + print : "") + "&lines=" + Http.Encode(body));
+                + (print.Length > 0 ? "&print=" + print : "")
+                + (target.Length > 0 ? "&target=" + Http.Encode(target) : "") + "&lines=" + Http.Encode(body));
             string outcome = Pairs.Get(answer, "output");
             string macro = Pairs.Get(answer, "macro");
             failed = output.Length > 0 && (outcome != "ok" || (macro.Length > 0 && macro != "ok"));
+            if (output == ListOutputs.Transfer)
+            {
+                string store = Pairs.Get(header, "targetName");
+                note = outcome == "ok"
+                    ? "MM" + (store.Length > 0 ? " na " + store : "") + ": komputer sklepu utworzy ją w Mercalys"
+                        + (print == "0" ? "." : " i wydrukuje.") + " Drugi sklep już ją widzi."
+                    : "MM jeszcze nie ruszyła: " + outcome.TrimEnd('.') + ".";
+                return;
+            }
             if (output == ListOutputs.Inventory && outcome == "ok" && macro.Length > 0)
             {
                 // Bez makra plik nie idzie na komputer sklepu: czeka w retilo, aż ktoś go wgra.

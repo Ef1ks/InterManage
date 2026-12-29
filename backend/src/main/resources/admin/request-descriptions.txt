@@ -371,6 +371,7 @@ GET ~/chat/candidates | Osoby do nowej rozmowy
 POST /pair | Kolektor: parowanie @user
 GET /status | Kolektor: stan @auto
 GET /printers | Kolektor: drukarki @auto
+GET /transfer-stores | Kolektor: sklepy do MM @auto
 GET /catalog | Kolektor: kartoteka @auto
 POST /synced | Kolektor: kartoteka wczytana @auto
 POST /log | Kolektor: wysłanie dziennika @user
@@ -412,6 +413,10 @@ GET /{id}/articles | Różnice inwentury
 GET /{id}/articles/pdf | Wydruk różnic inwentury
 GET /{id}/nomenclatures | Wynik inwentury według nomenklatury
 POST /{id}/freeze | Zatrzymanie stanów inwentury
+GET /{id}/progress | Postęp liczenia inwentury
+GET /{id}/filter-options | Marki i dostawcy do filtrów inwentury
+POST /{id}/corrections | Ręczna zmiana policzonej ilości
+DELETE /{id}/corrections/{correctionId} | Cofnięcie zmiany policzonej ilości
 
 == Listy z kolektora | ~/collector-lists
 GET | Listy
@@ -419,6 +424,7 @@ GET /count | Licznik list w menu @auto
 GET /details | Zawartość list
 POST /protocols/{kind} | Protokół z list
 POST /protocols/{kind}/saved | Protokół zapisany
+POST /transfer | MM z list dla innego sklepu
 POST /order/saved | Zamówienie z list zapisane
 DELETE /{listId}/protocols/{protocolId} | Cofnięcie protokołu
 GET /export/xlsx | Listy w Excelu
@@ -712,13 +718,10 @@ POST ~/imports/documents/uploads/{uploadId} | Import raportu dokumentów (plik w
 GET | Lista przyjęć MM
 GET /count | Licznik przyjęć MM w menu @auto
 GET /{id} | Przyjęcie MM
-POST /{id}/receive | Zapis przyjętych ilości
-GET /{id}/export/{format} | Pobranie pliku przyjęcia
 GET /{id}/print/{format} | Wydruk przyjęcia
 GET /{id}/receipt/candidates | Dokumenty potwierdzające przyjęcie
 POST /{id}/receipt | Przypięcie dokumentu przyjęcia
 DELETE /{id}/receipt | Odpięcie dokumentu przyjęcia
-PUT /{id}/entered | Oznaczenie jako wprowadzone
 
 == Do pobrania | /api/downloads
 GET | Lista programów
@@ -1482,23 +1485,39 @@ POST /{id}/retry | Ponowienie protokołu z asystenta
 POST /{id}/cancel | Anulowanie protokołu z asystenta
 POST /{id}/restore | Przywrócenie protokołu z asystenta
 
-== MM z asystenta | ~/transfer-notes
-GET /incoming | MM z innych sklepów: do przyjęcia, w trakcie i przyjęte
-GET /incoming/count | Licznik MM do przyjęcia w menu @auto
+== MM między sklepami | ~/transfer-notes
+GET /board | Panel MM między sklepami
+GET /board/counts | Liczniki MM w menu @auto
+POST /issue | Utworzenie MM dla sklepu (pliki i makro na komputerze sklepu)
+GET /counts | Przyjęcie MM: lista do przeliczenia
+GET /counts/sheet | Przyjęcie MM: artykuły do przeliczenia
+POST /counts | Przyjęcie MM: przeliczony towar @user
+POST /differences | MM z samymi różnicami po przyjęciu w drugim sklepie
+POST /disputes | „Nie zgadzam się”: MM do ponownego przeliczenia
+GET /incoming | MM do przeliczenia (starsza aplikacja mobilna)
+GET /incoming/count | Licznik MM do przeliczenia (starsza aplikacja mobilna) @auto
 GET /movement | MM: co wydano i co przyjęto
 GET /movement/pdf | Wydruk jednej MM: wydano i przyjęto
-POST /receipts | Przyjmij MM: szkic przyjęcia
-PUT /{id}/source | Połączenie szkicu przyjęcia z czekającą MM
+POST /receipts | Przyjęcie MM bez liczenia (starsza aplikacja mobilna, odrzucane)
 GET /report | Raport MM wydanych i przyjętych
 GET /report/unresolved-count | Licznik MM z różnicą na pulpicie @auto
 GET /report/pdf | Wydruk raportu MM wydanych i przyjętych
 POST /explanations | Różnica na MM oznaczona jako wyjaśniona
 DELETE /explanations | Cofnięcie wyjaśnienia różnicy na MM
+GET /confirmations/documents | Przyjęcia z Mercalys do wyboru przy MM wprowadzonej ręcznie
+POST /confirmations | MM przyjęta wcześniej w Mercalys: potwierdzenie bez liczenia i makra
+POST /{id}/entered | MM oznaczona jako wprowadzona ręcznie
+DELETE /{id}/entered | Cofnięcie oznaczenia MM jako wprowadzonej ręcznie
+GET /unassigned | MM wystawione w Mercalys bez wskazanego sklepu
+POST /unassigned/{documentId}/store | Sklep dla MM wystawionej w Mercalys
+DELETE /unassigned/{documentId}/store | Cofnięcie sklepu przy MM wystawionej w Mercalys
+POST /unassigned/{documentId}/dismissal | MM z Mercalys oznaczona jako nie dla sklepu
+DELETE /unassigned/{documentId}/dismissal | Przywrócenie MM z Mercalys do wskazania sklepu
 GET /sources | Lista MM do wycofania albo poprawy
 GET /sources/details | MM do wycofania albo poprawy: pozycje
 POST /corrections | Szkic wycofania albo poprawy MM
 GET /targets | Zamówienia garmażu i sklepy, dla których można zrobić MM
-GET /{id} | MM z asystenta
+GET /{id} | MM: szkic albo utworzona
 PUT /{id}/target | Zmiana zamówienia albo sklepu w szkicu MM
 POST /{id}/lines | Dodanie artykułów do szkicu MM
 PUT /{id}/lines/{lineId} | Zmiana pozycji w szkicu MM

@@ -61,13 +61,13 @@ import { changelogPath } from '@/features/changelog/paths'
 import { PriceControlPendingBadge } from '@/features/data-entry/PriceControlPendingBadge'
 import { DeliNewOrdersBadge } from '@/features/deli-order/DeliNewOrdersBadge'
 import { FreshLeafletsBadge } from '@/features/leaflet/FreshLeafletsBadge'
-import { IncomingTransfersBadge } from '@/features/documents/IncomingTransfersBadge'
 import { NewDownloadsBadge } from '@/features/downloads/DownloadUpdatesBanner'
 import { salesPaths } from '@/features/sales/paths'
 import { shelfMapPaths } from '@/features/shelf-map/paths'
 import { inventoryPath } from '@/features/store-inventory/paths'
 import { stocktakePath } from '@/features/stocktake/paths'
 import { PartnerInvitationsBadge } from '@/features/store-settings/PartnerInvitationsBadge'
+import { TransfersBadge } from '@/features/transfers/TransfersBadge'
 import { TimeAttentionBadge } from '@/features/staff-time/TimeAttentionBadge'
 import { NewFeedbackBadge } from '@/features/feedback/FeedbackPage'
 import { ChatUnreadBadge } from '@/features/chat/ChatPage'
@@ -175,13 +175,14 @@ const GROUPS: GroupSpec[] = [
     label: 'Dokumenty',
     description: 'Dokumenty magazynowe z systemu sklepu.',
     icon: TOOL_ROUTES.DOCUMENTS.icon,
-    items: [{ category: 'DOCUMENTS', badge: () => <IncomingTransfersBadge /> }],
+    items: [{ category: 'DOCUMENTS' }],
   },
   {
     key: 'purchases',
     path: '/zakupy',
     label: 'Zakupy',
-    description: 'Zamówienie warzyw, przyjęcie towaru z faktur i z bazy, faktury KSeF, weryfikacja zakupów i dostawcy.',
+    description:
+      'Zamówienie warzyw, przyjęcie towaru z faktur i z bazy, MM między sklepami, faktury KSeF, weryfikacja zakupów i dostawcy.',
     icon: PackageIcon,
     items: [
       {
@@ -191,6 +192,7 @@ const GROUPS: GroupSpec[] = [
         description: 'Ile warzyw i owoców zamówić: ze sprzedaży, sezonu, promocji i strat.',
       },
       { category: 'DELIVERY_INTAKE', section: RECEIVING, testOnly: true },
+      { category: 'TRANSFERS', section: RECEIVING, badge: () => <TransfersBadge /> },
       { category: 'DATA_ENTRY', section: RECEIVING, badge: () => <PriceControlPendingBadge /> },
       {
         key: 'base-delivery',

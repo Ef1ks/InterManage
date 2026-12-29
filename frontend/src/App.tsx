@@ -87,6 +87,7 @@ import { StoreResultsPage } from '@/features/store-results/StoreResultsPage'
 import { ShelfMapPage } from '@/features/shelf-map/ShelfMapPage'
 import { DeliveryIntakePage } from '@/features/delivery-intake/DeliveryIntakePage'
 import { SupplierOffersPage } from '@/features/supplier-offers/SupplierOffersPage'
+import { TransfersPage } from '@/features/transfers/TransfersPage'
 import { AssistantPage } from '@/features/assistant/AssistantPage'
 import { ProduceOrderPage } from '@/features/produce-orders/ProduceOrderPage'
 
@@ -117,6 +118,7 @@ const TOOL_PAGES: Partial<Record<PermissionCategory, ReactNode>> = {
   SUPPLIER_OFFERS: <SupplierOffersPage />,
   ASSISTANT: <AssistantPage />,
   ORDERS: <ProduceOrderPage />,
+  TRANSFERS: <TransfersPage />,
 }
 
 /** Raporty były pod /sprzedaz: stare linki (zadania, zakładki) prowadzą do tej samej podstrony z tymi samymi filtrami. */

@@ -488,6 +488,75 @@ class CollectorIntegrationTests {
     }
 
     @Test
+    void transferFromCollectorGoesToChosenStoreOrWaitsForOne() throws Exception {
+        String report = productImport("2026-11-02 06:00:00");
+        product(BUTTER, "5900000000001", "MASLO EXTRA 200G", report, report);
+        String key = newCollector();
+        assertThat(lines(statusOf(key).andReturn().getResponse()).get("tstores")).isEmpty();
+        String number = String.valueOf(ThreadLocalRandom.current().nextLong(1_000_000, 9_999_999_999L));
+        String other = JsonPath.read(mvc.perform(post("/api/settings/stores").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"number\":\"" + number + "\",\"name\":\"Drugi\",\"active\":true}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.id");
+        String nip = "%010d".formatted(ThreadLocalRandom.current().nextLong(1_000_000_000L, 9_999_999_999L));
+        jdbc.update("update stores set nip = ? where id in (?::uuid, ?::uuid)", nip, storeId, other);
+        String version = lines(statusOf(key).andReturn().getResponse()).get("tstores");
+        assertThat(version).isNotBlank();
+        assertThat(lines(mvc.perform(get("/api/collector/transfer-stores").header(HttpHeaders.AUTHORIZATION,
+                "Bearer " + key)).andExpect(status().isOk()).andReturn().getResponse()))
+                .containsEntry("tstores", version).containsEntry("count", "1").containsEntry("store.1.number", number)
+                .containsEntry("store.1.name", "Drugi");
+
+        String line = BUTTER + "\t5900000000001\t5900000000001\tMASLO EXTRA 200G\t\t2\t2\t1\n";
+        String id = UUID.randomUUID().toString();
+        for (int i = 0; i < 2; i++) {
+            // Urwane potwierdzenie: druga wysyłka nie robi drugiej MM.
+            assertThat(lines(sendList(key, id, "Rej. 01", "6&print=1&target=" + number, line).andExpect(status().isOk())
+                    .andReturn().getResponse())).containsEntry("output", "ok").containsEntry("macro", "ok");
+        }
+        String notes = "/api/stores/" + other + "/transfer-notes";
+        mvc.perform(get(notes + "/counts").cookie(owner)).andExpect(jsonPath("$.length()").value(1));
+        String own = "/api/stores/" + storeId + "/transfer-notes";
+        mvc.perform(get(own + "/board").cookie(owner)).andExpect(jsonPath("$.outgoing.length()").value(1))
+                .andExpect(jsonPath("$.outgoing[0].toStoreId").value(other))
+                .andExpect(jsonPath("$.outgoing[0].issue.by").isNotEmpty())
+                .andExpect(jsonPath("$.outgoing[0].lines[0].issued").value(2))
+                .andExpect(jsonPath("$.drafts.length()").value(0));
+
+        // Starszy program nie pyta o sklep, a nieznany towar trzeba wskazać: MM czeka w panelu.
+        String old = lines(sendList(key, UUID.randomUUID().toString(), null, "6", line).andExpect(status().isOk())
+                .andReturn().getResponse()).get("output");
+        assertThat(old).contains("wybierz sklep");
+        String unknown = GONE + "\t5901111111111\t5901111111111\tWYCOFANY\t\t1\t1\t1\n";
+        assertThat(lines(sendList(key, UUID.randomUUID().toString(), null, "6&target=" + number, unknown)
+                .andExpect(status().isOk()).andReturn().getResponse()).get("output")).contains("nieznany towar");
+        mvc.perform(get(own + "/board/counts").cookie(owner)).andExpect(jsonPath("$.drafts").value(2));
+        String drafts = mvc.perform(get(own + "/board").cookie(owner)).andExpect(jsonPath("$.drafts.length()").value(2))
+                .andReturn().getResponse().getContentAsString();
+        String waiting = JsonPath.<List<String>>read(drafts, "$.drafts[?(@.targetStoreId == null)].id").getFirst();
+        mvc.perform(put(own + "/" + waiting + "/target").cookie(owner).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"storeId\":\"" + other + "\"}"))
+                .andExpect(status().isOk());
+        mvc.perform(post(own + "/" + waiting + "/approve").cookie(owner).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"copies\":0}")).andExpect(status().isOk());
+        mvc.perform(get(notes + "/counts").cookie(owner)).andExpect(jsonPath("$.length()").value(2));
+
+        // Ze strony: lista bez protokołu zamienia się w MM dla wskazanego sklepu, raz.
+        String web = UUID.randomUUID().toString();
+        sendList(key, web, null, line).andExpect(status().isOk());
+        String base = "/api/stores/" + storeId + "/collector-lists";
+        String body = "{\"ids\":[\"" + web + "\"],\"storeId\":\"" + other + "\",\"copies\":0}";
+        mvc.perform(post(base + "/protocols/TRANSFER").cookie(owner).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"ids\":[\"" + web + "\"]}"))
+                .andExpect(status().isConflict());
+        mvc.perform(post(base + "/transfer").cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content(body)).andExpect(status().isOk()).andExpect(jsonPath("$.targetStoreId").value(other));
+        mvc.perform(post(base + "/transfer").cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content(body)).andExpect(status().isConflict());
+        mvc.perform(get(notes + "/counts").cookie(owner)).andExpect(jsonPath("$.length()").value(3));
+    }
+
+    @Test
     void promotionsFromCollectorGoToComputerAndLabels() throws Exception {
         String report = productImport("2026-11-02 06:00:00");
         product(BUTTER, "5900000000001", "MASLO EXTRA 200G", report, report);

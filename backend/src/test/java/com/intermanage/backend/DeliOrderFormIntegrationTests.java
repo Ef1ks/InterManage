@@ -363,6 +363,19 @@ class DeliOrderFormIntegrationTests {
         assertThat(proto.getContentAsString()).isEqualTo(kabanosEan + "000000750\r\n");
         assertThat(proto.getHeader("Content-Disposition"))
                 .containsPattern("filename=\"PROTO6_\\d{8}_\\d{6}_\\d+_wlasciciel\\.Traite0\"");
+        // Sklep tej samej firmy dostaje MM z kontrolą ilości zamiast samego pliku.
+        jdbc.update("update stores set nip = '5250000777' where id in (?::uuid, ?::uuid)", supplier, shop);
+        mvc.perform(get(url(supplier, "/orders/" + secondId + "/export/proto")).cookie(owner))
+                .andExpect(status().isConflict());
+        String issue = "{\"orderId\":\"" + secondId + "\",\"copies\":0,\"lines\":[{\"code\":\"" + kabanosEan
+                + "\",\"quantity\":0.75}]";
+        String notes = "/api/stores/" + supplier + "/transfer-notes/issue";
+        send(owner, post(notes), issue + "}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.targetStoreId").value(shop)).andExpect(jsonPath("$.order.id").value(secondId));
+        // Druga MM do tego samego zamówienia dopiero po potwierdzeniu.
+        send(owner, post(notes), issue + "}").andExpect(status().isConflict());
+        send(owner, post(notes), issue + ",\"again\":true}").andExpect(status().isOk());
+        jdbc.update("update stores set nip = null where id in (?::uuid, ?::uuid)", supplier, shop);
 
         // Pozycje spoza formularza: zamawiający szuka w kartotece dostawcy i dopisuje produkt w wybranej jednostce.
         String smalec = insertProduct(supplier, "SMALEC DOMOWY 250G", "szt.");

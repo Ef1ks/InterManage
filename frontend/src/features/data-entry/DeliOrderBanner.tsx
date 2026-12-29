@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { useCan } from '@/features/auth/api'
 import { orderExportPath, useFulfillOrder, useOrder } from '@/features/deli-order/api'
+import { useSameCompany } from '@/features/deli-order/use-same-company'
 import { storeLabel } from '@/features/stores/current-store'
 import { ApiError, downloadFile } from '@/lib/api'
 import { formatShortDate } from '@/lib/dates'
@@ -24,12 +25,14 @@ type Props = {
 
 /**
  * Pasek nad tabelą z wstawionym zamówieniem garmażu: „Tak” realizuje je ilościami z tabeli. Bez zapisu pliku PROTO6,
- * bo towar z tabeli idzie protokołem MM razem z tym, co jedzie obok garmażu, i drugi plik zdublowałby ruch.
+ * bo towar z tabeli idzie na MM razem z tym, co jedzie obok garmażu, i drugi plik zdublowałby ruch.
  */
 export function DeliOrderBanner({ storeId, orderId, rows, onFulfilled, onDismiss }: Props) {
   const canFulfil = useCan('DELI_ORDERS', 'EDIT')
   const { data: order } = useOrder(storeId, orderId)
   const fulfill = useFulfillOrder(storeId, orderId)
+  // W tej samej firmie towar idzie na MM z tabeli; plik zostaje tylko dla sklepu z innym NIP-em.
+  const sameCompany = useSameCompany(storeId, order?.store.id ?? '')
   const fulfilment = useMemo(() => (order ? orderFulfilment(order, rows) : null), [order, rows])
 
   const open =
@@ -47,8 +50,14 @@ export function DeliOrderBanner({ storeId, orderId, rows, onFulfilled, onDismiss
         onFulfilled()
         const path = orderExportPath(storeId, orderId, 'proto')
         toast.success('Zamówienie zrealizowane', {
-          description: 'Ilości z tabeli zapisane przy zamówieniu.',
-          action: { label: 'Pobierz protokół MM', onClick: () => downloadFile(path, 'zamowienie.Traite0') },
+          description:
+            sameCompany === false
+              ? 'Inny NIP: potrzebna faktura.'
+              : 'Ilości z tabeli zapisane przy zamówieniu. MM utwórz w Protokołach.',
+          action:
+            sameCompany === false
+              ? { label: 'Pobierz plik z ilościami', onClick: () => downloadFile(path, 'zamowienie.Traite0') }
+              : undefined,
           duration: 15_000,
         })
       },

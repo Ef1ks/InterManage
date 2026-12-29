@@ -13,7 +13,8 @@ import { Link } from 'react-router'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { useCan } from '@/features/auth/api'
 import { useDeliOverview } from '@/features/deli-order/api'
-import { useIncomingNotesCount, useUnresolvedTransfersCount } from '@/features/documents/transfers-api'
+import { useTransferCounts } from '@/features/transfers/api'
+import { transferPaths } from '@/features/transfers/paths'
 import { useStorePartners } from '@/features/store-settings/api'
 import { useTimeAttention } from '@/features/staff-time/api'
 import { useTimeRequestCount } from '@/features/staff-time/requests-api'
@@ -35,7 +36,8 @@ type Item = {
 export function AttentionCard({ storeId }: { storeId: string }) {
   const canTime = useCan('STAFF_TIME', 'EDIT')
   const canDeli = useCan('DELI_ORDERS')
-  const canDocuments = useCan('DOCUMENTS')
+  const canTransfers = useCan('TRANSFERS')
+  const canEnterTransfers = useCan('TRANSFERS', 'EDIT')
   const canPartners = useCan('DOCUMENTS', 'EDIT')
   const canRequestsAsManager = useCan('STAFF_TIME', 'EDIT')
   const canRequestsAsHr = useCan('STAFF_RECORDS', 'EDIT')
@@ -43,8 +45,7 @@ export function AttentionCard({ storeId }: { storeId: string }) {
 
   const time = useTimeAttention(storeId, canTime)
   const deli = useDeliOverview(storeId, canDeli)
-  const transfers = useIncomingNotesCount(storeId, canDocuments)
-  const differences = useUnresolvedTransfersCount(storeId, canDocuments)
+  const transfers = useTransferCounts(storeId, canTransfers)
   const partners = useStorePartners(storeId, canPartners)
   const requests = useTimeRequestCount(storeId, canRequests)
 
@@ -89,23 +90,49 @@ export function AttentionCard({ storeId }: { storeId: string }) {
       },
     )
   }
-  if (canDocuments) {
+  if (canTransfers) {
+    items.push({
+      key: 'transfers-count',
+      label: 'MM z innych sklepów do przeliczenia',
+      to: transferPaths.panel,
+      icon: TruckIcon,
+      count: transfers.data?.toCount ?? 0,
+      pending: transfers.isPending,
+    })
+  }
+  if (canEnterTransfers) {
     items.push(
       {
-        key: 'transfers',
-        label: 'MM z innych sklepów do przyjęcia',
-        to: '/dokumenty/do-wprowadzenia',
+        key: 'transfers-enter',
+        label: 'Przeliczone MM do przyjęcia na komputerze',
+        to: transferPaths.panel,
         icon: TruckIcon,
-        count: transfers.data ?? 0,
+        count: transfers.data?.toEnter ?? 0,
         pending: transfers.isPending,
       },
       {
         key: 'transfer-differences',
-        label: 'MM z różnicą do wyjaśnienia',
-        to: '/dokumenty/raport-mm?roznice=tak',
+        label: 'Różnice na wydanych MM do wprowadzenia',
+        to: transferPaths.issued,
         icon: TruckIcon,
-        count: differences.data ?? 0,
-        pending: differences.isPending,
+        count: transfers.data?.differences ?? 0,
+        pending: transfers.isPending,
+      },
+      {
+        key: 'transfer-drafts',
+        label: 'MM z kolektora do dokończenia',
+        to: transferPaths.issued,
+        icon: TruckIcon,
+        count: transfers.data?.drafts ?? 0,
+        pending: transfers.isPending,
+      },
+      {
+        key: 'transfer-unassigned',
+        label: 'MM z Mercalys bez wskazanego sklepu',
+        to: transferPaths.issued,
+        icon: TruckIcon,
+        count: transfers.data?.unassigned ?? 0,
+        pending: transfers.isPending,
       },
     )
   }

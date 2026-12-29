@@ -12,6 +12,6 @@ import java.util.UUID;
 public record TransferSource(UUID noteId, UUID documentId, String number, LocalDate date, String targetName,
         int lineCount, List<Line> lines) {
 
-    public record Line(String itm8, String ean, String name, String unit, BigDecimal quantity) {
+    public record Line(String itm8, String ean, String name, String brand, String unit, BigDecimal quantity) {
     }
 }

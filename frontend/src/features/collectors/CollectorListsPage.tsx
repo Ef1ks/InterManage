@@ -5,6 +5,7 @@ import {
   FileOutputIcon,
   FileSpreadsheetIcon,
   FileTextIcon,
+  MonitorPlayIcon,
   PackageXIcon,
   PrinterIcon,
   ScanBarcodeIcon,
@@ -35,21 +36,27 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { useAgentComputers } from '@/features/agent-macros/api'
+import { useCan } from '@/features/auth/api'
 import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
 import { usePdfColumnsDialog } from '@/features/collectors/PdfColumnsDialog'
 import { storeLabel, useCurrentStore } from '@/features/stores/current-store'
 import { ApiError, downloadFile, downloadPostedFile, fetchPostedFile } from '@/lib/api'
-import { PROTOCOLS, useProtoFolder, useProtoSettings } from '@/lib/proto-files'
+import { isMacroProtocolFile, PROTOCOLS, useProtoFolder, useProtoSettings } from '@/lib/proto-files'
 import { ensureFolderAccess, saveToFolder } from '@/lib/saved-folders'
 import { ZeroStockOrderDialog } from '@/features/sales/ZeroStockOrderDialog'
 import { LabelDialog, type LabelLine } from '@/features/data-entry/LabelDialog'
+import { SavedProtocolPanel } from '@/features/data-entry/SavedProtocolPanel'
 import type { CollectorList, CollectorListDetails, CollectorListOutput, ProtocolKind } from '@/lib/types'
 import { useLoadMore } from '@/lib/use-load-more'
 import { cn } from '@/lib/utils'
 
 import { useSupplierReturnActions } from '@/features/supplier-returns/api'
 import { supplierReturnsPath } from '@/features/supplier-returns/paths'
+import { IssueTransferForm } from '@/features/transfers/IssueTransferForm'
+import { useIssuedToast } from '@/features/transfers/use-issued-toast'
 
 import { InventoryDialog } from './InventoryDialog'
 import { collectorPaths } from './paths'
@@ -61,6 +68,7 @@ import {
   useMarkProtocolSaved,
   useRemoveCollectorList,
   useRestoreCollectorList,
+  useTransferFromLists,
   useUndoProtocol,
 } from './lists-api'
 
@@ -186,7 +194,7 @@ function Lists({ storeId }: { storeId: string }) {
         steps={[
           'Na kolektorze wybierz „2 Protokoły”, skanuj artykuły i wpisuj ilości.',
           'Włóż kolektor na podstawkę. Lista pojawi się tutaj sama.',
-          'Wybierz protokół. Plik od razu trafi do programu sklepu.',
+          'Wybierz protokół, a potem „Wprowadź w Mercalys”. Komputer sklepu utworzy go i wydrukuje.',
         ]}
       />
       {tabs}
@@ -355,6 +363,10 @@ function Actions({
   const navigate = useNavigate()
   const [inventory, setInventory] = useState(false)
   const undo = useUndoProtocol(storeId)
+  const canIssue = useCan('TRANSFERS', 'EDIT')
+  const [issuing, setIssuing] = useState(false)
+  const { transfer, dialog: existingDialog } = useTransferFromLists(storeId)
+  const issued = useIssuedToast()
   const [pending, setPending] = useState<ProtocolKind | null>(null)
   const [repeating, setRepeating] = useState<CollectorListOutput | null>(null)
   const [ordering, setOrdering] = useState(false)
@@ -370,6 +382,12 @@ function Actions({
     .filter((row) => /^(\d{1,6}|\d{8,14})$/.test(row.ean))
     .map((row) => ({ ean: row.ean, name: row.name, quantity: row.quantity }))
   const [missingFolder, setMissingFolder] = useState<ProtocolKind | null>(null)
+  // Mercalys nie wczytuje pliku protokołu sam: po zapisie pytamy o makro, tak jak we Wprowadzaniu danych.
+  const [saved, setSaved] = useState<{ fileName: string; label: string } | null>(null)
+  const canRunMacro = useCan('DATA_ENTRY', 'VIEW')
+  const { data: computers } = useAgentComputers(storeId, canRunMacro)
+  // Lista komputerów jeszcze się wczytuje: okno i tak się otwiera, a komputer wybiera serwer.
+  const macroReady = canRunMacro && (computers === undefined || computers.length > 0)
   const visible = PROTOCOLS.filter((protocol) => !settings?.hiddenProtocols.includes(protocol.kind))
   const done = lists.flatMap((list) => list.protocols.map((protocol) => ({ list, protocol })))
   const base = `/stores/${storeId}/collector-lists`
@@ -377,7 +395,12 @@ function Actions({
 
   const confirmSaved = async (kind: ProtocolKind, fileName: string) => {
     await markSaved.mutateAsync({ kind, ids, fileName })
-    toast.success(`Zapisano protokół: ${protocolLabel(kind)}`, { description: 'Program sklepu wczyta go sam.' })
+    if (macroReady && isMacroProtocolFile(fileName)) {
+      toast.success(`Zapisano protokół: ${protocolLabel(kind)}`)
+      setSaved({ fileName, label: protocolLabel(kind) })
+      return
+    }
+    toast.success(`Zapisano protokół: ${protocolLabel(kind)}`, { description: 'Wczytaj go teraz w Mercalys.' })
   }
 
   const save = async (kind: ProtocolKind) => {
@@ -397,6 +420,12 @@ function Actions({
     } finally {
       setPending(null)
     }
+  }
+
+  /** MM idzie do konkretnego sklepu: zamiast pliku powstaje całe wydanie. */
+  const start = (kind: ProtocolKind) => {
+    if (kind === 'TRANSFER') setIssuing(true)
+    else void save(kind)
   }
 
   const download = async (kind: ProtocolKind) => {
@@ -477,10 +506,13 @@ function Actions({
             onClick={() =>
               done.some((item) => item.protocol.kind === protocol.kind)
                 ? setRepeating(protocol.kind)
-                : void save(protocol.kind)
+                : start(protocol.kind)
             }
             loading={pending === protocol.kind}
-            disabled={pending !== null}
+            disabled={pending !== null || (protocol.kind === 'TRANSFER' && !canIssue)}
+            title={
+              protocol.kind === 'TRANSFER' && !canIssue ? 'MM tworzy osoba z edycją „MM między sklepami”' : undefined
+            }
           >
             <FileOutputIcon aria-hidden />
             {protocol.label}
@@ -544,6 +576,36 @@ function Actions({
         onOpenChange={setLabelsOpen}
       />
 
+      <Dialog open={issuing} onOpenChange={setIssuing}>
+        <DialogContent className="gap-5 p-6 sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>MM do innego sklepu</DialogTitle>
+            <DialogDescription>
+              {lists.length === 1 ? `Lista: ${listTitle(lists[0])}` : `Jedna MM z ${lists.length} list`},{' '}
+              {lineCount(rows.length)}.
+            </DialogDescription>
+          </DialogHeader>
+          {existingDialog}
+          <IssueTransferForm
+            storeId={storeId}
+            pending={transfer.isPending}
+            onCancel={() => setIssuing(false)}
+            onIssue={(target, copies) =>
+              transfer.mutate(
+                { ids, storeId: target.id, copies },
+                {
+                  onSuccess: (note) => {
+                    setIssuing(false)
+                    issued(note)
+                  },
+                  onError: (error) => toast.error(errorMessage(error, 'Nie udało się utworzyć MM.')),
+                },
+              )
+            }
+          />
+        </DialogContent>
+      </Dialog>
+
       <InventoryDialog storeId={storeId} listIds={ids} open={inventory} onOpenChange={setInventory} />
 
       <ZeroStockOrderDialog
@@ -567,6 +629,20 @@ function Actions({
         description="Ilości z listy jako liczba kartonów. Odznacz, czego nie zamawiasz, i popraw ilości. Plik trafi do folderu protokołów."
       />
 
+      <Dialog open={saved !== null} onOpenChange={(open) => !open && setSaved(null)}>
+        <DialogContent className="gap-5 p-6 sm:max-w-lg">
+          {saved && (
+            <SavedProtocolPanel
+              key={saved.fileName}
+              storeId={storeId}
+              saved={saved}
+              computers={computers ?? []}
+              onClose={() => setSaved(null)}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
+
       <AlertDialog open={repeating !== null} onOpenChange={(open) => !open && setRepeating(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -580,7 +656,9 @@ function Actions({
                 ? 'Z tej listy jest już zamówienie. Program sklepu zamówi te artykuły drugi raz.'
                 : repeating === 'SUPPLIER_RETURN'
                   ? 'Z tej listy jest już zwrot do dostawcy. Powstanie drugi zwrot z tymi artykułami.'
-                  : `Z tej listy jest już protokół ${repeating ? protocolLabel(repeating) : ''}. Program sklepu wczyta ilości drugi raz.`}
+                  : repeating === 'TRANSFER'
+                    ? 'Z tej listy jest już MM. Druga zdejmie ten sam towar ze stanu jeszcze raz.'
+                    : `Z tej listy jest już protokół ${repeating ? protocolLabel(repeating) : ''}. Program sklepu wczyta ilości drugi raz.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -589,7 +667,7 @@ function Actions({
               onClick={() => {
                 if (repeating === 'ORDER') setOrdering(true)
                 else if (repeating === 'SUPPLIER_RETURN') createReturn()
-                else if (repeating) void save(repeating as ProtocolKind)
+                else if (repeating) start(repeating as ProtocolKind)
                 setRepeating(null)
               }}
             >
@@ -622,24 +700,36 @@ function Actions({
                 {lists.length > 1 && ` (${listTitle(list)})`}, {dateTime.format(new Date(protocol.createdAt))}
                 {`, ${protocol.createdBy ?? 'z kolektora'}`}
               </span>
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={undo.isPending}
-                title="Lista znów będzie czekać na protokół; pliku z programu sklepu to nie usuwa"
-                onClick={() =>
-                  undo.mutate(
-                    { listId: list.id, protocolId: protocol.id },
-                    {
-                      onSuccess: () => toast.success('Lista znów czeka na protokół'),
-                      onError: (error) => toast.error(errorMessage(error, 'Nie udało się cofnąć oznaczenia.')),
-                    },
-                  )
-                }
-              >
-                <Undo2Icon aria-hidden />
-                Cofnij oznaczenie
-              </Button>
+              <span className="flex flex-wrap gap-1">
+                {macroReady && isMacroProtocolFile(protocol.fileName) && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setSaved({ fileName: protocol.fileName, label: protocolLabel(protocol.kind) })}
+                  >
+                    <MonitorPlayIcon aria-hidden />
+                    Wprowadź w Mercalys
+                  </Button>
+                )}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={undo.isPending}
+                  title="Lista znów będzie czekać na protokół; pliku z programu sklepu to nie usuwa"
+                  onClick={() =>
+                    undo.mutate(
+                      { listId: list.id, protocolId: protocol.id },
+                      {
+                        onSuccess: () => toast.success('Lista znów czeka na protokół'),
+                        onError: (error) => toast.error(errorMessage(error, 'Nie udało się cofnąć oznaczenia.')),
+                      },
+                    )
+                  }
+                >
+                  <Undo2Icon aria-hidden />
+                  Cofnij oznaczenie
+                </Button>
+              </span>
             </li>
           ))}
         </ul>

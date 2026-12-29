@@ -254,6 +254,22 @@ public class StoreFileQueueService {
         events.publishEvent(new FileQueued(storeId, id));
     }
 
+    /** Plik, którego nie trzeba już wczytywać (ktoś wprowadził to ręcznie), znika z kolejki, o ile jeszcze czeka. */
+    @Transactional
+    public void withdraw(UUID storeId, String folderKey, String fileName, UUID userId) {
+        queue.findFirstByStoreIdAndFolderKeyAndFileNameOrderByCreatedAtDesc(storeId, folderKey, fileName)
+                .filter(item -> item.getSavedAt() == null && item.getRemovedAt() == null)
+                .ifPresent(item -> remove(storeId, item.getId(), userId));
+    }
+
+    /** Cofnięcie {@link #withdraw}: plik znowu czeka na zapis. */
+    @Transactional
+    public void bringBack(UUID storeId, String folderKey, String fileName) {
+        queue.findFirstByStoreIdAndFolderKeyAndFileNameOrderByCreatedAtDesc(storeId, folderKey, fileName)
+                .filter(item -> item.getSavedAt() == null && item.getRemovedAt() != null)
+                .ifPresent(item -> restore(storeId, item.getId()));
+    }
+
     private StoreFileQueueItem find(UUID storeId, UUID id) {
         return queue.findById(id).filter(item -> item.getStoreId().equals(storeId))
                 .orElseThrow(() -> ApiException.notFound("Nie znaleziono pliku w kolejce"));

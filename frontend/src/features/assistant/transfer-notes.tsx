@@ -50,12 +50,21 @@ function statusOf(note: TransferNote): { tone: keyof typeof TONES; icon: LucideI
       return {
         tone: 'done',
         icon: CircleCheckIcon,
-        label: note.kind === 'RECEIPT' ? 'Przyjęta w Mercalys' : 'MM jest w Mercalys',
+        label:
+          note.kind !== 'RECEIPT'
+            ? 'MM jest w Mercalys'
+            : note.fileName || note.enteredAt
+              ? 'Przyjęta w Mercalys'
+              : 'Nic nie przyszło',
       }
     case 'FAILED':
       return { tone: 'failed', icon: CircleAlertIcon, label: 'Makro stanęło' }
     case 'CANCELLED':
-      return { tone: 'waiting', icon: CircleAlertIcon, label: note.approvedAt ? 'Anulowana' : 'Odrzucona' }
+      return {
+        tone: 'waiting',
+        icon: CircleAlertIcon,
+        label: note.approvedAt ? 'Anulowana' : note.kind === 'RECEIPT' ? 'Do przeliczenia od nowa' : 'Odrzucona',
+      }
     case 'RUNNING':
       return {
         tone: 'working',
@@ -172,12 +181,11 @@ export function TransferNoteQuestion({
   /** Pole tekstu czeka na EAN-y z ilościami. */
   onAddMore: () => void
 }) {
-  const canEdit = useCanEditTransferNotes(note.kind)
-  const { approve } = useTransferNoteActions(storeId)
+  const canEdit = useCanEditTransferNotes()
+  const { approve, existingDialog } = useTransferNoteActions(storeId)
   const [copies, setCopies] = useTransferCopies()
   const { unknown, doubtful, empty, ready } = openIssues(note)
   const reversal = note.kind === 'REVERSAL'
-  const receipt = note.kind === 'RECEIPT'
   const noTarget = needsTarget(note)
   const blocked = unknown.length > 0 || noTarget
 
@@ -197,9 +205,7 @@ export function TransferNoteQuestion({
             : `${transferTitle(note)}: najpierw wybierz artykuły`
           : reversal
             ? `${transferTitle(note)}: utworzyć?`
-            : receipt
-              ? `${transferTitle(note)}: czy przyszło coś jeszcze?`
-              : `${transferTitle(note)}: czy ma zawierać coś jeszcze?`
+            : `${transferTitle(note)}: czy ma zawierać coś jeszcze?`
       }
       onDecline={onDecline}
       declineLabel="Później"
@@ -207,7 +213,7 @@ export function TransferNoteQuestion({
         <>
           {canEdit && !blocked && ready.length > 0 && (
             <Button loading={approve.isPending} onClick={() => approve.mutate({ id: note.id, copies: Number(copies) })}>
-              {reversal ? 'Tak, utwórz' : receipt ? 'Nie, przyjmij MM' : 'Nie, utwórz MM'}
+              {reversal ? 'Tak, utwórz' : 'Nie, utwórz MM'}
             </Button>
           )}
           <Button variant={blocked ? 'default' : 'outline'} onClick={onOpen}>
@@ -220,15 +226,10 @@ export function TransferNoteQuestion({
           )}
         </>
       }
-      note={
-        canEdit
-          ? undefined
-          : `MM ${receipt ? 'przyjmuje osoba z edycją Dokumentów,' : 'tworzy osoba z edycją'} Wprowadzania danych albo Zamówienia garmażu.`
-      }
+      note={canEdit ? undefined : 'MM tworzy osoba z edycją „MM między sklepami”.'}
     >
       <div className="grid gap-2 text-sm">
         <TransferDirection note={note} />
-        {receipt && note.sourceNumber && <p>Numer w sklepie, który wydał towar: {note.sourceNumber}</p>}
         <p>
           Na MM: <strong>{positions(ready.length)}</strong>
           {todo.length > 0 && <>. Zostało: {todo.join(', ')}.</>}
@@ -240,6 +241,7 @@ export function TransferNoteQuestion({
           </p>
         ))}
         {canEdit && !blocked && <CopiesField value={copies} onChange={setCopies} />}
+        {existingDialog}
       </div>
     </QuestionPanel>
   )

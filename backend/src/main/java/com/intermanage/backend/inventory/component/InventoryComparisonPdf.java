@@ -13,11 +13,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.springframework.stereotype.Component;
 
+import com.intermanage.backend.common.component.PdfBarcodes;
 import com.intermanage.backend.common.component.PdfFonts;
 import com.intermanage.backend.common.component.PdfPageFooter;
 import com.intermanage.backend.common.component.StoreTime;
@@ -35,6 +37,7 @@ import com.lowagie.text.Paragraph;
 import com.lowagie.text.Phrase;
 import com.lowagie.text.Rectangle;
 import com.lowagie.text.pdf.BaseFont;
+import com.lowagie.text.pdf.PdfContentByte;
 import com.lowagie.text.pdf.PdfPCell;
 import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
@@ -59,9 +62,9 @@ public class InventoryComparisonPdf {
         this.bold = fonts.bold();
     }
 
-    /** {@code nomenclatures}: nazwy po kodzie; {@code rows} są już przefiltrowane i ułożone. */
+    /** {@code nomenclatures} i {@code suppliers}: nazwy po kodzie; {@code rows} są już przefiltrowane i ułożone. */
     public record Sheet(String store, int number, String name, LocalDateTime stockReportAt, boolean frozen,
-            Filter filter, Map<String, String> nomenclatures, List<InventoryComparison.Row> rows, String printedBy) {
+            Filter filter, Map<String, String> nomenclatures, Map<String, String> suppliers, List<InventoryComparison.Row> rows, String printedBy) {
     }
 
     public byte[] pdf(Sheet sheet) {
@@ -76,7 +79,7 @@ public class InventoryComparisonPdf {
             document.addCreator("Intermanage");
             document.open();
             document.add(header(title, sheet));
-            document.add(table(sheet));
+            document.add(table(sheet, writer.getDirectContent()));
             document.close();
         } catch (DocumentException e) {
             throw new IllegalStateException("Nie udało się utworzyć wydruku różnic", e);
@@ -116,11 +119,17 @@ public class InventoryComparisonPdf {
                     + (filter.measure() == Measure.VALUE ? " zł" : " szt."));
         }
         if (!filter.nomenclatures().isEmpty()) {
-            List<String> codes = filter.nomenclatures();
-            parts.add(codes.stream().limit(MAX_NAMES)
-                    .map(code -> code + " " + sheet.nomenclatures().getOrDefault(code, "")).map(String::strip)
-                    .collect(Collectors.joining(", "))
-                    + (codes.size() > MAX_NAMES ? " i " + (codes.size() - MAX_NAMES) + " innych" : ""));
+            parts.add(names(filter.nomenclatures(), code -> (code + " "
+                    + sheet.nomenclatures().getOrDefault(code, "")).strip()));
+        }
+        if (!filter.brands().isEmpty()) {
+            parts.add("marka: " + names(filter.brands(),
+                    brand -> brand.equals(InventoryComparison.NONE) ? "bez marki" : brand));
+        }
+        if (!filter.suppliers().isEmpty()) {
+            parts.add("ostatni dostawca: " + names(filter.suppliers(),
+                    code -> code.equals(InventoryComparison.NONE) ? "bez dostawcy"
+                            : (code + " " + sheet.suppliers().getOrDefault(code, "")).strip()));
         }
         if (!filter.search().isEmpty()) {
             parts.add("szukane: " + filter.search());
@@ -129,7 +138,12 @@ public class InventoryComparisonPdf {
         return String.join(" · ", parts);
     }
 
-    private PdfPTable table(Sheet sheet) throws DocumentException {
+    private static String names(List<String> values, UnaryOperator<String> label) {
+        return values.stream().limit(MAX_NAMES).map(label).collect(Collectors.joining(", "))
+                + (values.size() > MAX_NAMES ? " i " + (values.size() - MAX_NAMES) + " innych" : "");
+    }
+
+    private PdfPTable table(Sheet sheet, PdfContentByte canvas) throws DocumentException {
         PdfPTable table = new PdfPTable(new float[] {5, 47, 10, 11, 11, 16});
         table.setWidthPercentage(100);
         table.setHeaderRows(1);
@@ -146,8 +160,8 @@ public class InventoryComparisonPdf {
         for (InventoryComparison.Row row : sheet.rows()) {
             table.addCell(cell(new Phrase(String.valueOf(number++), font(regular, 7, MUTED)), true));
             Phrase article = new Phrase(row.name(), text);
-            article.add(new Phrase("\n" + Stream.of(row.ean(), row.itm8()).filter(Objects::nonNull)
-                    .collect(Collectors.joining(" · ")), font(regular, 6.5f, MUTED)));
+            article.add(new Phrase("\n" + Objects.toString(row.itm8(), ""), font(regular, 6.5f, MUTED)));
+            PdfBarcodes.addEan(article, canvas, row.ean());
             table.addCell(cell(article, false));
             table.addCell(cell(new Phrase(quantity(row.stock()), text), true));
             table.addCell(cell(new Phrase(row.counted() == null ? "nie" : quantity(row.counted()), text), true));

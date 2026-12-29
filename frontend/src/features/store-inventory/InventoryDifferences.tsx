@@ -1,26 +1,28 @@
 import { useState } from 'react'
-import { DownloadIcon, PrinterIcon } from 'lucide-react'
+import { DownloadIcon, PencilIcon, PrinterIcon } from 'lucide-react'
 import { useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 
-import { NomenclatureTreeField, SegmentedField, SelectField, TextField } from '@/components/form'
+import { MultiComboboxField, NomenclatureTreeField, SegmentedField, SelectField, TextField } from '@/components/form'
 import { FullPageMessage } from '@/components/FullPageMessage'
 import { LoadingPanel } from '@/components/LoadingPanel'
 import { SearchInput } from '@/components/SearchInput'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { useCan } from '@/features/auth/api'
 import { countFormat, formatQuantity, parseAmount } from '@/features/documents/format'
 import { useSalesNomenclatures } from '@/features/sales/api'
 import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
 import { ApiError, downloadFile, printFile } from '@/lib/api'
-import type { CollectorFile, InventoryArticles } from '@/lib/types'
+import type { CollectorFile, InventoryArticles, StoreInventory } from '@/lib/types'
 import { useSearchParamText } from '@/lib/use-search-param-text'
 import { cn } from '@/lib/utils'
 
-import { inventoryPdfPath, useInventoryArticles } from './api'
+import { inventoryPdfPath, useInventoryArticles, useInventoryFilterOptions, useUndoCorrection } from './api'
 import { differenceTone, signedMoney, signedQuantity } from './difference'
 import { fileLabel, shortTime } from './files'
+import { CorrectQuantityDialog } from './CorrectQuantityDialog'
 import {
   type Difference,
   filterQuery,
@@ -57,13 +59,15 @@ const SORTS: { value: Sort; label: string }[] = [
 /** Policzone obok stanu, z filtrami niezgodności; drukuje dokładnie to, co wybrane. */
 export function InventoryDifferences({
   storeId,
-  inventoryId,
+  inventory,
   files,
 }: {
   storeId: string
-  inventoryId: string
+  inventory: StoreInventory
   files: CollectorFile[]
 }) {
+  const inventoryId = inventory.id
+  const canEdit = useCan('INVENTORY', 'EDIT') && !inventory.closedAt
   const [params, setParams] = useSearchParams()
   const filters = readFilters(params)
   const search = useSearchParamText('szukaj')
@@ -71,6 +75,7 @@ export function InventoryDifferences({
   const query = filterQuery(filters, search.debounced, minimum.debounced)
   const articles = useInventoryArticles(storeId, inventoryId, query)
   const nomenclatures = useSalesNomenclatures(storeId)
+  const options = useInventoryFilterOptions(storeId, inventoryId)
   const rows = articles.data?.pages.flatMap((page) => page.items) ?? []
   const first = articles.data?.pages[0]
   const amount = parseAmount(minimum.text)
@@ -78,6 +83,8 @@ export function InventoryDifferences({
     filters.scope !== 'COUNTED' ||
     filters.difference !== 'ANY' ||
     filters.nomenclatures.length > 0 ||
+    filters.brands.length > 0 ||
+    filters.suppliers.length > 0 ||
     minimum.text !== '' ||
     search.text !== ''
 
@@ -86,7 +93,7 @@ export function InventoryDifferences({
   const clear = () => {
     search.setText('')
     minimum.setText('')
-    update({ scope: 'COUNTED', difference: 'ANY', nomenclatures: [] })
+    update({ scope: 'COUNTED', difference: 'ANY', nomenclatures: [], brands: [], suppliers: [] })
   }
 
   return (
@@ -149,6 +156,26 @@ export function InventoryDifferences({
             onChange={(sort) => update({ sort: (sort || 'VALUE') as Sort })}
           />
         </div>
+        <div className="grid items-start gap-3 md:grid-cols-2">
+          <MultiComboboxField
+            label="Ostatni dostawca"
+            hideLabel
+            options={toOptions(options.data?.suppliers)}
+            value={filters.suppliers}
+            onChange={(suppliers) => update({ suppliers })}
+            commitDelay={500}
+            placeholder="Ostatni dostawca: wszyscy"
+          />
+          <MultiComboboxField
+            label="Marka"
+            hideLabel
+            options={toOptions(options.data?.brands)}
+            value={filters.brands}
+            onChange={(brands) => update({ brands })}
+            commitDelay={500}
+            placeholder="Marka: wszystkie"
+          />
+        </div>
       </div>
 
       {first && (
@@ -188,7 +215,14 @@ export function InventoryDifferences({
           inline
         />
       ) : (
-        <Rows rows={rows} storeId={storeId} files={files} dimmed={articles.isPlaceholderData} />
+        <Rows
+          rows={rows}
+          storeId={storeId}
+          inventoryId={inventoryId}
+          files={files}
+          canEdit={canEdit}
+          dimmed={articles.isPlaceholderData}
+        />
       )}
       {articles.hasNextPage && (
         <Button
@@ -203,6 +237,9 @@ export function InventoryDifferences({
     </div>
   )
 }
+
+const toOptions = (options: { value: string; label: string; count: number }[] = []) =>
+  options.map((option) => ({ value: option.value, label: option.label, hint: countFormat.format(option.count) }))
 
 function Summary({ total, summary }: { total: number; summary: InventoryArticles['summary'] }) {
   return (
@@ -271,15 +308,35 @@ function PrintButtons({ path, disabled }: { path: string; disabled: boolean }) {
 function Rows({
   rows,
   storeId,
+  inventoryId,
   files,
+  canEdit,
   dimmed,
 }: {
   rows: InventoryArticles['items']
   storeId: string
+  inventoryId: string
   files: CollectorFile[]
+  canEdit: boolean
   dimmed: boolean
 }) {
   const byId = new Map(files.map((file) => [file.id, file]))
+  const [editing, setEditing] = useState<InventoryArticles['items'][number] | null>(null)
+  const counts = (article: InventoryArticles['items'][number]) => (
+    <Counts article={article} files={byId} storeId={storeId} inventoryId={inventoryId} canEdit={canEdit} />
+  )
+  const pencil = (article: InventoryArticles['items'][number]) =>
+    canEdit && (
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        aria-label={`Zmień ilość: ${article.name}`}
+        title="Zmień ilość"
+        onClick={() => setEditing(article)}
+      >
+        <PencilIcon />
+      </Button>
+    )
   return (
     <Card className={cn('gap-0 overflow-hidden p-0 transition-opacity duration-150', dimmed && 'opacity-60')}>
       <Table>
@@ -295,7 +352,7 @@ function Rows({
         </TableHeader>
         <TableBody>
           {rows.map((article) => (
-            <TableRow key={article.itm8 ?? article.ean}>
+            <TableRow key={article.code}>
               <TableCell className="whitespace-normal sm:min-w-52">
                 <span className="flex items-center gap-1">
                   <span className="font-medium">{article.name}</span>
@@ -307,21 +364,25 @@ function Rows({
                   )}
                 </span>
                 <span className="block text-xs text-muted-foreground tabular-nums">{article.ean}</span>
-                <span className="mt-1 block text-sm tabular-nums sm:hidden">
+                <span className="mt-1 flex items-center gap-1 text-sm tabular-nums sm:hidden">
                   Stan {formatQuantity(article.stock)},{' '}
                   {article.counted === null ? 'nie policzono' : `policzono ${formatQuantity(article.counted)}`}
+                  {pencil(article)}
                 </span>
-                <Parts parts={article.parts} files={byId} className="mt-1 text-xs lg:hidden" />
+                <div className="mt-1 text-xs lg:hidden">{counts(article)}</div>
               </TableCell>
               <TableCell className="text-right tabular-nums max-sm:hidden">{formatQuantity(article.stock)}</TableCell>
               <TableCell className="text-right tabular-nums max-sm:hidden">
-                {article.counted === null ? (
-                  <span className="rounded-md bg-amber-200 px-1.5 py-0.5 text-xs font-medium text-amber-950 dark:bg-amber-900/70 dark:text-amber-100">
-                    Nie policzono
-                  </span>
-                ) : (
-                  <span className="font-semibold">{formatQuantity(article.counted)}</span>
-                )}
+                <span className="inline-flex items-center justify-end gap-1">
+                  {article.counted === null ? (
+                    <span className="rounded-md bg-amber-200 px-1.5 py-0.5 text-xs font-medium text-amber-950 dark:bg-amber-900/70 dark:text-amber-100">
+                      Nie policzono
+                    </span>
+                  ) : (
+                    <span className="font-semibold">{formatQuantity(article.counted)}</span>
+                  )}
+                  {pencil(article)}
+                </span>
               </TableCell>
               <TableCell
                 className={cn('text-right text-base font-semibold tabular-nums', differenceTone(article.difference))}
@@ -338,30 +399,40 @@ function Rows({
                   signedMoney(article.differenceValue)
                 )}
               </TableCell>
-              <TableCell className="whitespace-normal max-lg:hidden">
-                <Parts parts={article.parts} files={byId} className="text-sm" />
-              </TableCell>
+              <TableCell className="whitespace-normal max-lg:hidden">{counts(article)}</TableCell>
             </TableRow>
           ))}
         </TableBody>
       </Table>
+      <CorrectQuantityDialog
+        storeId={storeId}
+        inventoryId={inventoryId}
+        article={editing}
+        onClose={() => setEditing(null)}
+      />
     </Card>
   )
 }
 
-/** Ile policzono na której liście. */
-function Parts({
-  parts,
+/** Ile policzono na której liście i co zmieniono ręcznie; cofnąć da się ostatnią zmianę. */
+function Counts({
+  article,
   files,
-  className,
+  storeId,
+  inventoryId,
+  canEdit,
 }: {
-  parts: { fileId: string; quantity: number }[]
+  article: InventoryArticles['items'][number]
   files: Map<string, CollectorFile>
-  className?: string
+  storeId: string
+  inventoryId: string
+  canEdit: boolean
 }) {
-  if (parts.length === 0) return null
+  const undo = useUndoCorrection(storeId, inventoryId)
+  const { parts, corrections } = article
+  if (parts.length + corrections.length === 0) return null
   return (
-    <ul className={cn('grid gap-0.5', className)}>
+    <ul className="grid gap-0.5">
       {parts.map((part) => {
         const file = files.get(part.fileId)
         return (
@@ -375,6 +446,35 @@ function Parts({
           </li>
         )
       })}
+      {corrections.map((correction, index) => (
+        <li key={correction.id} className="flex gap-2">
+          <span className="min-w-10 shrink-0 text-right font-medium tabular-nums">
+            {signedQuantity(correction.change)}
+          </span>
+          <span className="text-muted-foreground">
+            Zmiana ręczna: {correction.before === null ? 'nie policzono' : formatQuantity(correction.before)} →{' '}
+            {formatQuantity(correction.after)}, {correction.createdBy},{' '}
+            {shortTime.format(new Date(correction.createdAt))}
+            {canEdit && index === corrections.length - 1 && (
+              <Button
+                size="xs"
+                variant="link"
+                className="ml-1 h-auto px-1"
+                loading={undo.isPending}
+                onClick={() =>
+                  undo.mutate(correction.id, {
+                    onSuccess: () => toast.success(`Cofnięto zmianę ilości: ${article.name}`),
+                    onError: (error) =>
+                      toast.error(error instanceof ApiError ? error.message : 'Brak połączenia z serwerem'),
+                  })
+                }
+              >
+                Cofnij
+              </Button>
+            )}
+          </span>
+        </li>
+      ))}
     </ul>
   )
 }

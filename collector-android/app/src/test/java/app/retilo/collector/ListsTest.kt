@@ -87,6 +87,45 @@ class ListsTest {
         assertEquals("9", lists().visible.single().visible.single().itm8)
     }
 
+    /** MM idzie w całości, z numerem sklepu i tylko raz; dalszy towar to już nowa lista. */
+    @Test
+    fun transferNamesStoreAndGoesOnlyOnce() {
+        val stores = TransferStore.parse(
+            mapOf("count" to "2", "store.1.number" to "09575", "store.1.name" to "Zielona Góra", "store.2.number" to "10024"),
+        )
+        assertEquals(listOf("09575 Zielona Góra", "10024"), stores.map { it.label })
+        assertEquals(stores, TransferStore.read(TransferStore.format(stores)))
+        assertTrue(TransferStore.read("").isEmpty())
+
+        val list = lists().create(now)
+        list.add(line("1", "5"), now)
+        assertTrue(list.prepareSend("", "", now))
+        list.sendAll()
+        list.add(line("1", "2"), now)
+        assertTrue(list.prepareSend(ListOutputs.TRANSFER, "1", now, stores[0]))
+        answer = mapOf("output" to "ok", "macro" to "ok")
+        list.sendAll()
+        assertEquals("1\tc1\te1\tArtykuł 1\t\t7\t7\t1/1\n", posted.last()["lines"])
+        assertEquals("6" to "09575", posted.last()["output"] to posted.last()["target"])
+        assertEquals(
+            "MM na 09575 Zielona Góra: komputer sklepu utworzy ją w Mercalys i wydrukuje. Drugi sklep już ją widzi.",
+            list.lastResult?.note,
+        )
+        assertFalse(list.lastResult!!.problem)
+
+        val again = lists().visible.single()
+        assertTrue(again.locked && again.transferred)
+        assertFalse(again.prepareSend(ListOutputs.TRANSFER, "1", now, stores[0]))
+
+        val unknown = lists().create(now)
+        unknown.add(line("2", "1"), now)
+        unknown.prepareSend(ListOutputs.TRANSFER, "0", now, stores[1])
+        answer = mapOf("output" to "nieznany towar (1), dokończ w panelu.", "macro" to "nieznany towar (1), dokończ w panelu.")
+        unknown.sendAll()
+        assertEquals("MM jeszcze nie ruszyła: nieznany towar (1), dokończ w panelu.", unknown.lastResult?.note)
+        assertTrue(unknown.lastResult!!.problem)
+    }
+
     @Test
     fun survivesRestartAndRepeatsWithSameId() {
         val list = lists().create(now)

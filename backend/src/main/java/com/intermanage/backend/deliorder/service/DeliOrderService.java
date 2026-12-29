@@ -56,6 +56,7 @@ import com.intermanage.backend.document.repository.DocumentSearch;
 import com.intermanage.backend.product.dto.ProductSearchResponse;
 import com.intermanage.backend.product.entity.Product;
 import com.intermanage.backend.product.repository.ProductRepository;
+import com.intermanage.backend.store.component.SameCompany;
 import com.intermanage.backend.store.entity.Store;
 import com.intermanage.backend.store.mapper.StoreMapper;
 import com.intermanage.backend.store.repository.StoreRepository;
@@ -86,12 +87,14 @@ public class DeliOrderService {
     private final DeliOrderDocuments documents;
     /** Dokumenty magazynowe sklepu (ruchy międzymagazynowe przypinane do zamówień). */
     private final DocumentRepository storeDocuments;
+    private final SameCompany sameCompany;
 
     public DeliOrderService(DeliOrderRepository orders, DeliFormInvitationRepository invitations,
             OrderSectionRepository sections, OrderCategoryProductRepository formItems, StoreRepository stores,
             AppUserRepository users, ProductRepository products, DeliOrderFormService formService,
             DeliOrderMapper deliOrderMapper, StoreMapper storeMapper, DeliOrderDocuments documents,
-            DocumentRepository storeDocuments) {
+            DocumentRepository storeDocuments, SameCompany sameCompany) {
+        this.sameCompany = sameCompany;
         this.orders = orders;
         this.invitations = invitations;
         this.sections = sections;
@@ -288,10 +291,21 @@ public class DeliOrderService {
                             documents.pdf(document, variant, wholeForm ? formLines(order) : List.of(), onlySections))
                     : new ExportFile(baseName + ".pdf", "application/pdf",
                             documents.pdf(document, sectionVariants, wholeForm ? formLines(order) : List.of()));
-            case "proto" -> new ExportFile(ProtoFile.fileName(6, order.getStore().getNumber(), username),
-                    ProtoFile.CONTENT_TYPE, documents.proto(document));
+            case "proto" -> invoiced(order, new ExportFile(ProtoFile.fileName(6, order.getStore().getNumber(), username),
+                    ProtoFile.CONTENT_TYPE, documents.proto(document)));
             default -> throw ApiException.notFound("Nieznany format pliku: " + format);
         };
+    }
+
+    /** Sam plik zostaje dla sklepu z innym NIP-em, gdzie towar idzie na fakturę; reszta to MM z przeliczeniem. */
+    private ExportFile invoiced(DeliOrder order, ExportFile file) {
+        if (order.getFormStore().getId().equals(order.getStore().getId())) {
+            throw ApiException.conflict("To zamówienie własnego sklepu, więc MM nie jest potrzebna");
+        }
+        if (sameCompany.problem(order.getFormStore().getId(), order.getStore().getId()) == null) {
+            throw ApiException.conflict("Towar dla tego sklepu wydaje się przez „Zrób MM” przy zamówieniu");
+        }
+        return file;
     }
 
     /** Działy do wyboru przy wydruku. Bez dostępu do formularza dostawcy lista formularza jest pusta. */
@@ -710,7 +724,9 @@ public class DeliOrderService {
         DeliOrder order = loadIncoming(storeId, orderId);
         ensureActive(order);
         if (!order.getStatus().isOpen()) {
-            return "Zamówienie było już zrealizowane, jego ilości się nie zmieniły";
+            boolean same = extras.isEmpty() && order.getItems().stream().allMatch(item -> quantities
+                    .getOrDefault(item.getId(), item.getQuantity()).compareTo(item.getQuantity()) == 0);
+            return same ? null : "Zamówienie było już zrealizowane, jego ilości się nie zmieniły";
         }
         AppUser by = users.getReferenceById(userId);
         order.markRead(by);

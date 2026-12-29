@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 import com.intermanage.backend.inventory.dto.InventoryDtos.Filter;
@@ -16,6 +17,7 @@ import com.intermanage.backend.inventory.dto.InventoryDtos.Measure;
 import com.intermanage.backend.inventory.dto.InventoryDtos.NomenclatureResult;
 import com.intermanage.backend.inventory.dto.InventoryDtos.Summary;
 import com.intermanage.backend.inventory.repository.InventorySnapshotRepository.Compared;
+import com.intermanage.backend.sales.service.TopSalesService;
 
 /**
  * Różnice inwentury: policzone minus stan, w jednostce Mercalys (przy wielopaku 1 to cały wielopak, a pojedyncza sztuka
@@ -24,22 +26,30 @@ import com.intermanage.backend.inventory.repository.InventorySnapshotRepository.
  */
 public final class InventoryComparison {
 
+    /** Wartość filtra marki i dostawcy: artykuły bez marki albo bez przyjęcia PZ. */
+    public static final String NONE = "-";
+
     private static final int REGION = 2;
     private static final int FAMILY = 4;
 
     private InventoryComparison() {
     }
 
-    /** {@code counted} puste: niepoliczony. {@code differenceValue} puste: bez ceny zakupu. */
+    /**
+     * {@code counted} puste: niepoliczony. {@code differenceValue} puste: bez ceny zakupu. {@code brand} bez wielkości
+     * liter (puste: bez marki), {@code supplier}: kod ostatniego dostawcy (puste: bez przyjęcia).
+     */
     public record Row(String code, String itm8, String ean, String name, String nomenclature, BigDecimal stock,
-            BigDecimal counted, BigDecimal difference, BigDecimal differenceValue) {
+            BigDecimal counted, BigDecimal difference, BigDecimal differenceValue, String brand,
+            String supplier) {
 
         BigDecimal value() {
             return differenceValue == null ? BigDecimal.ZERO : differenceValue;
         }
     }
 
-    public static List<Row> rows(List<Compared> found) {
+    /** {@code suppliers}: kod ostatniego dostawcy po ITM8; puste, gdy nie są potrzebni. */
+    public static List<Row> rows(List<Compared> found, Map<String, String> suppliers) {
         List<Row> rows = new ArrayList<>(found.size());
         for (Compared article : found) {
             BigDecimal counted = article.getCounted();
@@ -47,7 +57,9 @@ public final class InventoryComparison {
             rows.add(new Row(article.getCode(), article.getItm8(), article.getEan(), article.getName(),
                     article.getNomenclature(), plain(article.getStock()), counted == null ? null : plain(counted),
                     plain(difference), article.getPurchasePrice() == null ? null
-                            : difference.multiply(article.getPurchasePrice()).setScale(2, RoundingMode.HALF_UP)));
+                            : difference.multiply(article.getPurchasePrice()).setScale(2, RoundingMode.HALF_UP),
+                    TopSalesService.brandKey(article.getBrand()),
+                    article.getItm8() == null ? "" : suppliers.getOrDefault(article.getItm8(), "")));
         }
         return rows;
     }
@@ -72,6 +84,7 @@ public final class InventoryComparison {
             matches = matches.and(row -> row.nomenclature() != null
                     && filter.nomenclatures().stream().anyMatch(row.nomenclature()::startsWith));
         }
+        matches = matches.and(chosen(filter.brands(), Row::brand)).and(chosen(filter.suppliers(), Row::supplier));
         if (filter.minimum() != null && filter.minimum().signum() > 0) {
             matches = matches.and(row -> (filter.measure() == Measure.VALUE ? row.value() : row.difference()).abs()
                     .compareTo(filter.minimum()) >= 0);
@@ -85,6 +98,10 @@ public final class InventoryComparison {
             case NAME -> byName;
         };
         return rows.stream().filter(matches).sorted(order).toList();
+    }
+
+    private static Predicate<Row> chosen(List<String> values, Function<Row, String> key) {
+        return row -> values.isEmpty() || values.contains(key.apply(row).isEmpty() ? NONE : key.apply(row));
     }
 
     public static Summary summary(Collection<Row> rows) {

@@ -98,6 +98,9 @@ export function useLiveStream(storeId: string | undefined, queryClient: QueryCli
             return
           }
           if (message.topic === 'chat') invalidateChat(queryClient, message)
+          if (message.topic === 'transfer-notes') {
+            void queryClient.invalidateQueries({ queryKey: ['stores', storeId, 'transfer-notes'] })
+          }
           listeners.forEach((listener) => listener(message))
         })
         for (;;) {

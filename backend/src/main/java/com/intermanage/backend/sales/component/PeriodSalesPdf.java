@@ -14,6 +14,7 @@ import java.util.Map;
 
 import org.springframework.stereotype.Component;
 
+import com.intermanage.backend.common.component.PdfBarcodes;
 import com.intermanage.backend.common.component.PdfFonts;
 import com.intermanage.backend.common.component.PdfPageFooter;
 import com.intermanage.backend.common.component.Percent;
@@ -32,6 +33,7 @@ import com.lowagie.text.Paragraph;
 import com.lowagie.text.Phrase;
 import com.lowagie.text.Rectangle;
 import com.lowagie.text.pdf.BaseFont;
+import com.lowagie.text.pdf.PdfContentByte;
 import com.lowagie.text.pdf.PdfPCell;
 import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
@@ -103,14 +105,16 @@ public class PeriodSalesPdf {
                 document.add(stores(report));
             }
             if (breakdown == null) {
-                document.add(table(null, sections.getFirst().report(), depth, sections.getFirst().articles()));
+                document.add(table(null, sections.getFirst().report(), depth, sections.getFirst().articles(),
+                        writer.getDirectContent()));
             } else {
                 document.add(summary(report, sections));
                 for (Section section : sections) {
                     if (section.report().articleCount() == 0) {
                         continue;
                     }
-                    PdfPTable table = table(section.title(), section.report(), depth, section.articles());
+                    PdfPTable table = table(section.title(), section.report(), depth, section.articles(),
+                            writer.getDirectContent());
                     table.setSpacingBefore(14);
                     document.add(table);
                 }
@@ -191,7 +195,7 @@ public class PeriodSalesPdf {
     }
 
     private PdfPTable table(String title, PeriodSalesReport report, PeriodSalesDepth depth,
-            Map<String, List<Article>> articles) throws DocumentException {
+            Map<String, List<Article>> articles, PdfContentByte canvas) throws DocumentException {
         PdfPTable table = new PdfPTable(WIDTHS);
         table.setWidthPercentage(100);
         if (title != null) {
@@ -202,7 +206,7 @@ public class PeriodSalesPdf {
         BigDecimal total = report.total().saleValueGross();
         if (depth == PeriodSalesDepth.ARTICLE) {
             // Wszystkie artykuły bez nomenklatury, alfabetycznie (lista pod kluczem „*”).
-            articles(table, articles.get("*"), total, 0);
+            articles(table, articles.get("*"), total, 0, canvas);
             row(table, new Phrase("Razem", font(bold, 8, INK)), report.total(), total, 0, bold, 8, HEAD);
             return table;
         }
@@ -211,7 +215,7 @@ public class PeriodSalesPdf {
             row(table, nodeLabel(region), region.figures(), total, 0, bold, 8, REGION);
             if (unassigned) {
                 if (depth != PeriodSalesDepth.REGION) {
-                    articles(table, articles.get(""), total, 1);
+                    articles(table, articles.get(""), total, 1, canvas);
                 }
                 continue;
             }
@@ -227,7 +231,7 @@ public class PeriodSalesPdf {
                     row(table, nodeLabel(subfamily), subfamily.figures(), total, 2,
                             depth == PeriodSalesDepth.ARTICLE ? bold : regular, 7.5f, null);
                     if (depth == PeriodSalesDepth.ARTICLE) {
-                        articles(table, articles.get(subfamily.code()), total, 3);
+                        articles(table, articles.get(subfamily.code()), total, 3, canvas);
                     }
                 }
             }
@@ -256,7 +260,8 @@ public class PeriodSalesPdf {
         }
     }
 
-    private void articles(PdfPTable table, List<Article> articles, BigDecimal total, int level) {
+    private void articles(PdfPTable table, List<Article> articles, BigDecimal total, int level,
+            PdfContentByte canvas) {
         if (articles == null) {
             return;
         }
@@ -265,10 +270,10 @@ public class PeriodSalesPdf {
             label.add(new Phrase(article.name() != null ? article.name() : "Brak w kartotece",
                     font(regular, 7, INK)));
             String details = "ITM8 " + article.itm8().replaceFirst("^0+", "")
-                    + (article.ean() != null && !article.ean().isBlank() ? " · EAN " + article.ean() : "")
                     + (article.brand() != null && !article.brand().isBlank() ? " · " + article.brand() : "")
                     + (article.localStore() != null ? " · sklep " + article.localStore() : "");
             label.add(new Phrase("\n" + details, font(regular, 6, MUTED)));
+            PdfBarcodes.addEan(label, canvas, article.ean());
             row(table, label, article.figures(), total, level, regular, 7, null);
         }
     }

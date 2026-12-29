@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import type { TransferNote } from '@/features/assistant/transfer-notes-api'
+import { useExistingNote } from '@/features/transfers/use-existing-note'
 import { api } from '@/lib/api'
 import { BACKGROUND, BACKGROUND_STALE, livePoll } from '@/lib/poll'
 import type { CollectorList, CollectorListDetails, ProtocolKind } from '@/lib/types'
@@ -54,6 +56,18 @@ export function useMarkProtocolSaved(storeId: string) {
   return useListMutation(storeId, ({ kind, ids, fileName }: { kind: ProtocolKind; ids: string[]; fileName: string }) =>
     api<CollectorList[]>(`${basePath(storeId)}/protocols/${kind}/saved`, { method: 'POST', json: { ids, fileName } }),
   )
+}
+
+/** Gotowa MM z list dla wskazanego sklepu; listy przestają czekać. */
+export function useTransferFromLists(storeId: string) {
+  const { send, dialog } = useExistingNote()
+  const transfer = useMutation({
+    mutationFn: (json: { ids: string[]; storeId: string; copies: number }) =>
+      send((decision) =>
+        api<TransferNote>(`${basePath(storeId)}/transfer`, { method: 'POST', json: { ...json, ...decision } }),
+      ),
+  })
+  return { transfer, dialog }
 }
 
 /** Plik zamówienia z artykułów list leży już w folderze: listy przestają czekać jak po protokole. */

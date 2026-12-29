@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.retilo.collector.core.StickerPreset
+import app.retilo.collector.core.TransferStore
 
 /** Drukarka wybrana na tym kolektorze; nazwa zostaje, gdy zniknie z listy sklepu. */
 data class ChosenPrinter(val mac: String, val name: String)
@@ -39,6 +40,12 @@ class Settings(context: Context) {
         private set
     /** Na ekranie są tylko listy do liczenia, a zwykłe wracają po wyłączeniu. */
     var inventoryMode by mutableStateOf(prefs.getBoolean("inventoryMode", false))
+        private set
+
+    /** Sklepy z tym samym NIP-em, na które można zrobić MM, i wersja tej listy na serwerze. */
+    var transferVersion = text("transferVersion")
+        private set
+    var transferStores by mutableStateOf(TransferStore.read(text("transferStores")))
         private set
 
     /** Trwająca inwentura sklepu: „48 nazwa”; pusta = nikt jeszcze nie wpisał numeru w retilo. */
@@ -142,6 +149,14 @@ class Settings(context: Context) {
         if (value == night) return
         night = value
         put("night", value)
+    }
+
+    /** Sklepy, na które można zrobić MM; pobierane tylko po zmianie wersji z serwera. */
+    fun useTransferStores(version: String, stores: List<TransferStore>) {
+        transferVersion = version
+        transferStores = stores
+        put("transferVersion", version)
+        put("transferStores", TransferStore.format(stores))
     }
 
     fun useClockOffset(seconds: Long) {

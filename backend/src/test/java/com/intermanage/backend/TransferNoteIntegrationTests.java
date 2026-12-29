@@ -185,6 +185,12 @@ class TransferNoteIntegrationTests {
                 .andExpect(jsonPath("$[0].noteId").value(note));
         details(note).andExpect(jsonPath("$.lines", hasSize(2))).andExpect(jsonPath("$.lines[0].quantity").value(1.4));
         correct(note, kabanosy, "1.4").andExpect(status().isBadRequest());
+        // Dopóki drugi sklep nie przyjął towaru, pojedynczej ilości nie da się zmienić.
+        correct(note, kabanosy, "0.4").andExpect(status().isConflict());
+        String shopNotes = "/api/stores/" + shop + "/transfer-notes";
+        String receipt = JsonPath.read(body(send(owner, post(shopNotes + "/counts"), "{\"noteId\":\"" + note
+                + "\",\"lines\":[]}")), "$.receiptId");
+        send(owner, post(shopNotes + "/" + receipt + "/approve"), "{\"copies\":0}").andExpect(status().isOk());
         String reversal = JsonPath.read(correct(note, kabanosy, "0.4").andExpect(status().isOk())
                 .andExpect(jsonPath("$.kind").value("REVERSAL"))
                 .andExpect(jsonPath("$.lines[0].quantity").value(-1.0))
@@ -309,7 +315,7 @@ class TransferNoteIntegrationTests {
         String note = JsonPath.read(ask("update_transfer_note", "{\"direction\":\"issue\",\"items\":[{\"code\":\"" + kabanosy.ean()
                 + "\",\"quantity\":1}]}").andReturn().getResponse().getContentAsString(),
                 "$.answer.transferNotes.notes[0].id");
-        Cookie viewer = worker("{\"ASSISTANT\":\"VIEW\",\"DATA_ENTRY\":\"VIEW\"}");
+        Cookie viewer = worker("{\"ASSISTANT\":\"VIEW\",\"TRANSFERS\":\"VIEW\"}");
         mvc.perform(get(url("/" + note)).cookie(viewer)).andExpect(status().isOk());
         send(viewer, post(url("/" + note + "/approve")), "{\"copies\":0}").andExpect(status().isForbidden());
         // Bez podglądu zamówień i dokumentów nie widać ich w wyborze.

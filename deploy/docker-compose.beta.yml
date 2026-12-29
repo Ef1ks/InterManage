@@ -64,6 +64,7 @@ services:
       KSEF_AUTO_LINK_ENABLED: "false"
       BACKUP_SCHEDULE_ENABLED: "false"
       CASH_CLOSING_ENABLED: "false"
+      TRANSFER_REMINDERS_ENABLED: "false"
       PUSH_ENABLED: "false"
       INTAKE_AUTOMATION_ENABLED: "false"
       # Agenty i kolektory sklepów łączą się z produkcją, ale makra serwera i tak nie mają tu po co ruszać.

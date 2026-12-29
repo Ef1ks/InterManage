@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import {
+  ArrowRightLeftIcon,
   BeefIcon,
   BookUserIcon,
   BoxesIcon,
@@ -61,6 +62,7 @@ export const TOOL_ROUTES: Record<ToolCategory, { path: string; icon: LucideIcon 
   BUTCHER_PRODUCTION: { path: '/karty-haccp', icon: HamIcon },
   SUPPLIER_OFFERS: { path: '/oferty-hurtowni', icon: MailOpenIcon },
   ASSISTANT: { path: '/asystent', icon: SparklesIcon },
+  TRANSFERS: { path: '/zakupy/mm', icon: ArrowRightLeftIcon },
 }
 
 /** Czy kategoria to narzędzie ze stroną (a nie np. zawartość pulpitu). */

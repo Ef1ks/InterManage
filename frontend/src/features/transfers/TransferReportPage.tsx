@@ -6,21 +6,7 @@ import { SegmentedField } from '@/components/form'
 import { LoadingPanel } from '@/components/LoadingPanel'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { countFormat, documentPaths, formatDocumentDate } from '@/features/documents/format'
-import {
-  MovementActions,
-  MovementFacts,
-  MovementLines,
-  MovementStatusPill,
-} from '@/features/documents/TransferMovementView'
-import {
-  type Direction,
-  isUnresolved,
-  movementQuery,
-  type TransferMovement,
-  transferReportPdfPath,
-  useTransferReport,
-} from '@/features/documents/transfers-api'
+import { countFormat, formatDocumentDate } from '@/features/documents/format'
 import { PERIOD_MODES } from '@/features/sales/periods'
 import {
   FilterSwitch,
@@ -36,6 +22,17 @@ import { MODE_PARAMS, PeriodPicker, useReportParams, useReportPeriod } from '@/f
 import { ApiError, printFile } from '@/lib/api'
 import { todayIso } from '@/lib/dates'
 import { cn } from '@/lib/utils'
+
+import {
+  type Direction,
+  isUnresolved,
+  movementQuery,
+  type TransferMovement,
+  transferReportPdfPath,
+  useTransferReport,
+} from './api'
+import { hasLineDifference, MovementActions, MovementFacts, MovementLines, MovementStatusPill } from './MovementView'
+import { transferPaths } from './paths'
 
 const DIRECTIONS = [
   { value: 'all', label: 'Wszystkie' },
@@ -63,7 +60,9 @@ export function TransferReportPage({ storeId }: { storeId: string }) {
       !direction || (direction === 'ISSUED' ? movement.fromStoreId === storeId : movement.toStoreId === storeId),
   )
   const shown = differences ? inDirection.filter(hasDifference) : inDirection
-  const waiting = inDirection.filter(({ status }) => status === 'WAITING' || status === 'UNDERWAY').length
+  const waiting = inDirection.filter(({ status }) =>
+    ['WAITING', 'COUNTED', 'UNDERWAY', 'RECOUNT'].includes(status),
+  ).length
   const unresolved = inDirection.filter(isUnresolved).length
 
   const print = async () => {
@@ -81,7 +80,7 @@ export function TransferReportPage({ storeId }: { storeId: string }) {
     <>
       <ReportHeader
         title="Raport MM"
-        back={{ to: documentPaths.overview, label: 'Dokumenty' }}
+        back={{ to: transferPaths.panel, label: 'MM między sklepami' }}
         actions={
           <Button
             variant="outline"
@@ -137,7 +136,7 @@ export function TransferReportPage({ storeId }: { storeId: string }) {
         <div className={cn('transition-opacity duration-150', report.isPlaceholderData && 'opacity-60')}>
           <ReportStats>
             <StatTile label="MM w okresie" value={countFormat.format(inDirection.length)} />
-            <StatTile label="Czeka na przyjęcie" value={countFormat.format(waiting)} />
+            <StatTile label="W drodze" value={countFormat.format(waiting)} />
             <StatTile
               label="Do wyjaśnienia"
               value={countFormat.format(unresolved)}
@@ -176,7 +175,7 @@ function Movement({
   const [toggled, setToggled] = useState<boolean | null>(null)
   const open = toggled ?? isUnresolved(movement)
   const issuer = movement.fromStoreId === storeId
-  const wrong = movement.lines.filter((line) => line.status !== 'WAITING' && line.difference !== 0).length
+  const wrong = movement.lines.filter(hasLineDifference).length
   return (
     <Card className="gap-0 overflow-hidden py-0">
       <button

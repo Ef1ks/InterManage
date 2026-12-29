@@ -228,6 +228,7 @@ public class StoreProtocolService {
     }
 
     private void requireAllowed(UUID storeId, ProtocolKind kind) {
+        ProtocolKind.requireNotTransfer(kind);
         if (settings.find(storeId).isHidden(kind)) {
             throw ApiException.badRequest("Protokół „" + kind.label() + "” jest wyłączony w ustawieniach sklepu");
         }

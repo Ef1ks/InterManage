@@ -14,12 +14,33 @@ object ListOutputs {
     const val ORDER = "order"
     const val INVENTORY = "inventory"
 
+    /** MM: przed wysyłką trzeba wybrać sklep, na który idzie towar. */
+    const val TRANSFER = "6"
+
     val PROTOCOLS = listOf("Likwidacje", "Potrzeby sklepu", "Reklama", "Darowizna", "Reprezentacja", "MM")
 
     fun label(output: String): String = when (output) {
         ORDER -> "Zamówienie"
         INVENTORY -> "Inwentaryzacja"
         else -> output.toIntOrNull()?.let { PROTOCOLS.getOrNull(it - 1) }?.let { "Protokół „$it”" } ?: "Plik $output"
+    }
+}
+
+/** Sklep, na który można zrobić MM: numer dla serwera i nazwa dla człowieka. */
+data class TransferStore(val number: String, val name: String) {
+    val label: String get() = "$number $name".trimEnd()
+
+    companion object {
+        /** Odpowiedź /transfer-stores: store.1.number, store.1.name, … */
+        fun parse(answer: Map<String, String>): List<TransferStore> = generateSequence(1) { it + 1 }
+            .map { answer["store.$it.number"].orEmpty() to answer["store.$it.name"].orEmpty() }
+            .takeWhile { (number) -> number.isNotEmpty() }.map { (number, name) -> TransferStore(number, name) }.toList()
+
+        /** Zapis w ustawieniach: sklep w wierszu. */
+        fun format(stores: List<TransferStore>): String = stores.joinToString("\n") { "${it.number}\t${it.name}" }
+
+        fun read(text: String): List<TransferStore> = text.lineSequence().filter { '\t' in it }
+            .map { TransferStore(it.substringBefore('\t'), it.substringAfter('\t')) }.toList()
     }
 }
 
@@ -323,10 +344,14 @@ class ProtocolStore(val key: String, folder: File) : ListStore<ProtocolLine>(fol
         private set
 
     /**
-     * Wysłana jako inwentaryzacja: zamknięta, bo do Mercalys wchodzi raz, a dopisana ilość policzyłaby towar drugi raz.
-     * Dalsze liczenie idzie na nową listę.
+     * Wysłana jako inwentaryzacja albo MM: zamknięta, bo do Mercalys wchodzi raz, a dopisana ilość policzyłaby towar
+     * drugi raz. Dalszy towar idzie na nową listę.
      */
     var locked = false
+        private set
+
+    /** Zamknięta lista poszła jako MM do innego sklepu, a nie jako inwentaryzacja. */
+    var transferred = false
         private set
 
     override val keepEmpty get() = true
@@ -359,6 +384,7 @@ class ProtocolStore(val key: String, folder: File) : ListStore<ProtocolLine>(fol
         number = listNumber
         inventory = forInventory
         locked = false
+        transferred = false
         created = now
         removed = null
         name = ""
@@ -448,19 +474,24 @@ class ProtocolStore(val key: String, folder: File) : ListStore<ProtocolLine>(fol
     /**
      * Wysyłka zmian z nazwą listy z tej chwili. [output]: co serwer ma z niej zrobić, pusty = sama lista. [print]
      * (protokół i inwentaryzacja): liczba kopii wydruku, 0 = bez, pusty = bez wprowadzania w Mercalys. Inwentaryzacja
-     * to zawsze cała lista i tylko raz.
+     * i MM to zawsze cała lista i tylko raz. [store]: sklep, na który idzie MM.
      */
     @Synchronized
-    fun prepareSend(output: String, print: String, now: LocalDateTime): Boolean {
-        if (output == ListOutputs.INVENTORY) {
+    fun prepareSend(output: String, print: String, now: LocalDateTime, store: TransferStore? = null): Boolean {
+        if (output == ListOutputs.INVENTORY || output == ListOutputs.TRANSFER) {
             if (locked || markAllUnsent() == 0) return false
             locked = true
+            transferred = output == ListOutputs.TRANSFER
         }
         return close(
             buildMap {
                 put("name", title)
                 if (output.isNotEmpty()) put("output", output)
                 if (print.isNotEmpty()) put("print", print)
+                if (store != null) {
+                    put("target", store.number)
+                    put("targetName", store.label)
+                }
             },
             now,
         )
@@ -477,12 +508,19 @@ class ProtocolStore(val key: String, folder: File) : ListStore<ProtocolLine>(fol
                 put("name", header["name"].orEmpty())
                 if (output.isNotEmpty()) put("output", output)
                 if (print.isNotEmpty()) put("print", print)
+                header["target"]?.let { put("target", it) }
                 put("lines", body)
             },
         )
         if (output.isEmpty()) return SendResult("Lista jest w retilo: Kolektory, Dane z kolektorów.")
         val outcome = answer["output"].orEmpty()
         val macro = answer["macro"].orEmpty()
+        if (output == ListOutputs.TRANSFER) {
+            return if (outcome == "ok") SendResult(
+                "MM na ${header["targetName"].orEmpty()}: komputer sklepu utworzy ją w Mercalys" +
+                    (if (print == "0") "." else " i wydrukuje.") + " Drugi sklep już ją widzi.",
+            ) else SendResult("MM jeszcze nie ruszyła: ${outcome.trimEnd('.')}.", true)
+        }
         val label = ListOutputs.label(output)
         if (outcome != "ok") {
             return SendResult("$label: pliku nie zrobiono, $outcome Zrób go w retilo: Kolektory, Dane z kolektorów.", true)
@@ -514,11 +552,13 @@ class ProtocolStore(val key: String, folder: File) : ListStore<ProtocolLine>(fol
         removed = parseStamp(values["removed"].orEmpty())
         inventory = values["inventory"] == "1"
         locked = values["locked"] == "1"
+        transferred = values["transferred"] == "1"
     }
 
     override fun header() = mapOf(
         "name" to name, "number" to number.toString(), "created" to stamp(created), "removed" to stamp(removed),
         "inventory" to (if (inventory) "1" else ""), "locked" to (if (locked) "1" else ""),
+        "transferred" to (if (transferred) "1" else ""),
     )
 
     companion object {

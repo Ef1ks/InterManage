@@ -35,6 +35,7 @@ public interface UserMapper {
     @Mapping(target = "permissions", expression = "java(unionPermissions(user, stores))")
     @Mapping(target = "storePermissions", expression = "java(storePermissions(user, stores))")
     @Mapping(target = "storeRoles", expression = "java(storeRoleNames(user, stores))")
+    @Mapping(target = "adminStores", expression = "java(adminStores(user, stores))")
     @Mapping(target = "taskAssignStores", expression = "java(taskAssignStores(user, stores))")
     @Mapping(target = "stores", source = "stores")
     @Mapping(target = "sidebarOrders", source = "sidebarOrders")
@@ -118,6 +119,13 @@ public interface UserMapper {
             }
         }
         return result;
+    }
+
+    default List<UUID> adminStores(AppUser user, List<StoreSummary> stores) {
+        return stores.stream().map(StoreSummary::id).filter(storeId -> {
+            StoreRole rank = user.isOwner() ? null : user.rankIn(storeId);
+            return user.isOwner() || rank != null && rank.isAdmin();
+        }).toList();
     }
 
     /** Sklepy, w których konto zleca zadania: właściciel wszędzie, inni z włączonym zlecaniem albo kimś pod sobą. */

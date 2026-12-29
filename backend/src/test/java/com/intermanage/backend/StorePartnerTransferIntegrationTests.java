@@ -128,13 +128,23 @@ class StorePartnerTransferIntegrationTests {
         mvc.perform(get(incomingUrl(receiver) + "/" + targetId).cookie(owner))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.lines.length()").value(1))
-                .andExpect(jsonPath("$.lines[0].name").value("SAŁATKA"));
+                .andExpect(jsonPath("$.lines[0].name").value("SAŁATKA"))
+                // Magazynier ma policzyć towar, więc ilości nie widać nigdzie, także na wydruku.
+                .andExpect(jsonPath("$.lines[0].quantity").value(Matchers.nullValue()))
+                .andExpect(jsonPath("$.purchaseValue").value(Matchers.nullValue()));
+        mvc.perform(get(incomingUrl(receiver) + "/" + targetId + "/print/pdf").cookie(owner))
+                .andExpect(status().isConflict());
         // Inny sklep nie widzi cudzego dokumentu.
         mvc.perform(get(incomingUrl(stranger) + "/" + targetId).cookie(owner)).andExpect(status().isNotFound());
 
+        // „Przyjąłem ręcznie” i dawne przyjęcie z Dokumentów już nie istnieją; stare oznaczenia zostają.
         send(owner, put(incomingUrl(receiver) + "/" + targetId + "/entered"), "{\"entered\":true}")
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.enteredAt").isNotEmpty());
+                .andExpect(status().isNotFound());
+        send(owner, post(incomingUrl(receiver) + "/" + targetId + "/receive"), "{\"items\":[]}")
+                .andExpect(status().isNotFound());
+        mvc.perform(get(incomingUrl(receiver) + "/" + targetId + "/export/proto").cookie(owner))
+                .andExpect(status().isNotFound());
+        entered(targetId);
         // Samo oznaczenie niczego nie potwierdza: dokument czeka na przypięcie dokumentu przyjęcia.
         mvc.perform(get(incomingUrl(receiver)).cookie(owner))
                 .andExpect(jsonPath("$.pending.length()").value(1))
@@ -177,18 +187,14 @@ class StorePartnerTransferIntegrationTests {
                 "{\"documentId\":\"" + transfer + "\"}").andExpect(status().isOk());
 
         String list = mvc.perform(get(incomingUrl(receiver)).cookie(owner))
-                .andExpect(jsonPath("$.pending[0].purchaseValue").value(-960))
+                .andExpect(jsonPath("$.pending[0].purchaseValue").value(Matchers.nullValue()))
                 .andExpect(jsonPath("$.pending[0].lineCount").value(1))
                 .andExpect(jsonPath("$.pending[0].corrections[0]").value("MM0000220261023"))
                 .andReturn().getResponse().getContentAsString();
         String targetId = JsonPath.read(list, "$.pending[0].id");
         mvc.perform(get(incomingUrl(receiver) + "/" + targetId).cookie(owner))
                 .andExpect(jsonPath("$.lines.length()").value(1))
-                .andExpect(jsonPath("$.lines[0].quantity").value(40));
-        assertThat(mvc.perform(get(incomingUrl(receiver) + "/" + targetId + "/export/proto").cookie(owner))
-                .andReturn().getResponse().getContentAsString()).isEqualTo("5900000000017-00040000\r\n");
-        mvc.perform(get(incomingUrl(receiver) + "/" + targetId + "/print/pdf").cookie(owner))
-                .andExpect(status().isOk());
+                .andExpect(jsonPath("$.lines[0].quantity").value(Matchers.nullValue()));
         mvc.perform(get(documentsUrl(sender) + "/mm/" + transfer + "/print/xlsx").cookie(owner))
                 .andExpect(status().isOk());
 
@@ -208,7 +214,10 @@ class StorePartnerTransferIntegrationTests {
         send(owner, post(receiptUrl), "{\"documentId\":\"" + receipt + "\"}")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.receipt.number").value("MM0000120261024"))
+                .andExpect(jsonPath("$.lines[0].quantity").value(40))
                 .andExpect(jsonPath("$.enteredAt").isNotEmpty());
+        mvc.perform(get(incomingUrl(receiver) + "/" + targetId + "/print/pdf").cookie(owner))
+                .andExpect(status().isOk());
         mvc.perform(get(incomingUrl(receiver) + "/count").cookie(owner)).andExpect(jsonPath("$").value(0));
         mvc.perform(get(incomingUrl(receiver)).cookie(owner))
                 .andExpect(jsonPath("$.pending.length()").value(0))
@@ -231,7 +240,7 @@ class StorePartnerTransferIntegrationTests {
     }
 
     @Test
-    void receivedQuantitiesMarkEnteredAndGoToProtoFile() throws Exception {
+    void quantitiesReceivedBeforeCountingStayOnPrintouts() throws Exception {
         Cookie owner = login();
         String sender = createStore(owner);
         String receiver = createStore(owner);
@@ -254,39 +263,14 @@ class StorePartnerTransferIntegrationTests {
         String pierogi = JsonPath.read(detail, "$.lines[?(@.name == 'PIEROGI')].id").toString()
                 .replaceAll("[\\[\\]\"]", "");
 
-        // Bez wpisanych ilości plik ma ilości z dokumentu, na minusie (przyjęcie, na plus byłoby wydanie); linia bez EAN-u jest pominięta.
-        String proto = mvc.perform(get(incomingUrl(receiver) + "/" + targetId + "/export/proto").cookie(owner))
-                .andExpect(status().isOk())
-                .andExpect(header()
-                        .string("Content-Disposition", Matchers.containsString(".Traite0")))
-                .andReturn().getResponse().getContentAsString();
-        assertThat(proto).isEqualTo("5900000000017-00003000\r\n");
-
-        send(owner, post(incomingUrl(receiver) + "/" + targetId + "/receive"),
-                "{\"items\":[{\"lineId\":\"" + transfer + "\",\"quantity\":1}]}")
-                .andExpect(status().isBadRequest());
-        send(owner, post(incomingUrl(receiver) + "/" + targetId + "/receive"),
-                "{\"items\":[{\"lineId\":\"" + pierogi + "\",\"quantity\":-1}]}")
-                .andExpect(status().isBadRequest());
-        send(owner, post(incomingUrl(receiver) + "/" + targetId + "/receive"),
-                "{\"items\":[{\"lineId\":\"" + pierogi + "\",\"quantity\":2.5}]}")
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.enteredAt").isNotEmpty())
-                .andExpect(jsonPath("$.receivedAt").isNotEmpty())
-                .andExpect(jsonPath("$.received[0].quantity").value(2.5));
-        // Poprawka nadpisuje poprzednią ilość.
-        send(owner, post(incomingUrl(receiver) + "/" + targetId + "/receive"),
-                "{\"items\":[{\"lineId\":\"" + pierogi + "\",\"quantity\":2.75}]}")
-                .andExpect(jsonPath("$.received.length()").value(1))
+        // Tak zapisywało ilości dawne przyjęcie z Dokumentów; wydruk starej MM dalej je pokazuje.
+        jdbc.update("""
+                insert into document_transfer_received_lines (id, target_id, document_line_id, quantity)
+                values (gen_random_uuid(), ?::uuid, ?::uuid, 2.75)""", targetId, pierogi);
+        jdbc.update("update document_transfer_targets set received_at = now() where id = ?::uuid", targetId);
+        entered(targetId);
+        mvc.perform(get(incomingUrl(receiver) + "/" + targetId).cookie(owner))
                 .andExpect(jsonPath("$.received[0].quantity").value(2.75));
-
-        proto = mvc.perform(get(incomingUrl(receiver) + "/" + targetId + "/export/proto").cookie(owner))
-                .andReturn().getResponse().getContentAsString();
-        assertThat(proto).isEqualTo("5900000000017-00002750\r\n");
-        mvc.perform(get(incomingUrl(receiver) + "/" + targetId + "/export/xlsx").cookie(owner))
-                .andExpect(status().isOk());
-        mvc.perform(get(incomingUrl(receiver) + "/" + targetId + "/export/xml").cookie(owner))
-                .andExpect(status().isNotFound());
 
         // Wydruk przyjęcia: ilości, które przyjechały, z ilością z dokumentu przy zmienionej linii.
         mvc.perform(get(incomingUrl(receiver) + "/" + targetId + "/print/pdf").cookie(owner))
@@ -311,6 +295,11 @@ class StorePartnerTransferIntegrationTests {
         // Dokument cudzego sklepu: tylko sklep docelowy widzi przyjęcie.
         mvc.perform(get(incomingUrl(sender) + "/" + targetId + "/print/pdf").cookie(owner))
                 .andExpect(status().isNotFound());
+    }
+
+    /** Oznaczenie sprzed kontroli ilości albo z przyjęcia w panelu „MM między sklepami”. */
+    private void entered(String targetId) {
+        jdbc.update("update document_transfer_targets set entered_at = now() where id = ?::uuid", targetId);
     }
 
     private void nip(String storeId, String nip) {

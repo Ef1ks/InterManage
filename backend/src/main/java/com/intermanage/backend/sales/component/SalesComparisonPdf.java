@@ -14,6 +14,7 @@ import java.util.Locale;
 
 import org.springframework.stereotype.Component;
 
+import com.intermanage.backend.common.component.PdfBarcodes;
 import com.intermanage.backend.common.component.PdfFonts;
 import com.intermanage.backend.common.component.PdfPageFooter;
 import com.intermanage.backend.common.component.StoreTime;
@@ -27,6 +28,7 @@ import com.lowagie.text.Paragraph;
 import com.lowagie.text.Phrase;
 import com.lowagie.text.Rectangle;
 import com.lowagie.text.pdf.BaseFont;
+import com.lowagie.text.pdf.PdfContentByte;
 import com.lowagie.text.pdf.PdfPCell;
 import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
@@ -109,7 +111,7 @@ public class SalesComparisonPdf {
             PdfPTable rows = table(sheet, "Pozycja");
             for (PrintRow row : sheet.rows()) {
                 boolean article = row.kind() == RowKind.ARTICLE;
-                row(rows, label(row), row.previous(), row.current(), sheet, row.indent(),
+                row(rows, label(row, writer.getDirectContent()), row.previous(), row.current(), sheet, row.indent(),
                         article || row.kind() == RowKind.SUBFAMILY ? regular : bold, article ? 7 : 7.5f,
                         background(row.kind()));
             }
@@ -207,7 +209,7 @@ public class SalesComparisonPdf {
         table.addCell(cell);
     }
 
-    private Phrase label(PrintRow row) {
+    private Phrase label(PrintRow row, PdfContentByte canvas) {
         float size = row.kind() == RowKind.ARTICLE ? 7 : 7.5f;
         if (row.kind() == RowKind.UNASSIGNED) {
             return new Phrase("Bez nomenklatury", font(bold, size, INK));
@@ -216,9 +218,9 @@ public class SalesComparisonPdf {
         if (row.kind() == RowKind.ARTICLE) {
             phrase.add(new Phrase(row.name() != null ? row.name() : "Brak w kartotece", font(regular, size, INK)));
             String details = "ITM8 " + row.code().replaceFirst("^0+", "")
-                    + (row.ean() != null && !row.ean().isBlank() ? " · EAN " + row.ean() : "")
                     + (row.brand() != null && !row.brand().isBlank() ? " · " + row.brand() : "");
             phrase.add(new Phrase("\n" + details, font(regular, 6, MUTED)));
+            PdfBarcodes.addEan(phrase, canvas, row.ean());
             return phrase;
         }
         phrase.add(new Phrase(TopSalesPdf.spaced(row.code()) + "  ", font(regular, size - 1, MUTED)));

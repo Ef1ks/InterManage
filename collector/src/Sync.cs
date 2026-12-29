@@ -238,6 +238,12 @@ namespace Intermanage.Collector
                 SyncExpiry(Pairs.Get(answer, "shelf"), Pairs.Get(answer, "shelfv"));
                 Settings.NightSync = Pairs.Get(answer, "night");
                 Settings.Inventory = Pairs.Get(answer, "inventory");
+                string stores = Pairs.Get(answer, "tstores");
+                if (stores != Settings.TransferVersion)
+                {
+                    Settings.SetTransferStores(stores, stores.Length == 0 ? null
+                        : Http.Text("GET", "/api/collector/transfer-stores", null));
+                }
                 string printers = Pairs.Get(answer, "printers");
                 if (printers.Length > 0 && printers != Printers.Version)
                 {

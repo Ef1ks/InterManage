@@ -1,21 +1,24 @@
 import { useState } from 'react'
-import { CircleCheckIcon, FileOutputIcon, SettingsIcon, TriangleAlertIcon } from 'lucide-react'
+import { FileOutputIcon, SettingsIcon, TriangleAlertIcon } from 'lucide-react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
 
-import { SegmentedField } from '@/components/form/segmented-field'
 import { SavedFolder } from '@/components/SavedFolder'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { isActive, useAgentComputers } from '@/features/agent-macros/api'
-import { RemoteMacroButton, RemoteMacroStatus, useRemoteMacro } from '@/features/agent-macros/RemoteMacro'
+import { useAgentComputers } from '@/features/agent-macros/api'
 import { useCan } from '@/features/auth/api'
 import { storeSettingsPaths } from '@/features/store-settings/paths'
+import { useIssueTransfer } from '@/features/transfers/api'
+import { IssueTransferForm } from '@/features/transfers/IssueTransferForm'
+import { useIssuedToast } from '@/features/transfers/use-issued-toast'
 import { ApiError, downloadPostedFile, fetchPostedFile } from '@/lib/api'
 import { confirmSave } from '@/lib/cancel-window'
-import { PROTOCOLS, useProtoFolder, useProtoSettings } from '@/lib/proto-files'
+import { isMacroProtocolFile, PROTOCOLS, useProtoFolder, useProtoSettings } from '@/lib/proto-files'
 import { ensureFolderAccess, saveToFolder } from '@/lib/saved-folders'
-import type { AgentComputer, ProtocolKind } from '@/lib/types'
+import type { ProtocolKind } from '@/lib/types'
+
+import { SavedProtocolPanel } from './SavedProtocolPanel'
 
 export type ProtocolLine = { ean: string; quantity: number }
 
@@ -54,21 +57,6 @@ function rememberSaved(storeId: string, entry: SavedProtocol) {
   }
 }
 
-/** Wydruk protokołu z Mercalys: liczba kopii, `0` = bez wydruku; zapamiętany w przeglądarce. */
-type Copies = '0' | '1' | '2' | '3'
-const COPIES_KEY = 'intermanage.protocolCopies'
-const COPIES_OPTIONS: { value: Copies; label: string }[] = [
-  { value: '0', label: 'Bez wydruku' },
-  { value: '1', label: '1 kopia' },
-  { value: '2', label: '2 kopie' },
-  { value: '3', label: '3 kopie' },
-]
-
-function readCopies(): Copies {
-  const value = localStorage.getItem(COPIES_KEY)
-  return COPIES_OPTIONS.some((option) => option.value === value) ? (value as Copies) : '1'
-}
-
 const savedWhen = (savedAt: number) =>
   new Date(savedAt).toLocaleString('pl-PL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })
 
@@ -101,6 +89,21 @@ export function ProtocolDialog({ storeId, lines, skipped, open, onOpenChange }: 
   const { data: computers = [] } = useAgentComputers(storeId, open && canRunMacro)
   const macroReady = canRunMacro && computers.length > 0
   const visible = PROTOCOLS.filter((protocol) => !settings?.hiddenProtocols.includes(protocol.kind))
+  // MM idzie do konkretnego sklepu, więc zamiast pliku powstaje od razu całe wydanie.
+  const canIssue = useCan('TRANSFERS', 'EDIT')
+  const [issuing, setIssuing] = useState(false)
+  const { issue, dialog: existingDialog } = useIssueTransfer(storeId)
+  const issued = useIssuedToast()
+  const negative = lines.some((line) => line.quantity < 0)
+
+  const start = (kind: ProtocolKind, number: number, label: string) => {
+    if (kind !== 'TRANSFER') {
+      void generate(kind, number, label)
+      return
+    }
+    setRepeat(null)
+    setIssuing(true)
+  }
 
   const choose = (kind: ProtocolKind, number: number, label: string) => {
     const signature = signatureOf(lines)
@@ -109,13 +112,14 @@ export function ProtocolDialog({ storeId, lines, skipped, open, onOpenChange }: 
       setRepeat({ kind, number, label, savedAt: earlier.savedAt })
       return
     }
-    void generate(kind, number, label)
+    start(kind, number, label)
   }
 
   const close = (next: boolean) => {
     if (!next) {
       setRepeat(null)
       setSaved(null)
+      setIssuing(false)
     }
     onOpenChange(next)
   }
@@ -139,7 +143,7 @@ export function ProtocolDialog({ storeId, lines, skipped, open, onOpenChange }: 
         toast.success('Zapisano protokół')
         rememberSaved(storeId, { kind, signature: signatureOf(lines), savedAt: Date.now() })
         // Plik w folderze: makro na komputerze sklepu może go wczytać do Mercalys (tylko plik ze znacznikiem).
-        if (macroReady && /^PROTO[1-6]_\d{8}_\d{6}_IM[A-Z0-9]{6}_/.test(fileName)) {
+        if (macroReady && isMacroProtocolFile(fileName)) {
           setSaved({ fileName, label })
           return
         }
@@ -166,6 +170,55 @@ export function ProtocolDialog({ storeId, lines, skipped, open, onOpenChange }: 
             computers={computers}
             onClose={() => close(false)}
           />
+        ) : issuing ? (
+          <>
+            <DialogHeader>
+              <DialogTitle>MM do innego sklepu</DialogTitle>
+              <DialogDescription>
+                {lines.length} {lines.length === 1 ? 'artykuł' : 'artykułów'} z ilością.
+                {skipped > 0 && ` Bez EAN-u albo ilości: ${skipped}, nie trafią na MM.`}
+              </DialogDescription>
+            </DialogHeader>
+            {negative && (
+              <p
+                role="alert"
+                className="flex gap-2 rounded-lg bg-amber-200 p-3 text-sm text-amber-950 dark:bg-amber-900/70 dark:text-amber-100"
+              >
+                <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
+                MM to wydanie towaru, a w tabeli są ilości ujemne. Przyjęcie, wycofanie i poprawki MM są w Zakupach, w
+                „MM między sklepami”.
+              </p>
+            )}
+            {existingDialog}
+            <IssueTransferForm
+              storeId={storeId}
+              pending={issue.isPending}
+              disabled={negative}
+              onCancel={() => setIssuing(false)}
+              onIssue={(target, copies) =>
+                issue.mutate(
+                  {
+                    storeId: target.id,
+                    copies,
+                    lines: lines.map(({ ean, quantity }) => ({ code: ean, quantity })),
+                  },
+                  {
+                    onSuccess: (note) => {
+                      rememberSaved(storeId, {
+                        kind: 'TRANSFER',
+                        signature: signatureOf(lines),
+                        savedAt: Date.now(),
+                      })
+                      issued(note)
+                      close(false)
+                    },
+                    onError: (error) =>
+                      toast.error(error instanceof ApiError ? error.message : 'Nie udało się utworzyć MM'),
+                  },
+                )
+              }
+            />
+          </>
         ) : (
           <>
             <DialogHeader>
@@ -193,7 +246,7 @@ export function ProtocolDialog({ storeId, lines, skipped, open, onOpenChange }: 
                   <Button variant="outline" size="sm" onClick={() => setRepeat(null)}>
                     Nie zapisuj
                   </Button>
-                  <Button size="sm" onClick={() => void generate(repeat.kind, repeat.number, repeat.label)}>
+                  <Button size="sm" onClick={() => start(repeat.kind, repeat.number, repeat.label)}>
                     Zapisz ponownie
                   </Button>
                 </div>
@@ -211,7 +264,7 @@ export function ProtocolDialog({ storeId, lines, skipped, open, onOpenChange }: 
                     size="xl"
                     className="h-auto justify-start gap-3 py-3"
                     loading={pending === protocol.kind}
-                    disabled={pending !== null || lines.length === 0}
+                    disabled={pending !== null || lines.length === 0 || (protocol.kind === 'TRANSFER' && !canIssue)}
                     onClick={() => choose(protocol.kind, protocol.number, protocol.label)}
                   >
                     <span className="flex items-center gap-2">
@@ -221,6 +274,10 @@ export function ProtocolDialog({ storeId, lines, skipped, open, onOpenChange }: 
                   </Button>
                 ))}
               </div>
+            )}
+
+            {!canIssue && visible.some(({ kind }) => kind === 'TRANSFER') && (
+              <p className="text-sm text-muted-foreground">MM tworzy osoba z edycją „MM między sklepami”.</p>
             )}
 
             <SavedFolder folder={folder} />
@@ -238,72 +295,6 @@ export function ProtocolDialog({ storeId, lines, skipped, open, onOpenChange }: 
         )}
       </DialogContent>
     </Dialog>
-  )
-}
-
-/**
- * Zapisany protokół i jego makro. Osobny stan dla każdego pliku (`key`), więc wynik poprzedniego makra nie zostaje przy
- * nowym protokole.
- */
-function SavedProtocolPanel({
-  storeId,
-  saved,
-  computers,
-  onClose,
-}: {
-  storeId: string
-  saved: { fileName: string; label: string }
-  computers: AgentComputer[]
-  onClose: () => void
-}) {
-  const [copies, setCopies] = useState<Copies>(readCopies)
-  const remote = useRemoteMacro(storeId, {
-    matches: (job) => job.kind === 'PROTOCOL' && job.reference === saved.fileName,
-  })
-  // Makro się nie udało (np. nikt go nie podjął): ten sam plik można zlecić jeszcze raz.
-  const canRetry = remote.job !== null && !isActive(remote.job) && remote.job.status !== 'DONE'
-
-  const runMacro = (agentId?: string) => {
-    localStorage.setItem(COPIES_KEY, copies)
-    void remote.run({ macro: 'protocol', fileName: saved.fileName, copies: Number(copies), agentId })
-  }
-
-  return (
-    <>
-      <DialogHeader>
-        <DialogTitle>Wprowadzić protokół w Mercalys?</DialogTitle>
-        <DialogDescription>
-          Protokół „{saved.label}” jest zapisany w folderze. Komputer sklepu może go teraz utworzyć w Protokół -
-          obsługa, wczytać plik, zakończyć i wydrukować.
-        </DialogDescription>
-      </DialogHeader>
-      <p className="flex items-center gap-2 text-sm text-muted-foreground">
-        <CircleCheckIcon aria-hidden className="size-4 shrink-0 text-success" />
-        <span className="truncate">{saved.fileName}</span>
-      </p>
-      {remote.job ? (
-        <RemoteMacroStatus job={remote.job} onCancel={remote.cancel} onClose={remote.close} />
-      ) : (
-        <div className="space-y-2">
-          <p className="text-sm font-medium">Wydruk po zakończeniu</p>
-          <SegmentedField label="Wydruk po zakończeniu" options={COPIES_OPTIONS} value={copies} onChange={setCopies} />
-        </div>
-      )}
-      <div className="flex flex-wrap justify-end gap-2">
-        <Button variant="outline" onClick={onClose}>
-          {remote.job ? 'Zamknij' : 'Nie teraz'}
-        </Button>
-        {(!remote.job || canRetry) && (
-          <RemoteMacroButton
-            computers={computers}
-            label={canRetry ? 'Spróbuj ponownie' : 'Wprowadź w Mercalys'}
-            busy={remote.busy}
-            disabled={remote.busy}
-            onRun={runMacro}
-          />
-        )}
-      </div>
-    </>
   )
 }
 

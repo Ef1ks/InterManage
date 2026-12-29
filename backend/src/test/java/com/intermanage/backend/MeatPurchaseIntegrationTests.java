@@ -358,7 +358,8 @@ class MeatPurchaseIntegrationTests {
                 .andExpect(jsonPath("$.deliveryDate").value("2026-12-21"))
                 .andExpect(jsonPath("$.lines[0].article.itm8").value(FILLET_ITM8));
 
-        // Informacja na czacie sklepu, po jednej na zdjęcie.
+        // Informacja na czacie sklepu, po jednej na zdjęcie; wychodzi dopiero po zapisie odczytu, więc chwilę później.
+        waitForMessages(chatId, 2);
         mvc.perform(get("/api/chat/conversations/" + chatId + "/messages").cookie(owner))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.messages", hasSize(2)))
@@ -415,6 +416,18 @@ class MeatPurchaseIntegrationTests {
             Thread.sleep(100);
         }
         throw new AssertionError("Odczyt w tle nie skończył się na czas");
+    }
+
+    private void waitForMessages(String chatId, int count) throws Exception {
+        for (int attempt = 0; attempt < 100; attempt++) {
+            String body = mvc.perform(get("/api/chat/conversations/" + chatId + "/messages").cookie(owner))
+                    .andReturn().getResponse().getContentAsString();
+            if (JsonPath.<List<Object>>read(body, "$.messages").size() >= count) {
+                return;
+            }
+            Thread.sleep(100);
+        }
+        throw new AssertionError("Informacje o zdjęciach nie dotarły na czat na czas");
     }
 
     @Test

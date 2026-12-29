@@ -11,7 +11,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import org.springframework.data.domain.Limit;
@@ -20,7 +19,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.intermanage.backend.auth.entity.AppUser;
 import com.intermanage.backend.auth.repository.AppUserRepository;
-import com.intermanage.backend.common.component.ProtoFile;
 import com.intermanage.backend.common.component.XlsxWriter;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.document.dto.CorrectedDelivery.CorrectedLine;
@@ -28,7 +26,6 @@ import com.intermanage.backend.document.dto.CorrectionCandidate;
 import com.intermanage.backend.document.dto.DocumentResponse;
 import com.intermanage.backend.document.dto.IncomingTransfer;
 import com.intermanage.backend.document.dto.IncomingTransfers;
-import com.intermanage.backend.document.dto.ReceiveTransferRequest;
 import com.intermanage.backend.document.entity.DeliveryCorrection;
 import com.intermanage.backend.document.entity.Document;
 import com.intermanage.backend.document.entity.DocumentLine;
@@ -154,14 +151,22 @@ public class DocumentTransferService {
         Document document = target.getDocument();
         List<DeliveryCorrection> links = fixes.getOrDefault(document.getId(), List.of());
         if (links.isEmpty()) {
-            return documentMapper.toIncoming(target, document.getLineCount(), document.getPurchaseValue(),
-                    document.getSaleValueGross(), List.of(), List.of(), List.of());
+            boolean hidden = hidden(target);
+            return documentMapper.toIncoming(target, document.getLineCount(),
+                    hidden ? null : document.getPurchaseValue(), hidden ? null : document.getSaleValueGross(),
+                    List.of(), List.of(), List.of());
         }
         return response(target, corrections.transferLines(withLines(target), links), links, false);
     }
 
     private IncomingTransfer response(DocumentTransferTarget target, List<CorrectedLine> lines,
             List<DeliveryCorrection> links, boolean details) {
+        if (hidden(target)) {
+            return documentMapper.toIncoming(target, lines.size(), null, null,
+                    links.stream().map(link -> link.getCorrection().getNumber()).toList(),
+                    details ? lines.stream().map(DocumentTransferService::withoutQuantity).toList() : List.of(),
+                    List.of());
+        }
         return documentMapper.toIncoming(target, lines.size(),
                 lines.stream().map(CorrectedLine::purchaseValue).filter(Objects::nonNull)
                         .reduce(BigDecimal.ZERO, BigDecimal::add),
@@ -170,6 +175,17 @@ public class DocumentTransferService {
                 links.stream().map(link -> link.getCorrection().getNumber()).toList(),
                 details ? lines : List.of(),
                 details ? receivedLines.findByTargetId(target.getId()) : List.of());
+    }
+
+    /** Dopóki MM nie jest przyjęta, sklep nie widzi, ile wydano: magazynier ma naprawdę policzyć towar. */
+    private static boolean hidden(DocumentTransferTarget target) {
+        return target.getEnteredAt() == null && target.getReceipt() == null;
+    }
+
+    private static CorrectedLine withoutQuantity(CorrectedLine line) {
+        return new CorrectedLine(line.key(), line.lineNumber(), line.itm8(), line.ean(), line.name(), line.brand(),
+                line.unit(), line.nomenclatureCode(), null, line.purchasePrice(), line.salePriceDocument(), null, null,
+                null, line.vatRate(), null, null, line.marginPercent(), null, null, false);
     }
 
     /** Ile dokumentów czeka na wprowadzenie i przypięcie dokumentu przyjęcia (plakietka w menu). */
@@ -276,95 +292,8 @@ public class DocumentTransferService {
         return incomingTransfer(storeId, targetId);
     }
 
-    /**
-     * Zapisuje ilości, które naprawdę przyjechały (linia pominięta = ilość z dokumentu, poprawka nadpisuje
-     * poprzednią), i oznacza dokument jako wprowadzony. Z tych ilości powstaje plik PROTO6 i Excel.
-     */
-    @Transactional
-    public IncomingTransfer receive(UUID storeId, UUID targetId, List<ReceiveTransferRequest.Item> items,
-            UUID userId) {
-        DocumentTransferTarget target = incoming(storeId, targetId);
-        Set<UUID> lineIds = sentLines(withLines(target)).stream().map(line -> UUID.fromString(line.key()))
-                .collect(Collectors.toSet());
-        Map<UUID, DocumentTransferReceivedLine> saved = receivedLines.findByTargetId(targetId).stream()
-                .collect(Collectors.toMap(DocumentTransferReceivedLine::getDocumentLineId, Function.identity()));
-        Set<UUID> seen = new HashSet<>();
-        for (ReceiveTransferRequest.Item item : items) {
-            if (!lineIds.contains(item.lineId())) {
-                throw ApiException.badRequest("Linia nie należy do tego dokumentu");
-            }
-            if (!seen.add(item.lineId())) {
-                throw ApiException.badRequest("Linia powtarza się w ilościach");
-            }
-            DocumentTransferReceivedLine line = saved.get(item.lineId());
-            if (line == null) {
-                receivedLines.save(new DocumentTransferReceivedLine(targetId, item.lineId(), item.quantity()));
-            } else {
-                line.setQuantity(item.quantity());
-            }
-        }
-        AppUser user = user(userId);
-        target.markReceived(user);
-        if (target.getEnteredAt() == null) {
-            target.markEntered(user, true);
-        }
-        receivedLines.flush();
-        targets.flush();
-        return incomingTransfer(storeId, targetId);
-    }
-
-    /** Plik przyjęcia do pobrania. */
-    public record ExportFile(String fileName, String contentType, byte[] content) {
-    }
-
-    /**
-     * Plik przyjęcia w ilościach, które naprawdę przyjechały: {@code proto} (PROTO6 dla programu sklepu, pochodzenie
-     * = sklep wysyłający; ilości na minusie, bo protokół MM na plus to wydanie i zdjąłby towar ze stanu) albo {@code xlsx} (ilość z dokumentu, przyjęta i różnica).
-     */
-    @Transactional(readOnly = true)
-    public ExportFile export(UUID storeId, UUID targetId, String format, String username) {
-        DocumentTransferTarget target = incoming(storeId, targetId);
-        Document document = withLines(target);
-        Map<UUID, BigDecimal> received = receivedLines.findByTargetId(targetId).stream()
-                .collect(Collectors.toMap(DocumentTransferReceivedLine::getDocumentLineId,
-                        DocumentTransferReceivedLine::getQuantity));
-        List<CorrectedLine> lines = sentLines(document).stream()
-                .sorted(Comparator.comparingInt(CorrectedLine::lineNumber)).toList();
-        String origin = document.getStore().getNumber();
-        return switch (format) {
-            case "proto" -> new ExportFile(ProtoFile.fileName(6, origin, username), ProtoFile.CONTENT_TYPE,
-                    ProtoFile.content(lines.stream()
-                            .map(line -> new ProtoFile.Line(line.ean(),
-                                    receivedQuantity(line, received).negate()))
-                            .toList(), true));
-            case "xlsx" -> {
-                List<List<Object>> rows = new ArrayList<>();
-                for (CorrectedLine line : lines) {
-                    BigDecimal sent = line.quantity().abs();
-                    BigDecimal arrived = receivedQuantity(line, received);
-                    rows.add(List.of(line.lineNumber(), nonNull(line.ean()), nonNull(line.itm8()),
-                            nonNull(line.name()), nonNull(line.brand()), nonNull(line.unit()), sent,
-                            arrived, arrived.subtract(sent)));
-                }
-                yield new ExportFile("przyjecie-mm-" + origin + "-" + document.getNumber() + ".xlsx",
-                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        xlsxWriter.write("Przyjęcie", List.of(
-                                new XlsxWriter.Column("Lp.", 6),
-                                new XlsxWriter.Column("EAN", 16),
-                                new XlsxWriter.Column("ITM8", 16),
-                                new XlsxWriter.Column("Nazwa", 42),
-                                new XlsxWriter.Column("Marka", 20),
-                                new XlsxWriter.Column("Jedn.", 8),
-                                new XlsxWriter.Column("W dokumencie", 13),
-                                new XlsxWriter.Column("Przyjęto", 11),
-                                new XlsxWriter.Column("Różnica", 11)), rows));
-            }
-            default -> throw ApiException.notFound("Nieznany format pliku: " + format);
-        };
-    }
-
     /** Pozycja MM wskazanej w Dokumentach: ile wydano i ile sklep docelowy wpisał jako przyjęte. */
-    public record TransferLine(String itm8, String ean, String name, String unit, BigDecimal sent,
+    public record TransferLine(String itm8, String ean, String name, String brand, String unit, BigDecimal sent,
             BigDecimal received) {
     }
 
@@ -375,7 +304,7 @@ public class DocumentTransferService {
                 .collect(Collectors.toMap(DocumentTransferReceivedLine::getDocumentLineId,
                         DocumentTransferReceivedLine::getQuantity));
         return sentLines(withLines(target)).stream().filter(line -> line.quantity() != null)
-                .map(line -> new TransferLine(line.itm8(), line.ean(), line.name(), line.unit(),
+                .map(line -> new TransferLine(line.itm8(), line.ean(), line.name(), line.brand(), line.unit(),
                         line.quantity().abs(), receivedQuantity(line, received)))
                 .toList();
     }
@@ -383,10 +312,6 @@ public class DocumentTransferService {
     /** W sklepie wysyłającym MM to wydanie, ilość bywa z minusem; bez wpisu przyjechało tyle, ile w dokumencie. */
     private static BigDecimal receivedQuantity(CorrectedLine line, Map<UUID, BigDecimal> received) {
         return received.getOrDefault(UUID.fromString(line.key()), line.quantity().abs());
-    }
-
-    private static String nonNull(String value) {
-        return value != null ? value : "";
     }
 
     private Document withLines(DocumentTransferTarget target) {

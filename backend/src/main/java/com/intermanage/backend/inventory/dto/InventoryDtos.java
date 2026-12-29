@@ -9,8 +9,10 @@ import java.util.UUID;
 
 import com.intermanage.backend.collector.dto.CollectorFileDtos;
 
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
@@ -60,12 +62,50 @@ public final class InventoryDtos {
             BigDecimal netValue) {
     }
 
+    /** Ile artykułów ze stanem innym niż 0 policzono; {@code groups}: rejony, w nich rodziny i podrodziny. */
+    public record Progress(ProgressPart all, ProgressPart onStock, ProgressPart negative, List<ProgressGroup> groups) {
+    }
+
+    public record ProgressPart(int counted, int total) {
+    }
+
+    /** {@code code} puste: artykuły bez nomenklatury. */
+    public record ProgressGroup(String code, String name, ProgressPart part, List<ProgressGroup> groups) {
+    }
+
+    /** Marki i ostatni dostawcy artykułów tej inwentury; {@code value} „-”: bez marki albo bez dostawcy. */
+    public record FilterOptions(List<Option> brands, List<Option> suppliers) {
+    }
+
+    public record Option(String value, String label, int count) {
+    }
+
     /**
+     * Ręczna zmiana policzonej ilości. {@code previous}: ilość, którą widziała osoba (puste: nie policzono); gdy w tym
+     * czasie doszła lista, zmiana jest odrzucana.
+     */
+    public record CorrectionRequest(
+            @NotBlank(message = "Nie wiadomo, którego artykułu dotyczy zmiana") String code,
+            BigDecimal previous,
+            @NotNull(message = "Wpisz ilość")
+            @PositiveOrZero(message = "Ilość nie może być ujemna")
+            @Digits(integer = 9, fraction = 3, message = "Ilość ma najwyżej 3 miejsca po przecinku")
+            BigDecimal quantity) {
+    }
+
+    /** {@code before} puste: artykuł nie był policzony. */
+    public record Correction(UUID id, BigDecimal before, BigDecimal after, BigDecimal change, Instant createdAt,
+            String createdBy) {
+    }
+
+    /**
+     * {@code code} wskazuje artykuł przy zmianie ilości; {@code corrections}: ręczne zmiany, od najstarszej.
      * {@code counted} puste: nie ma go na żadnej liście, wtedy różnica liczy się od zera. {@code parts}: ile policzono
      * w każdym pliku. {@code differenceValue} puste, gdy kartoteka nie ma ceny zakupu.
      */
-    public record Article(String ean, String itm8, String name, String nomenclature, BigDecimal counted,
-            BigDecimal stock, BigDecimal difference, BigDecimal differenceValue, List<Part> parts) {
+    public record Article(String code, String ean, String itm8, String name, String nomenclature, BigDecimal counted,
+            BigDecimal stock, BigDecimal difference, BigDecimal differenceValue, List<Part> parts,
+            List<Correction> corrections) {
     }
 
     public record Part(UUID fileId, BigDecimal quantity) {
@@ -95,9 +135,11 @@ public final class InventoryDtos {
     /**
      * Filtry porównania; puste pole = bez ograniczenia. {@code minimum}: różnica co najmniej taka, na plus albo na
      * minus, w złotych zakupu albo w ilości ({@code measure}). {@code nomenclatures}: początki kodu podrodziny.
+     * {@code brands} i {@code suppliers} (kod ostatniego dostawcy) jak w {@link FilterOptions}; puste wartości są
+     * pomijane, bo strona dokłada jedną, żeby przecinek w nazwie marki nie dzielił jej na dwie.
      */
     public record Filter(String search, Scope scope, Difference difference, @PositiveOrZero BigDecimal minimum,
-            Measure measure, List<String> nomenclatures, Order sort) {
+            Measure measure, List<String> nomenclatures, List<String> brands, List<String> suppliers, Order sort) {
 
         public Filter {
             search = search == null ? "" : search.strip();
@@ -105,7 +147,13 @@ public final class InventoryDtos {
             difference = difference == null ? Difference.ANY : difference;
             measure = measure == null ? Measure.VALUE : measure;
             nomenclatures = nomenclatures == null ? List.of() : nomenclatures;
+            brands = filled(brands);
+            suppliers = filled(suppliers);
             sort = sort == null ? Order.VALUE : sort;
+        }
+
+        private static List<String> filled(List<String> values) {
+            return values == null ? List.of() : values.stream().filter(value -> !value.isBlank()).toList();
         }
     }
 }

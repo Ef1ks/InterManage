@@ -18,6 +18,7 @@ import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.event.TransactionPhase;
@@ -29,6 +30,7 @@ import com.intermanage.backend.agent.entity.AgentMacroKind;
 import com.intermanage.backend.agent.entity.AgentMacroStatus;
 import com.intermanage.backend.agent.service.AgentMacroService;
 import com.intermanage.backend.agent.service.ProtocolMacroService;
+import com.intermanage.backend.auth.entity.AppUser;
 import com.intermanage.backend.auth.repository.AppUserRepository;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.common.component.LiveEvents;
@@ -45,6 +47,7 @@ import com.intermanage.backend.deliorder.repository.DeliOrderRepository;
 import com.intermanage.backend.deliorder.service.DeliOrderService;
 import com.intermanage.backend.product.entity.Product;
 import com.intermanage.backend.product.repository.ProductRepository;
+import com.intermanage.backend.document.entity.Document;
 import com.intermanage.backend.store.component.DefaultFolders;
 import com.intermanage.backend.store.component.SameCompany;
 import com.intermanage.backend.store.entity.ProtocolKind;
@@ -53,18 +56,23 @@ import com.intermanage.backend.store.repository.StoreRepository;
 import com.intermanage.backend.store.service.StoreFileQueueService;
 import com.intermanage.backend.transfernote.component.NameSimilarity;
 import com.intermanage.backend.transfernote.component.TransferArticles;
+import com.intermanage.backend.transfernote.component.TransferDocuments;
 import com.intermanage.backend.transfernote.component.TransferLedger;
 import com.intermanage.backend.transfernote.component.TransferNotePdf;
 import com.intermanage.backend.transfernote.component.TransferNoteStates;
+import com.intermanage.backend.transfernote.component.TransferNotices;
 import com.intermanage.backend.transfernote.component.TransferStores;
+import com.intermanage.backend.transfernote.dto.TransferMovement;
 import com.intermanage.backend.transfernote.dto.TransferNoteRequests;
 import com.intermanage.backend.transfernote.dto.TransferNoteResponse;
 import com.intermanage.backend.transfernote.dto.TransferNoteTargets;
+import com.intermanage.backend.transfernote.entity.TransferDispute;
 import com.intermanage.backend.transfernote.entity.TransferLineSource;
 import com.intermanage.backend.transfernote.entity.TransferNote;
 import com.intermanage.backend.transfernote.entity.TransferNoteKind;
 import com.intermanage.backend.transfernote.entity.TransferNoteLine;
 import com.intermanage.backend.transfernote.mapper.TransferNoteMapper;
+import com.intermanage.backend.transfernote.repository.TransferDisputeRepository;
 import com.intermanage.backend.transfernote.repository.TransferNoteLineRepository;
 import com.intermanage.backend.transfernote.repository.TransferNoteRepository;
 
@@ -72,16 +80,17 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * MM przygotowana w aplikacji: szkic (ze skanu formularza, z kodów od osoby, przyjęcie towaru z innego sklepu albo
- * wycofanie wcześniejszej MM), poprawki
- * szkicu i „Utwórz MM”: plik protokołu do folderu sklepu, makro, które wczytuje go w Mercalys i drukuje, oraz
- * realizacja zamówienia garmażu.
+ * MM przygotowana w aplikacji: szkic (ze skanu formularza, z kodów od osoby, przyjęcie przeliczone przez magazyniera
+ * albo wycofanie wcześniejszej MM), poprawki szkicu i „Utwórz MM”: plik protokołu do folderu sklepu, makro, które
+ * wczytuje go w Mercalys i drukuje, oraz realizacja zamówienia garmażu. Wydana MM od razu trafia do drugiego sklepu.
  */
 @Service
 public class TransferNoteService {
 
     private static final Logger log = LoggerFactory.getLogger(TransferNoteService.class);
-    static final String TOPIC = "transfer-notes";
+    public static final String TOPIC = "transfer-notes";
+    /** Login w nazwie pliku protokołu z kolektora. */
+    private static final String COLLECTOR_LOGIN = "kolektor";
     private static final int ORDERS_LIMIT = 200;
     private static final int TARGET_ORDERS = 40;
     private static final TypeReference<List<TransferNoteResponse.Candidate>> CANDIDATES = new TypeReference<>() {
@@ -98,7 +107,10 @@ public class TransferNoteService {
     private final TransferStores transferStores;
     private final SameCompany sameCompany;
     private final TransferLedger ledger;
+    private final TransferDocuments documents;
     private final TransferNoteStates states;
+    private final TransferDisputeRepository disputes;
+    private final TransferNotices notices;
     private final AppUserRepository users;
     private final DataEntryProtocolService protocolFiles;
     private final StoreFileQueueService fileQueue;
@@ -108,16 +120,22 @@ public class TransferNoteService {
     private final XlsxWriter xlsx;
     private final TransferNotePdf pdf;
     private final LiveEvents live;
+    private final ApplicationEventPublisher events;
     private final JsonMapper json;
     private final TransactionTemplate transaction;
 
     public TransferNoteService(TransferNoteRepository notes, TransferNoteLineRepository lines,
             TransferArticles articles, ProductRepository products, DeliOrderRepository orders,
             DeliOrderService deliOrders, StoreRepository stores, TransferStores transferStores,
-            SameCompany sameCompany, TransferLedger ledger, TransferNoteStates states, AppUserRepository users, DataEntryProtocolService protocolFiles, StoreFileQueueService fileQueue,
+            SameCompany sameCompany, TransferLedger ledger, TransferDocuments documents, TransferNoteStates states,
+            TransferDisputeRepository disputes, TransferNotices notices, AppUserRepository users,
+            DataEntryProtocolService protocolFiles, StoreFileQueueService fileQueue,
             ProtocolMacroService protocolMacros, AgentMacroService macros, TransferNoteMapper mapper,
-            XlsxWriter xlsx, TransferNotePdf pdf, LiveEvents live, JsonMapper json,
+            XlsxWriter xlsx, TransferNotePdf pdf, LiveEvents live, ApplicationEventPublisher events, JsonMapper json,
             TransactionTemplate transaction) {
+        this.disputes = disputes;
+        this.notices = notices;
+        this.events = events;
         this.notes = notes;
         this.lines = lines;
         this.articles = articles;
@@ -128,6 +146,7 @@ public class TransferNoteService {
         this.transferStores = transferStores;
         this.sameCompany = sameCompany;
         this.ledger = ledger;
+        this.documents = documents;
         this.states = states;
         this.users = users;
         this.protocolFiles = protocolFiles;
@@ -146,8 +165,38 @@ public class TransferNoteService {
         return principal.isOwner() || principal.has("DELI_ORDERS:VIEW");
     }
 
-    private static boolean editsOrders(AppUserPrincipal principal) {
-        return principal.isOwner() || principal.has("DELI_ORDERS:EDIT");
+    /** Przyjęcie jest skończone bez makra: na MM nic nie przyszło. */
+    public record Settled(UUID noteId) {
+    }
+
+    /** Osoba wskazała dokument, którym MM weszła do Mercalys. */
+    public record DocumentChosen(UUID storeId, UUID noteId) {
+    }
+
+    /** Dokument z Mercalys z tym samym towarem; idzie do osoby w {@code existing} przy błędzie 409. */
+    public record Existing(UUID id, String number, LocalDate date) {
+    }
+
+    /** Co dalej z zatwierdzoną MM: makro, nic (pusta) albo jest już w Mercalys. */
+    private enum Approved {
+        SENT, EMPTY, EXISTING
+    }
+
+    /** Kto tworzy MM: osoba albo kolektor, na którym nikt się nie loguje ({@code userId} puste). */
+    public record Actor(UUID userId, String login, boolean administers, boolean editsOrders) {
+
+        public static Actor of(AppUserPrincipal principal) {
+            return new Actor(principal.getId(), principal.getUsername(), principal.administers(),
+                    principal.isOwner() || principal.has("DELI_ORDERS:EDIT"));
+        }
+
+        public static Actor collector() {
+            return new Actor(null, COLLECTOR_LOGIN, false, false);
+        }
+    }
+
+    private AppUser user(UUID id) {
+        return id == null ? null : users.getReferenceById(id);
     }
 
     public TransferNoteResponse get(UUID storeId, UUID id) {
@@ -168,46 +217,40 @@ public class TransferNoteService {
 
     // --- szkic ---
 
-    /** Nowa MM bez formularza: sama lista kodów od osoby. {@code received}: towar przyjechał do tego sklepu. */
-    public UUID create(UUID storeId, UUID userId, boolean received) {
-        return transaction.execute(status -> notes.saveAndFlush(received
-                ? TransferNote.receipt(storeId, users.getReferenceById(userId))
-                : new TransferNote(storeId, users.getReferenceById(userId))).getId());
-    }
-
-    /**
-     * Przyjąć towar może też osoba od Dokumentów; wydanie i poprawki zostają dla Wprowadzania danych i Zamówienia
-     * garmażu.
-     */
-    public void requireAccess(UUID storeId, UUID id, AppUserPrincipal principal, String level) {
-        if (principal.isOwner() || principal.has("DATA_ENTRY:" + level) || principal.has("DELI_ORDERS:" + level)) {
-            return;
-        }
-        if (transaction.execute(status -> load(storeId, id).getKind()) != TransferNoteKind.RECEIPT) {
-            throw ApiException.forbidden("Wydanie MM wymaga dostępu do Wprowadzania danych albo Zamówienia garmażu");
-        }
+    /** Nowa MM bez formularza: sama lista kodów od osoby. */
+    public UUID create(UUID storeId, UUID userId) {
+        return transaction.execute(status -> notes.saveAndFlush(new TransferNote(storeId,
+                users.getReferenceById(userId))).getId());
     }
 
     /**
      * Dopisuje artykuły do szkicu. Artykuł, który już w nim jest, dostaje podaną ilość (nie sumę), żeby powtórzona
      * prośba niczego nie podwoiła.
      */
-    public TransferNoteResponse add(UUID storeId, UUID id, List<TransferNoteRequests.AddLines.Item> items) {
+    public TransferNoteResponse add(UUID storeId, UUID id, List<TransferNoteRequests.AddLines.Item> items,
+            UUID userId) {
         return changed(storeId, id, note -> {
             List<TransferNoteLine> found = new ArrayList<>(lines.findByNoteIdOrderByPosition(id));
             for (TransferNoteRequests.AddLines.Item item : items) {
-                put(note, found, articles.byCode(storeId, item.code()), quantity(note, item.quantity()), null);
+                TransferNoteLine line = put(note, found, articles.byCode(storeId, item.code()),
+                        quantity(note, item.quantity()), null);
+                if (note.getKind() == TransferNoteKind.RECEIPT) {
+                    line.changed(user(userId));
+                }
             }
         });
     }
 
-    private void put(TransferNote note, List<TransferNoteLine> found, TransferArticles.Article article,
+    private TransferNoteLine put(TransferNote note, List<TransferNoteLine> found, TransferArticles.Article article,
             BigDecimal quantity, String readName) {
         TransferNoteLine line = found.stream()
                 .filter(one -> article.product().getItm8().equals(one.getItm8())).findFirst().orElse(null);
+        if (line != null && note.hasSignedLines()) {
+            throw ApiException.conflict(article.product().getName() + " jest już na tej MM: zmień ilość przy nim");
+        }
         if (line == null) {
-            line = new TransferNoteLine(note.getId(), nextPosition(found), TransferLineSource.ADDED, null, quantity,
-                    readName, null);
+            line = new TransferNoteLine(note.getId(), nextPosition(found), TransferLineSource.ADDED,
+                    note.getKind() == TransferNoteKind.RECEIPT ? BigDecimal.ZERO : null, quantity, readName, null);
             set(line, article);
             found.add(line);
             if (note.getDeliOrderId() != null) {
@@ -216,7 +259,7 @@ public class TransferNoteService {
         }
         line.quantity(quantity);
         line.removed(false);
-        lines.save(line);
+        return lines.save(line);
     }
 
     /**
@@ -225,8 +268,8 @@ public class TransferNoteService {
      */
     public TransferNoteResponse addNamed(UUID storeId, UUID id, String name, BigDecimal wanted) {
         return changed(storeId, id, note -> {
-            if (note.getKind() == TransferNoteKind.REVERSAL) {
-                throw ApiException.conflict("Do wycofania MM nie dopisuje się towarów");
+            if (note.getKind() != TransferNoteKind.ISSUE) {
+                throw ApiException.conflict("Towar po nazwie dopisuje się tylko do nowej MM");
             }
             BigDecimal quantity = quantity(note, wanted);
             List<TransferNoteLine> found = new ArrayList<>(lines.findByNoteIdOrderByPosition(id));
@@ -253,7 +296,8 @@ public class TransferNoteService {
     }
 
     /** Zmiana linii szkicu: wybrany artykuł, ilość, usunięcie albo przywrócenie. */
-    public TransferNoteResponse change(UUID storeId, UUID id, UUID lineId, TransferNoteRequests.ChangeLine request) {
+    public TransferNoteResponse change(UUID storeId, UUID id, UUID lineId, TransferNoteRequests.ChangeLine request,
+            UUID userId) {
         return changed(storeId, id, note -> {
             TransferNoteLine line = lines.findById(lineId).filter(found -> found.getNoteId().equals(id))
                     .orElseThrow(() -> ApiException.notFound("Nie ma takiej pozycji MM"));
@@ -269,9 +313,17 @@ public class TransferNoteService {
             }
             if (request.quantity() != null) {
                 // Zero przy szkicu znaczy „nie pojechało”; przy wycofaniu „bez zmian”.
-                line.quantity(request.quantity().signum() == 0 ? BigDecimal.ZERO : quantity(note, line, request));
+                BigDecimal value = request.quantity().signum() == 0 ? BigDecimal.ZERO : quantity(note, line, request);
+                if (note.getKind() == TransferNoteKind.RECEIPT && (line.getQuantity() == null
+                        || line.getQuantity().compareTo(value) != 0)) {
+                    line.changed(user(userId));
+                }
+                line.quantity(value);
             }
             if (request.removed() != null) {
+                if (line.getSource() == TransferLineSource.TRANSFER && request.removed()) {
+                    throw ApiException.badRequest("Pozycji z MM nie usuwa się: wpisz 0, gdy towar nie przyszedł");
+                }
                 line.removed(request.removed());
             }
         });
@@ -280,16 +332,16 @@ public class TransferNoteService {
     private static BigDecimal quantity(TransferNote note, TransferNoteLine line,
             TransferNoteRequests.ChangeLine request) {
         BigDecimal value = quantity(note, request.quantity());
-        if (line.getSource() == TransferLineSource.CORRECTION && line.getOrderedQuantity() != null
+        if (note.hasSignedLines() && line.getOrderedQuantity() != null
                 && line.getOrderedQuantity().add(value).signum() < 0) {
-            throw ApiException.badRequest("Na MM było " + plain(line.getOrderedQuantity())
-                    + ", więcej nie da się wycofać");
+            throw ApiException.badRequest(note.getKind() == TransferNoteKind.RECEIPT ? "Ilość nie może być ujemna"
+                    : "Na MM było " + plain(line.getOrderedQuantity()) + ", więcej nie da się wycofać");
         }
         return value;
     }
 
     private static BigDecimal quantity(TransferNote note, BigDecimal value) {
-        if (value.signum() == 0 || value.signum() < 0 && note.getKind() != TransferNoteKind.REVERSAL) {
+        if (value.signum() == 0 || value.signum() < 0 && !note.hasSignedLines()) {
             throw ApiException.badRequest("Ilość musi być większa od zera");
         }
         return value;
@@ -303,17 +355,8 @@ public class TransferNoteService {
                 throw ApiException.conflict("Wycofanie dotyczy sklepu z pierwotnej MM");
             }
             if (note.getKind() == TransferNoteKind.RECEIPT) {
-                if (request.orderId() != null) {
-                    throw ApiException.badRequest("Przyjęcie nie realizuje zamówienia: wybierz sklep, od którego jest "
-                            + "towar");
-                }
-                if (note.getSourceNoteId() != null || note.getSourceDocumentId() != null) {
-                    if (request.storeId() != null && request.storeId().equals(note.getTargetStoreId())) {
-                        return;
-                    }
-                    throw ApiException.conflict("To przyjęcie jest połączone z MM " + note.getSourceNumber()
-                            + ". Najpierw je odłącz");
-                }
+                throw ApiException.conflict("Przyjęcie dotyczy " + TransferLedger.named(note.getSourceNumber())
+                        + ", sklepu nie można zmienić");
             }
             if (request.orderId() != null) {
                 if (!seesOrders(principal)) {
@@ -379,8 +422,8 @@ public class TransferNoteService {
 
     void set(TransferNoteLine line, TransferArticles.Article article) {
         Product product = article.product();
-        line.article(product.getItm8(), product.getEan(), product.getName(), article.unit(), article.unitNet(),
-                article.vatPercent());
+        line.article(product.getItm8(), product.getEan(), product.getName(), product.getBrand(), article.unit(),
+                article.unitNet(), article.vatPercent());
     }
 
     static int nextPosition(List<TransferNoteLine> found) {
@@ -429,33 +472,36 @@ public class TransferNoteService {
 
     private static void requireDraft(TransferNote note) {
         if (note.getApprovedAt() != null) {
-            throw ApiException.conflict("Ta MM jest już utworzona. Zmień ją przez „Wycofaj / popraw MM”");
+            throw ApiException.conflict("Ta MM jest już utworzona. Zmienisz ją w Zakupach, w „MM między sklepami”");
         }
         if (note.getCancelledAt() != null) {
-            throw ApiException.conflict("Ten szkic MM jest odrzucony. Najpierw go przywróć");
+            throw ApiException.conflict(note.getKind() == TransferNoteKind.RECEIPT
+                    ? "To przeliczenie jest odrzucone" : "Ten szkic MM jest odrzucony. Najpierw go przywróć");
         }
     }
 
     // --- utworzenie ---
 
     /**
-     * „Utwórz MM”: plik do folderu protokołów, realizacja zamówienia i makro w Mercalys z wydrukiem. Makro, które nie
-     * ruszy, zostawia powód i „Ponów”.
+     * „Utwórz MM” i „Przyjmij MM”: plik do folderu protokołów, realizacja zamówienia i makro w Mercalys z wydrukiem.
+     * Makro, które nie ruszy, zostawia powód i „Ponów”. Wydana MM jest od razu do przeliczenia w drugim sklepie.
      */
-    public TransferNoteResponse approve(UUID storeId, UUID id, int copies, AppUserPrincipal principal) {
-        transaction.executeWithoutResult(status -> {
+    public TransferNoteResponse approve(UUID storeId, UUID id, TransferNoteRequests.Approve request, Actor actor) {
+        int copies = request.copies();
+        Approved approved = transaction.execute(status -> {
             lock(storeId);
             TransferNote note = load(storeId, id);
             requireDraft(note);
             boolean received = note.getKind() == TransferNoteKind.RECEIPT;
-            if (note.getKind() != TransferNoteKind.REVERSAL && note.getTargetStoreId() == null) {
-                throw ApiException.conflict(received ? "Najpierw wybierz sklep, od którego jest towar"
-                        : "Najpierw wybierz sklep, dla którego jest MM");
-            }
-            // MM, którą drugi sklep już wydał, trzeba móc przyjąć, choćby NIP zmienił się po drodze.
-            if (note.getKind() == TransferNoteKind.ISSUE
-                    || received && note.getSourceNoteId() == null && note.getSourceDocumentId() == null) {
+            if (note.getKind() == TransferNoteKind.ISSUE) {
+                if (note.getTargetStoreId() == null) {
+                    throw ApiException.conflict("Najpierw wybierz sklep, dla którego jest MM");
+                }
+                // Drugiemu sklepowi, który MM już dostał, zmiana NIP-u nie może zablokować przyjęcia.
                 sameCompany.require(storeId, note.getTargetStoreId());
+            }
+            if (received) {
+                requireCounted(note, actor);
             }
             List<TransferNoteLine> found = counted(id);
             long unknown = found.stream().filter(line -> line.getItm8() == null).count();
@@ -464,30 +510,190 @@ public class TransferNoteService {
                         + ") albo je usuń");
             }
             List<FileLine> content = merged(found);
+            if (content.isEmpty() && received) {
+                // Nic nie przyszło: w Mercalys nie ma czego wprowadzać, a sklep wydający dostaje różnicę.
+                note.approve(null, copies, user(actor.userId()));
+                notes.flush();
+                return Approved.EMPTY;
+            }
             if (content.isEmpty()) {
                 throw ApiException.badRequest("MM nie ma pozycji z ilością");
             }
-            requireStillThere(note, found);
-            requireStillWaiting(note, found);
+            if (note.getKind() == TransferNoteKind.REVERSAL) {
+                requireStillThere(note, found);
+                requireCorrectable(storeId, note.getSourceNoteId(), note.getSourceDocumentId(), quantities(found));
+            }
+            Document existing = existing(note, request);
+            if (existing != null) {
+                note.approve(null, copies, user(actor.userId()));
+                note.choose(existing.getId(), existing.getNumber(), user(actor.userId()));
+                notes.flush();
+                return Approved.EXISTING;
+            }
             DataEntryProtocolService.ProtocolFile file = protocolFiles.generate(storeId, ProtocolKind.TRANSFER,
                     new ProtocolRequest(content.stream()
                             .map(line -> new ProtocolRequest.Line(line.ean(), signed(note, line))).toList()),
-                    principal.getUsername());
+                    actor.login());
             fileQueue.add(storeId, DefaultFolders.PROTO, "Protokół", null, null, file.fileName(), file.content(),
-                    principal.getId());
-            note.approve(file.fileName(), copies, users.getReferenceById(principal.getId()));
+                    actor.userId());
+            note.approve(file.fileName(), copies, user(actor.userId()));
+            if (note.getKind() == TransferNoteKind.REVERSAL) {
+                knowOtherArticles(note, found);
+            }
+            notes.flush();
+            return Approved.SENT;
         });
-        fulfillOrder(storeId, id, principal);
-        send(storeId, id, principal.getId());
+        switch (approved) {
+            case SENT -> {
+                fulfillOrder(storeId, id, actor);
+                send(storeId, id, actor.userId());
+            }
+            case EXISTING -> {
+                fulfillOrder(storeId, id, actor);
+                events.publishEvent(new DocumentChosen(storeId, id));
+            }
+            case EMPTY -> events.publishEvent(new Settled(id));
+        }
+        tellOther(storeId, id);
         live.publish(storeId, TOPIC, Map.of());
         return get(storeId, id);
     }
 
-    /** Dwa szkice wycofania tej samej MM nie mogą razem zdjąć więcej, niż na niej było. */
-    private void requireStillThere(TransferNote note, List<TransferNoteLine> found) {
-        if (note.getKind() != TransferNoteKind.REVERSAL) {
+    /**
+     * Dokument, którym ta MM jest już w Mercalys, albo {@code null}, gdy ma ją wprowadzić makro. Bez decyzji osoby
+     * podobny dokument zatrzymuje MM, bo makro wprowadziłoby towar drugi raz.
+     */
+    private Document existing(TransferNote note, TransferNoteRequests.Approve request) {
+        if (note.hasSignedLines()) {
+            return null;
+        }
+        boolean separate = Boolean.TRUE.equals(request.separate());
+        if (separate && request.documentId() == null) {
+            return null;
+        }
+        List<Document> same = documents.same(note);
+        if (request.documentId() != null) {
+            return same.stream().filter(document -> document.getId().equals(request.documentId())).findFirst()
+                    .orElseThrow(() -> ApiException.conflict("Ten dokument należy już do innej MM albo ma inne ilości"));
+        }
+        if (same.isEmpty()) {
+            return null;
+        }
+        List<Existing> found = same.stream().map(document -> new Existing(document.getId(), document.getNumber(),
+                document.getDocumentDate().toLocalDate())).sorted(Comparator.comparing(Existing::date).reversed())
+                .toList();
+        throw ApiException.conflict("Ta MM wygląda na już wprowadzoną w Mercalys: " + found.stream()
+                .map(one -> one.number() + " z " + one.date().format(DAY)).collect(Collectors.joining(", ")))
+                .withProperty("existing", found);
+    }
+
+    /** Towar liczy magazynier, a do Mercalys wprowadza go inna osoba. */
+    static void requireCounted(TransferNote note, Actor actor) {
+        if (note.getCountedAt() == null) {
+            throw ApiException.conflict("Tę MM trzeba najpierw przeliczyć w „Przyjęciu MM”");
+        }
+        if (!actor.administers() && note.getCountedBy() != null
+                && note.getCountedBy().getId().equals(actor.userId())) {
+            throw ApiException.conflict("Osoba, która przeliczyła towar, nie może sama przyjąć tej MM na komputerze");
+        }
+    }
+
+    private static Map<String, BigDecimal> quantities(List<TransferNoteLine> found) {
+        return found.stream().filter(line -> line.getItm8() != null && line.counts()).collect(Collectors.toMap(
+                TransferNoteLine::getItm8, TransferNoteLine::getQuantity, BigDecimal::add));
+    }
+
+    /**
+     * Kiedy sklep wydający może zmienić MM: przed przeliczeniem tylko wycofać ją w całości, a po wprowadzeniu
+     * przyjęcia dowolnie. {@code changes}: zmiana ilości po ITM8. MM bez drugiego sklepu w aplikacji zmienia się bez
+     * ograniczeń.
+     */
+    void requireCorrectable(UUID storeId, UUID noteId, UUID documentId, Map<String, BigDecimal> changes) {
+        TransferLedger.Movement movement = movement(storeId, noteId, documentId);
+        if (movement == null) {
             return;
         }
+        TransferMovement summary = movement.summary();
+        switch (summary.status()) {
+            case WAITING -> {
+                Map<String, BigDecimal> now = summary.lines().stream().collect(Collectors.toMap(
+                        TransferMovement.Line::itm8, TransferMovement.Line::issued, BigDecimal::add));
+                boolean whole = now.entrySet().stream().allMatch(entry -> entry.getValue()
+                        .add(changes.getOrDefault(entry.getKey(), BigDecimal.ZERO)).signum() == 0);
+                if (!whole) {
+                    throw ApiException.conflict("Dopóki " + summary.toStore() + " nie przyjmie tej MM, można ją tylko "
+                            + "wycofać w całości. Pojedyncze ilości poprawisz po przyjęciu");
+                }
+            }
+            case WITHDRAWN -> throw ApiException.conflict("Ta MM jest już wycofana");
+            case COUNTED, UNDERWAY -> throw ApiException.conflict(summary.toStore() + " przeliczył już tę MM. "
+                    + "Poprawisz ją, gdy skończy wprowadzać przyjęcie");
+            case RECOUNT -> throw ApiException.conflict(summary.toStore() + " liczy tę MM jeszcze raz. Poprawisz ją po "
+                    + "przeliczeniu");
+            default -> {
+            }
+        }
+    }
+
+    /** MM rozliczana z drugim sklepem albo {@code null}, gdy w aplikacji nie wiadomo, dla kogo była. */
+    private TransferLedger.Movement movement(UUID storeId, UUID noteId, UUID documentId) {
+        try {
+            return ledger.find(storeId, noteId, documentId, null);
+        } catch (ApiException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Poprawka z różnicy mówi, który artykuł tego sklepu to towar spoza listy z przyjęcia: od teraz to jedna pozycja,
+     * bo w każdym sklepie ITM8 bywa inny.
+     */
+    private void knowOtherArticles(TransferNote note, List<TransferNoteLine> found) {
+        Map<String, TransferNoteLine> known = found.stream().filter(line -> line.getSourceItm8() != null).collect(
+                Collectors.toMap(TransferNoteLine::getSourceItm8, line -> line, (a, b) -> a));
+        if (known.isEmpty()) {
+            return;
+        }
+        List<UUID> none = List.of();
+        notes.findReceipts(note.getSourceNoteId() == null ? none : List.of(note.getSourceNoteId()),
+                note.getSourceDocumentId() == null ? none : List.of(note.getSourceDocumentId()))
+                .forEach(receipt -> lines.findByNoteIdOrderByPosition(receipt.getId()).stream()
+                        .filter(line -> line.getSourceItm8() == null && known.containsKey(line.getItm8()))
+                        .forEach(line -> line.sourceArticle(known.get(line.getItm8()).getItm8(),
+                                known.get(line.getItm8()).getEan())));
+    }
+
+    /** Drugi sklep od razu wie o nowej, wycofanej albo poprawionej MM. */
+    private void tellOther(UUID storeId, UUID id) {
+        transaction.executeWithoutResult(status -> {
+            TransferNote note = load(storeId, id);
+            if (note.getTargetStoreId() == null || note.getApprovedAt() == null) {
+                return;
+            }
+            String from = stores.findById(storeId).map(TransferLedger::label).orElse("Sklep");
+            switch (note.getKind()) {
+                case ISSUE -> notices.send(note.getTargetStoreId(), TransferNotices.Audience.COUNTING, id,
+                        "MM do przeliczenia", from + " wysłał towar: " + number(note) + ", pozycji "
+                                + merged(counted(id)).size());
+                case REVERSAL -> {
+                    TransferLedger.Movement movement = movement(storeId, note.getSourceNoteId(),
+                            note.getSourceDocumentId());
+                    if (movement == null) {
+                        return;
+                    }
+                    boolean withdrawn = movement.summary().status() == TransferMovement.Status.WITHDRAWN;
+                    notices.send(note.getTargetStoreId(), withdrawn ? TransferNotices.Audience.COUNTING
+                            : TransferNotices.Audience.OFFICE, id, withdrawn ? "MM wycofana" : "MM poprawiona",
+                            from + (withdrawn ? " wycofał " : " wprowadza poprawki do ")
+                                    + TransferLedger.named(movement.summary().number()));
+                }
+                case RECEIPT -> notices.changed(note.getTargetStoreId());
+            }
+        });
+    }
+
+    /** Dwa szkice wycofania tej samej MM nie mogą razem zdjąć więcej, niż na niej było. */
+    private void requireStillThere(TransferNote note, List<TransferNoteLine> found) {
         List<UUID> later = notes.findReversals(note.getStoreId(), note.getSourceNoteId(), note.getSourceDocumentId())
                 .stream().filter(other -> other.getApprovedAt().isAfter(note.getCreatedAt()))
                 .map(TransferNote::getId).toList();
@@ -497,25 +703,6 @@ public class TransferNoteService {
             throw ApiException.conflict("Po zrobieniu tego szkicu ktoś już poprawił na tej MM artykuł "
                     + line.getName() + ". Odrzuć szkic i wybierz MM jeszcze raz");
         });
-    }
-
-    /** Przyjęcie liczyło od tego, co zostało na MM: w międzyczasie ktoś mógł ją przyjąć albo wydający poprawić. */
-    private void requireStillWaiting(TransferNote note, List<TransferNoteLine> found) {
-        if (note.getKind() != TransferNoteKind.RECEIPT
-                || note.getSourceNoteId() == null && note.getSourceDocumentId() == null) {
-            return;
-        }
-        Map<String, BigDecimal> left = ledger.find(note.getStoreId(), note.getSourceNoteId(),
-                        note.getSourceDocumentId(), null).items().stream()
-                .collect(Collectors.toMap(TransferLedger.Item::itm8, TransferLedger.Item::left, (a, b) -> a));
-        found.stream().filter(line -> line.getSourceItm8() != null && line.getOrderedQuantity() != null
-                && left.getOrDefault(line.getSourceItm8(), BigDecimal.ZERO)
-                        .compareTo(line.getOrderedQuantity()) != 0)
-                .findFirst().ifPresent(line -> {
-                    throw ApiException.conflict("MM zmieniła się po otwarciu tego szkicu: " + line.getName()
-                            + " ma do przyjęcia " + plain(left.getOrDefault(line.getSourceItm8(), BigDecimal.ZERO))
-                            + ". Odrzuć szkic i kliknij „Przyjmij MM” jeszcze raz");
-                });
     }
 
     /** Protokół MM na plus zdejmuje towar ze stanu, więc przyjęcie idzie do pliku na minusie. */
@@ -544,7 +731,7 @@ public class TransferNoteService {
     }
 
     /** Ilości z MM trafiają do zamówienia; bez prawa do zamówień albo przy błędzie zostaje powód, a MM powstaje. */
-    private void fulfillOrder(UUID storeId, UUID id, AppUserPrincipal principal) {
+    private void fulfillOrder(UUID storeId, UUID id, Actor actor) {
         String message;
         try {
             message = transaction.execute(status -> {
@@ -552,7 +739,7 @@ public class TransferNoteService {
                 if (note.getKind() != TransferNoteKind.ISSUE || note.getDeliOrderId() == null) {
                     return null;
                 }
-                if (!editsOrders(principal)) {
+                if (!actor.editsOrders()) {
                     return "Zamówienie oznaczy jako zrealizowane osoba z edycją Zamówienia garmażu";
                 }
                 Map<UUID, BigDecimal> quantities = new LinkedHashMap<>();
@@ -566,7 +753,7 @@ public class TransferNoteService {
                     }
                 }
                 return deliOrders.fulfillFromTransfer(storeId, note.getDeliOrderId(), quantities, extras,
-                        principal.getId());
+                        actor.userId());
             });
         } catch (ApiException e) {
             message = "Zamówienie zostało bez zmian: " + e.getMessage();
@@ -599,8 +786,10 @@ public class TransferNoteService {
         // Zlecenie anulowane przed startem wraca do kolejki; drugie obok niego mogłoby wprowadzić MM dwa razy.
         AgentMacroApi.Job job = previous != null && previous.status().equals(AgentMacroStatus.CANCELLED.name())
                 && previous.startedAt() == null ? macros.restore(storeId, previous.id())
-                        : protocolMacros.run(storeId, new AgentMacroApi.ProtocolRequest(note.getFileName(),
-                                note.getCopies(), null), userId);
+                        : userId == null ? protocolMacros.fromCollector(storeId, note.getFileName(), note.getCopies(),
+                                note.getDeviceName())
+                                : protocolMacros.run(storeId, new AgentMacroApi.ProtocolRequest(note.getFileName(),
+                                        note.getCopies(), null), userId);
         note.sent(job.id());
         notes.flush();
     }
@@ -614,19 +803,31 @@ public class TransferNoteService {
         return get(storeId, id);
     }
 
-    /** Odrzucenie szkicu albo anulowanie MM, której makro nie ruszyło lub stanęło (znacznik). */
+    /**
+     * Odrzucenie szkicu albo anulowanie MM, której makro nie ruszyło lub stanęło (znacznik). Odrzucone przeliczenie
+     * wraca do magazyniera.
+     */
     public TransferNoteResponse cancel(UUID storeId, UUID id, UUID userId) {
-        transaction.executeWithoutResult(transactionStatus -> {
+        UUID other = transaction.execute(transactionStatus -> {
             lock(storeId);
             TransferNote note = load(storeId, id);
+            if (note.getKind() == TransferNoteKind.ISSUE && note.getApprovedAt() != null
+                    && note.getCancelledAt() == null && note.getTargetStoreId() != null) {
+                lock(note.getTargetStoreId());
+                TransferLedger.Movement movement = movement(storeId, id, null);
+                if (movement != null && movement.summary().status() != TransferMovement.Status.WAITING
+                        && movement.summary().status() != TransferMovement.Status.WITHDRAWN) {
+                    throw ApiException.conflict(movement.summary().toStore() + " przeliczył już tę MM, więc nie można "
+                            + "jej anulować");
+                }
+            }
             switch (status(note)) {
                 case "CANCELLED" -> {
-                    return;
+                    return null;
                 }
                 case "RUNNING" -> throw ApiException.conflict("Makro już działa na komputerze sklepu. Zatrzymać je "
                         + "można tylko tam (Esc).");
-                case "DONE" -> throw ApiException.conflict("Ta MM jest już w Mercalys. Wycofaj ją przez „Wycofaj / "
-                        + "popraw MM”");
+                case "DONE" -> throw ApiException.conflict("Ta MM jest już w Mercalys. Wycofasz ją przez „Wycofaj MM”");
                 case "WAITING" -> {
                     if (note.getMacroJobId() != null) {
                         macros.cancel(storeId, note.getMacroJobId(), userId);
@@ -635,24 +836,68 @@ public class TransferNoteService {
                 default -> {
                 }
             }
+            boolean told = note.getApprovedAt() != null || note.getKind() == TransferNoteKind.RECEIPT;
             note.cancel(users.getReferenceById(userId));
+            if (note.isRecount()) {
+                dispute(note, TransferDispute::reopen);
+            }
+            if (note.getKind() == TransferNoteKind.RECEIPT) {
+                notices.send(storeId, TransferNotices.Audience.COUNTING, id, "MM do ponownego przeliczenia",
+                        "Przeliczenie " + TransferLedger.named(note.getSourceNumber()) + " od " + note.getTargetName()
+                                + " zostało odrzucone na komputerze");
+            }
+            return told ? note.getTargetStoreId() : null;
         });
-        live.publish(storeId, TOPIC, Map.of());
+        notices.changed(storeId, other);
         return get(storeId, id);
     }
 
+    /** Ostatni spór o MM, której dotyczy to przyjęcie. */
+    private void dispute(TransferNote note, java.util.function.Consumer<TransferDispute> change) {
+        List<UUID> none = List.of();
+        List<TransferDispute> found = disputes.findOf(note.getSourceNoteId() == null ? none
+                : List.of(note.getSourceNoteId()), note.getSourceDocumentId() == null ? none
+                        : List.of(note.getSourceDocumentId()));
+        if (!found.isEmpty()) {
+            change.accept(found.getLast());
+        }
+    }
+
     /** „Przywróć”: szkic wraca do edycji, utworzona MM czeka na „Ponów”. */
-    public TransferNoteResponse restore(UUID storeId, UUID id) {
-        transaction.executeWithoutResult(status -> {
+    public TransferNoteResponse restore(UUID storeId, UUID id, UUID userId) {
+        UUID other = transaction.execute(status -> {
+            lock(storeId);
             TransferNote note = load(storeId, id);
-            if (note.getCancelledAt() != null) {
-                note.restore();
-                if (note.getApprovedAt() != null) {
-                    note.failed("MM przywrócona: kliknij „Ponów”");
+            if (note.getCancelledAt() == null) {
+                return null;
+            }
+            if (note.getKind() == TransferNoteKind.RECEIPT) {
+                TransferLedger.Movement movement = movement(storeId, note.getSourceNoteId(),
+                        note.getSourceDocumentId());
+                if (movement == null || movement.summary().status() != (note.isRecount()
+                        ? TransferMovement.Status.RECOUNT : TransferMovement.Status.WAITING)) {
+                    throw ApiException.conflict("Magazynier przeliczył już tę MM jeszcze raz");
+                }
+                if (note.isRecount()) {
+                    dispute(note, one -> one.resolve(TransferDispute.Outcome.CORRECTED, users.getReferenceById(userId)));
                 }
             }
+            boolean entered = note.getEnteredAt() != null;
+            if (entered && note.getDocumentId() != null && !documents.free(note.getDocumentId(), note)) {
+                throw ApiException.conflict("Dokument " + note.getDocumentNumber() + " należy już do innej MM");
+            }
+            note.restore();
+            if (note.getApprovedAt() != null && !entered) {
+                note.failed("MM przywrócona: kliknij „Ponów”");
+            }
+            return note.getApprovedAt() != null || note.getKind() == TransferNoteKind.RECEIPT
+                    ? note.getTargetStoreId() : null;
         });
-        live.publish(storeId, TOPIC, Map.of());
+        TransferNote restored = transaction.execute(status -> load(storeId, id));
+        if (restored.getEnteredAt() != null && restored.getCancelledAt() == null) {
+            events.publishEvent(restored.isDocumentChosen() ? new DocumentChosen(storeId, id) : new Settled(id));
+        }
+        notices.changed(storeId, other);
         return get(storeId, id);
     }
 
@@ -672,6 +917,12 @@ public class TransferNoteService {
                 throw ApiException.conflict("Pliki będą do pobrania po utworzeniu MM");
             }
             List<FileLine> content = merged(counted(id));
+            if (content.isEmpty()) {
+                throw ApiException.conflict("Na tej MM nic nie przyszło, więc nie ma plików");
+            }
+            if (note.getFileName() == null && format.equals("proto")) {
+                throw ApiException.conflict("Ta MM jest już w Mercalys, więc nie ma protokołu do wczytania");
+            }
             Store store = stores.findById(storeId).orElseThrow(() -> ApiException.notFound("Nie znaleziono sklepu"));
             String number = number(note);
             String name = ("MM_" + store.getNumber() + "_" + number).replaceAll("[^A-Za-z0-9_-]+", "-");
@@ -746,16 +997,25 @@ public class TransferNoteService {
         String failure = !status.equals("FAILED") ? null : note.getFailure() != null ? note.getFailure()
                 : job != null && job.message() != null && !job.message().isBlank() ? job.message()
                         : "Makro nie skończyło (protokół w Agencie sklepu)";
-        return mapper.toResponse(note, status, failure, order == null ? null : mapper.toOrder(order),
+        return mapper.toResponse(note, status, failure, status.equals("DRAFT") && withdrawal(note),
+                order == null ? null : mapper.toOrder(order),
                 status.equals("DRAFT") ? warnings(note, order, found) : List.of(),
                 found.stream().map(line -> mapper.toLine(line, line.getCandidates() == null ? List.of()
                         : json.readValue(line.getCandidates(), CANDIDATES))).toList(), job);
     }
 
+    private boolean withdrawal(TransferNote note) {
+        if (note.getKind() != TransferNoteKind.REVERSAL) {
+            return false;
+        }
+        TransferLedger.Movement movement = movement(note.getStoreId(), note.getSourceNoteId(),
+                note.getSourceDocumentId());
+        return movement != null && movement.summary().status() == TransferMovement.Status.WAITING;
+    }
+
     private List<String> warnings(TransferNote note, DeliOrder order, List<TransferNoteLine> found) {
         List<String> result = new ArrayList<>();
-        if (note.getTargetStoreId() != null && note.getKind() != TransferNoteKind.REVERSAL
-                && note.getSourceNoteId() == null && note.getSourceDocumentId() == null) {
+        if (note.getTargetStoreId() != null && note.getKind() == TransferNoteKind.ISSUE) {
             String problem = sameCompany.problem(note.getStoreId(), note.getTargetStoreId());
             if (problem != null) {
                 result.add(problem);
@@ -792,6 +1052,11 @@ public class TransferNoteService {
     /** MM sklepu po kolei: podwójne kliknięcie nie zrobi dwóch plików. */
     void lock(UUID storeId) {
         products.lockForImport("transfer-note:" + storeId);
+    }
+
+    /** Oba sklepy MM zawsze w tej samej kolejności, żeby nie zablokowały się nawzajem. */
+    void lockAll(UUID first, UUID second) {
+        java.util.stream.Stream.of(first, second == null ? first : second).distinct().sorted().forEach(this::lock);
     }
 
     TransferNote load(UUID storeId, UUID id) {
