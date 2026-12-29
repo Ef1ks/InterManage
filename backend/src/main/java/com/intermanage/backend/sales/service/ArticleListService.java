@@ -133,9 +133,7 @@ public class ArticleListService {
 
     public ExportFile xlsx(UUID storeId, ArticleListRequest request) {
         Result result = compute(storeId, request);
-        // Excel nie rysuje kresek: zamiast kodu kreskowego zwykły EAN, tylko raz.
-        List<ArticleListColumn> columns = columns(request).stream()
-                .map(column -> column == ArticleListColumn.BARCODE ? ArticleListColumn.EAN : column).distinct().toList();
+        List<ArticleListColumn> columns = columns(request);
         ArticleListReport report = result.report(List.of());
         Map<String, Group> groups = new HashMap<>();
         report.groups().forEach(group -> groups.put(ArticleListPdf.keyOf(group.code(), group.level()), group));

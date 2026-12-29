@@ -21,7 +21,6 @@ import com.intermanage.backend.sales.dto.ArticleListReport.Item;
 import com.lowagie.text.DocumentException;
 import com.lowagie.text.Element;
 import com.lowagie.text.Font;
-import com.lowagie.text.Image;
 import com.lowagie.text.PageSize;
 import com.lowagie.text.Paragraph;
 import com.lowagie.text.Phrase;
@@ -56,9 +55,6 @@ public class ArticleListPdf {
     private static final float CELL_PADDING = 2.5f;
     /** Do tej sumy szerokości kolumn mieści się kartka pionowo. */
     private static final float PORTRAIT_WIDTH = 560;
-    /** Wolne miejsce z obu stron kresek, bez niego czytnik ich nie łapie. */
-    private static final float BARCODE_QUIET = 7;
-    private static final float BARCODE_HEIGHT = 34;
 
     private final BaseFont regular;
     private final BaseFont bold;
@@ -143,8 +139,8 @@ public class ArticleListPdf {
                 }
             }
             for (ArticleListColumn column : columns) {
-                if (column == ArticleListColumn.BARCODE) {
-                    table.addCell(barcode(canvas, item.ean()));
+                if (column == ArticleListColumn.EAN) {
+                    table.addCell(cell(PdfBarcodes.ean(canvas, item.ean())));
                     continue;
                 }
                 PdfPCell cell = cell(new Phrase(column.format(item), font(regular, size, INK)));
@@ -159,33 +155,15 @@ public class ArticleListPdf {
 
     /** Szerokości w punktach: kod kreskowy zawsze swoją, pozostałe kolumny dzielą resztę kartki. */
     private static float[] widths(List<ArticleListColumn> columns, float pageWidth) {
-        float fixed = columns.contains(ArticleListColumn.BARCODE) ? ArticleListColumn.BARCODE.pdfWidth() : 0;
+        float fixed = columns.contains(ArticleListColumn.EAN) ? ArticleListColumn.EAN.pdfWidth() : 0;
         float others = (float) columns.stream().mapToDouble(ArticleListColumn::pdfWidth).sum() - fixed;
         float scale = others > 0 ? (pageWidth - fixed) / others : 1;
         float[] widths = new float[columns.size()];
         for (int index = 0; index < widths.length; index++) {
             ArticleListColumn column = columns.get(index);
-            widths[index] = column == ArticleListColumn.BARCODE ? fixed : column.pdfWidth() * scale;
+            widths[index] = column == ArticleListColumn.EAN ? fixed : column.pdfWidth() * scale;
         }
         return widths;
-    }
-
-    /** EAN-13/EAN-8 jak na opakowaniu (inny kod jako Code 128), z cyframi pod kreskami; bez kodu puste pole. */
-    private static PdfPCell barcode(PdfContentByte canvas, String ean) {
-        if (ean == null || ean.isBlank()) {
-            return cell(new Phrase(""));
-        }
-        Image image = PdfBarcodes.image(canvas, ean.strip(), 1f,
-                ArticleListColumn.BARCODE.pdfWidth() - 2 * BARCODE_QUIET, BARCODE_HEIGHT);
-        PdfPCell cell = new PdfPCell(image, false);
-        cell.setBorder(Rectangle.BOTTOM);
-        cell.setBorderColor(RULE);
-        cell.setBorderWidth(0.5f);
-        cell.setPadding(4);
-        cell.setPaddingLeft(BARCODE_QUIET);
-        cell.setPaddingRight(BARCODE_QUIET);
-        cell.setVerticalAlignment(Element.ALIGN_MIDDLE);
-        return cell;
     }
 
     private PdfPTable summary(ArticleListReport report, int depth) throws DocumentException {

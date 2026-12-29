@@ -12,6 +12,7 @@ import java.util.List;
 
 import org.springframework.stereotype.Component;
 
+import com.intermanage.backend.common.component.PdfBarcodes;
 import com.intermanage.backend.common.component.PdfFonts;
 import com.intermanage.backend.common.component.PdfPageFooter;
 import com.lowagie.text.Chunk;
@@ -24,6 +25,7 @@ import com.lowagie.text.Paragraph;
 import com.lowagie.text.Phrase;
 import com.lowagie.text.Rectangle;
 import com.lowagie.text.pdf.BaseFont;
+import com.lowagie.text.pdf.PdfContentByte;
 import com.lowagie.text.pdf.PdfPCell;
 import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
@@ -54,7 +56,7 @@ public class ShortDatesPdf {
     private static final String[] HEADERS = { "Lp.", "Nośnik", "ITM8", "EAN", "Artykuł", "Ilość", "Termin", "DLV",
             "Wymagany od", "Brakuje" };
     /** Szerokości w punktach (531 pt na A4 z marginesami): kolumny liczb i dat mieszczą cały numer w jednej linii. */
-    private static final float[] WIDTHS = { 20, 48, 48, 72, 129, 32, 56, 26, 56, 44 };
+    private static final float[] WIDTHS = { 20, 48, 48, PdfBarcodes.EAN_COLUMN_WIDTH, 105, 32, 56, 26, 56, 44 };
     private static final int[] ALIGN = { Element.ALIGN_RIGHT, Element.ALIGN_LEFT, Element.ALIGN_LEFT,
             Element.ALIGN_LEFT, Element.ALIGN_LEFT, Element.ALIGN_RIGHT, Element.ALIGN_CENTER, Element.ALIGN_RIGHT,
             Element.ALIGN_CENTER, Element.ALIGN_RIGHT };
@@ -107,7 +109,7 @@ public class ShortDatesPdf {
             if (report.lines().isEmpty()) {
                 document.add(new Paragraph("Wszystkie artykuły dostawy mają wymagany termin.", font(regular, 10, INK)));
             } else {
-                document.add(table(report));
+                document.add(table(report, writer.getDirectContent()));
             }
             document.add(signatures());
             document.close();
@@ -145,7 +147,7 @@ public class ShortDatesPdf {
         return cell;
     }
 
-    private PdfPTable table(Report report) throws DocumentException {
+    private PdfPTable table(Report report, PdfContentByte canvas) throws DocumentException {
         PdfPTable table = new PdfPTable(WIDTHS);
         table.setTotalWidth(WIDTHS_TOTAL);
         table.setLockedWidth(true);
@@ -166,7 +168,7 @@ public class ShortDatesPdf {
                     cell(new Phrase(String.valueOf(index), text), ALIGN[0], true),
                     cell(new Phrase(line.carrier(), text), ALIGN[1], true),
                     cell(new Phrase(line.itm8(), text), ALIGN[2], true),
-                    cell(new Phrase(line.ean() == null ? "" : line.ean(), text), ALIGN[3], true),
+                    cell(PdfBarcodes.ean(canvas, line.ean()), ALIGN[3], true),
                     cell(new Phrase(line.name(), text), ALIGN[4], false),
                     cell(new Phrase(quantity(line.quantity()), text), ALIGN[5], true),
                     cell(new Phrase(DATE.format(line.bestBefore()), strong), ALIGN[6], true),

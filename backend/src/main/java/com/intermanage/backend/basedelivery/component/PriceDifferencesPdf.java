@@ -16,6 +16,7 @@ import java.util.Locale;
 import org.springframework.stereotype.Component;
 
 import com.intermanage.backend.common.component.Margin;
+import com.intermanage.backend.common.component.PdfBarcodes;
 import com.intermanage.backend.common.component.PdfFonts;
 import com.intermanage.backend.common.component.PdfPageFooter;
 import com.lowagie.text.Chunk;
@@ -27,6 +28,7 @@ import com.lowagie.text.PageSize;
 import com.lowagie.text.Paragraph;
 import com.lowagie.text.Phrase;
 import com.lowagie.text.pdf.BaseFont;
+import com.lowagie.text.pdf.PdfContentByte;
 import com.lowagie.text.pdf.PdfPCell;
 import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
@@ -56,7 +58,7 @@ public class PriceDifferencesPdf {
     private static final String[] HEADERS = { "Lp.", "ITM8", "EAN", "Nazwa", "Marka", "Zakup netto", "VAT",
             "Cena sprzedaży", "Marża", "Cena BL", "Marża BL", "Różnica ceny", "Różnica marży" };
     /** Szerokości w punktach (778 pt na A4 poziomo z marginesami): liczby i kody zawsze w jednej linii. */
-    private static final float[] WIDTHS = { 20, 46, 70, 210, 70, 46, 28, 50, 42, 50, 42, 52, 52 };
+    private static final float[] WIDTHS = { 20, 46, PdfBarcodes.EAN_COLUMN_WIDTH, 184, 70, 46, 28, 50, 42, 50, 42, 52, 52 };
     private static final int[] ALIGN = { Element.ALIGN_RIGHT, Element.ALIGN_LEFT, Element.ALIGN_LEFT,
             Element.ALIGN_LEFT, Element.ALIGN_LEFT, Element.ALIGN_RIGHT, Element.ALIGN_RIGHT, Element.ALIGN_RIGHT,
             Element.ALIGN_RIGHT, Element.ALIGN_RIGHT, Element.ALIGN_RIGHT, Element.ALIGN_RIGHT, Element.ALIGN_RIGHT };
@@ -119,7 +121,7 @@ public class PriceDifferencesPdf {
             note.setSpacingBefore(8);
             note.setSpacingAfter(8);
             document.add(note);
-            document.add(table(report));
+            document.add(table(report, writer.getDirectContent()));
             document.close();
         } catch (DocumentException e) {
             throw new IllegalStateException("Nie udało się utworzyć PDF różnic cen", e);
@@ -156,7 +158,7 @@ public class PriceDifferencesPdf {
         return cell;
     }
 
-    private PdfPTable table(Report report) throws DocumentException {
+    private PdfPTable table(Report report, PdfContentByte canvas) throws DocumentException {
         PdfPTable table = new PdfPTable(WIDTHS);
         table.setTotalWidth(WIDTHS_TOTAL);
         table.setLockedWidth(true);
@@ -175,7 +177,7 @@ public class PriceDifferencesPdf {
             PdfPCell[] cells = {
                     cell(new Phrase(String.valueOf(index), text), ALIGN[0], true),
                     cell(new Phrase(blank(line.itm8()), text), ALIGN[1], true),
-                    cell(new Phrase(blank(line.ean()), text), ALIGN[2], true),
+                    cell(PdfBarcodes.ean(canvas, line.ean()), ALIGN[2], true),
                     cell(new Phrase(blank(line.name()), text), ALIGN[3], false),
                     cell(new Phrase(blank(line.brand()), text), ALIGN[4], false),
                     cell(new Phrase(money(line.purchasePrice()), text), ALIGN[5], true),

@@ -24,6 +24,7 @@ import com.lowagie.text.Paragraph;
 import com.lowagie.text.Phrase;
 import com.lowagie.text.Rectangle;
 import com.lowagie.text.pdf.BaseFont;
+import com.lowagie.text.pdf.PdfContentByte;
 import com.lowagie.text.pdf.PdfPCell;
 import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
@@ -135,14 +136,15 @@ public class ShelfRackPdf {
                 document.add(spaced(new Paragraph("Półka jest pusta.", font(regular, 9, MUTED)), 4, 0));
                 continue;
             }
-            document.add(items(shelf.items(), regular, bold));
+            document.add(items(shelf.items(), regular, bold, writer.getDirectContent()));
         }
         document.close();
         return out.toByteArray();
     }
 
-    private PdfPTable items(List<ShelfDtos.ShelfItem> items, BaseFont regular, BaseFont bold) {
-        PdfPTable table = new PdfPTable(new float[] { 0.5f, 4.6f, 1.6f, 2.1f, 1.3f, 0.9f, 1.5f });
+    private PdfPTable items(List<ShelfDtos.ShelfItem> items, BaseFont regular, BaseFont bold,
+            PdfContentByte canvas) {
+        PdfPTable table = new PdfPTable(new float[] { 0.5f, 4.3f, 1.6f, 2.4f, 1.3f, 0.9f, 1.5f });
         table.setWidthPercentage(100);
         table.setSpacingBefore(4);
         table.setHeaderRows(1);
@@ -161,7 +163,7 @@ public class ShelfRackPdf {
             table.addCell(row(item.name() == null ? "" : item.name(), font(bold, 8, Color.BLACK), fill,
                     Element.ALIGN_LEFT));
             table.addCell(row(item.brand() == null ? "" : item.brand(), text, fill, Element.ALIGN_LEFT));
-            table.addCell(row(item.ean() == null ? "" : item.ean(), text, fill, Element.ALIGN_LEFT));
+            table.addCell(row(PdfBarcodes.ean(canvas, item.ean()), fill, Element.ALIGN_LEFT));
             table.addCell(row(item.itm8().replaceFirst("^0+(?=.)", ""), text, fill, Element.ALIGN_LEFT));
             table.addCell(row(stock(item.stock()), text, fill, Element.ALIGN_RIGHT));
             LocalDate expiry = item.nearestExpiry();
@@ -211,7 +213,11 @@ public class ShelfRackPdf {
     }
 
     private static PdfPCell row(String text, Font font, Color fill, int align) {
-        PdfPCell cell = new PdfPCell(new Phrase(text, font));
+        return row(new Phrase(text, font), fill, align);
+    }
+
+    private static PdfPCell row(Phrase phrase, Color fill, int align) {
+        PdfPCell cell = new PdfPCell(phrase);
         cell.setHorizontalAlignment(align);
         cell.setBorderColor(LINE);
         cell.setPadding(3);

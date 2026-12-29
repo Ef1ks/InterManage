@@ -13,6 +13,7 @@ import java.util.Objects;
 
 import org.springframework.stereotype.Component;
 
+import com.intermanage.backend.common.component.PdfBarcodes;
 import com.intermanage.backend.common.component.PdfFonts;
 import com.intermanage.backend.common.component.PdfPageFooter;
 import com.intermanage.backend.common.component.StoreTime;
@@ -28,6 +29,7 @@ import com.lowagie.text.Paragraph;
 import com.lowagie.text.Phrase;
 import com.lowagie.text.Rectangle;
 import com.lowagie.text.pdf.BaseFont;
+import com.lowagie.text.pdf.PdfContentByte;
 import com.lowagie.text.pdf.PdfPCell;
 import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
@@ -79,7 +81,7 @@ public class TransferReportPdf {
                 document.add(empty);
             }
             for (TransferMovement movement : print.movements()) {
-                document.add(movement(movement, print.differences()));
+                document.add(movement(movement, print.differences(), writer.getDirectContent()));
             }
             document.close();
         } catch (DocumentException e) {
@@ -89,7 +91,7 @@ public class TransferReportPdf {
     }
 
     /** Nagłówek MM jest w tej samej tabeli co pozycje i powtarza się po przejściu na nową stronę. */
-    private PdfPTable movement(TransferMovement movement, boolean differences) {
+    private PdfPTable movement(TransferMovement movement, boolean differences, PdfContentByte canvas) {
         PdfPTable table = new PdfPTable(new float[] {47, 12, 12, 12, 17});
         table.setWidthPercentage(100);
         table.setSpacingBefore(14);
@@ -130,7 +132,10 @@ public class TransferReportPdf {
         for (TransferMovement.Line line : lines) {
             boolean wrong = line.status() != LineStatus.RECEIVED && line.status() != LineStatus.WAITING;
             Phrase article = new Phrase(Objects.toString(line.name(), "Bez nazwy"), font(wrong ? bold : regular, 9.5f));
-            article.add(new Phrase("\nEAN " + Objects.toString(line.ean(), "brak"), muted(7.5f)));
+            if (line.ean() == null || line.ean().isBlank()) {
+                article.add(new Phrase("\nEAN brak", muted(7.5f)));
+            }
+            PdfBarcodes.addEan(article, canvas, line.ean());
             table.addCell(cell(article, Element.ALIGN_LEFT, wrong));
             table.addCell(cell(new Phrase(number(line.issued()), font(regular, 9.5f)), Element.ALIGN_RIGHT, wrong));
             table.addCell(cell(new Phrase(number(line.received()), font(regular, 9.5f)), Element.ALIGN_RIGHT, wrong));

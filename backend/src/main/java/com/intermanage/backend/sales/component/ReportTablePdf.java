@@ -12,6 +12,7 @@ import java.util.Locale;
 
 import org.springframework.stereotype.Component;
 
+import com.intermanage.backend.common.component.PdfBarcodes;
 import com.intermanage.backend.common.component.PdfFonts;
 import com.intermanage.backend.common.component.PdfPageFooter;
 import com.intermanage.backend.common.component.StoreTime;
@@ -26,6 +27,7 @@ import com.lowagie.text.Paragraph;
 import com.lowagie.text.Phrase;
 import com.lowagie.text.Rectangle;
 import com.lowagie.text.pdf.BaseFont;
+import com.lowagie.text.pdf.PdfContentByte;
 import com.lowagie.text.pdf.PdfPCell;
 import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
@@ -33,6 +35,7 @@ import com.lowagie.text.pdf.PdfWriter;
 /**
  * Wydruk dowolnej tabeli raportu (wspólny dla raportów bez własnego wydruku): A4, poziomo przy więcej niż 6 kolumnach,
  * tytuł, sklep i opis filtrów nad tabelą, nagłówek kolumn na każdej stronie. Liczby do prawej, w zapisie polskim.
+ * Kolumna „EAN” to kod kreskowy z cyframi pod spodem, o stałej szerokości.
  */
 @Component
 public class ReportTablePdf {
@@ -72,7 +75,7 @@ public class ReportTablePdf {
             document.addCreator("Intermanage");
             document.open();
             document.add(header(request, storeLabel));
-            document.add(table(request));
+            document.add(table(request, document.right() - document.left(), writer.getDirectContent()));
             document.close();
         } catch (DocumentException e) {
             throw new IllegalStateException("Nie udało się utworzyć wydruku raportu", e);
@@ -92,13 +95,10 @@ public class ReportTablePdf {
         return header;
     }
 
-    private PdfPTable table(ReportTableRequest request) throws DocumentException {
+    private PdfPTable table(ReportTableRequest request, float pageWidth, PdfContentByte canvas)
+            throws DocumentException {
         List<Column> columns = request.columns();
-        float[] widths = new float[columns.size()];
-        for (int c = 0; c < columns.size(); c++) {
-            widths[c] = columns.get(c).width();
-        }
-        PdfPTable table = new PdfPTable(widths);
+        PdfPTable table = new PdfPTable(widths(columns, pageWidth));
         table.setWidthPercentage(100);
         table.setHeaderRows(1);
         for (Column column : columns) {
@@ -113,7 +113,8 @@ public class ReportTablePdf {
             for (int c = 0; c < columns.size(); c++) {
                 Kind kind = columns.get(c).kind();
                 String value = c < row.size() ? row.get(c) : null;
-                PdfPCell cell = cell(new Phrase(format(kind, value), font(regular, 7.5f, INK)));
+                PdfPCell cell = cell(isEan(columns.get(c)) ? PdfBarcodes.ean(canvas, value)
+                        : new Phrase(format(kind, value), font(regular, 7.5f, INK)));
                 if (kind != Kind.TEXT) {
                     cell.setHorizontalAlignment(Element.ALIGN_RIGHT);
                 }
@@ -121,6 +122,22 @@ public class ReportTablePdf {
             }
         }
         return table;
+    }
+
+    private static boolean isEan(Column column) {
+        return column.kind() == Kind.TEXT && "EAN".equals(column.header());
+    }
+
+    /** Kolumny EAN mają szerokość kodu kreskowego, pozostałe dzielą resztę kartki w swoich proporcjach. */
+    private static float[] widths(List<Column> columns, float pageWidth) {
+        float codes = columns.stream().filter(ReportTablePdf::isEan).count() * PdfBarcodes.EAN_COLUMN_WIDTH;
+        float others = columns.stream().filter(column -> !isEan(column)).mapToInt(Column::width).sum();
+        float scale = others > 0 ? Math.max(pageWidth - codes, pageWidth / 3) / others : 1;
+        float[] widths = new float[columns.size()];
+        for (int c = 0; c < widths.length; c++) {
+            widths[c] = isEan(columns.get(c)) ? PdfBarcodes.EAN_COLUMN_WIDTH : columns.get(c).width() * scale;
+        }
+        return widths;
     }
 
     private static String format(Kind kind, String value) {

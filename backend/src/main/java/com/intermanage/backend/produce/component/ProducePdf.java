@@ -15,6 +15,7 @@ import java.util.Locale;
 import org.springframework.stereotype.Component;
 
 import com.intermanage.backend.common.component.Margin;
+import com.intermanage.backend.common.component.PdfBarcodes;
 import com.intermanage.backend.common.component.PdfFonts;
 import com.intermanage.backend.common.component.PdfPageFooter;
 import com.intermanage.backend.common.component.StoreTime;
@@ -27,6 +28,7 @@ import com.lowagie.text.PageSize;
 import com.lowagie.text.Paragraph;
 import com.lowagie.text.Phrase;
 import com.lowagie.text.pdf.BaseFont;
+import com.lowagie.text.pdf.PdfContentByte;
 import com.lowagie.text.pdf.PdfPCell;
 import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
@@ -53,7 +55,7 @@ public class ProducePdf {
 
     private static final float TEXT = 8;
 
-    private static final float[] WIDTHS = { 20, 48, 70, 174, 44, 46, 28, 54, 40, 50, 40, 50, 64, 50 };
+    private static final float[] WIDTHS = { 20, 48, PdfBarcodes.EAN_COLUMN_WIDTH, 148, 44, 46, 28, 54, 40, 50, 40, 50, 64, 50 };
     private static final int[] ALIGN = { Element.ALIGN_RIGHT, Element.ALIGN_LEFT, Element.ALIGN_LEFT,
             Element.ALIGN_LEFT, Element.ALIGN_RIGHT, Element.ALIGN_RIGHT, Element.ALIGN_RIGHT, Element.ALIGN_RIGHT,
             Element.ALIGN_RIGHT, Element.ALIGN_RIGHT, Element.ALIGN_RIGHT, Element.ALIGN_RIGHT, Element.ALIGN_RIGHT,
@@ -104,7 +106,7 @@ public class ProducePdf {
             note.setSpacingBefore(8);
             note.setSpacingAfter(8);
             document.add(note);
-            document.add(table(report));
+            document.add(table(report, writer.getDirectContent()));
             document.close();
         } catch (DocumentException e) {
             throw new IllegalStateException("Nie udało się utworzyć PDF kontroli cen zakupów świeżych", e);
@@ -139,7 +141,7 @@ public class ProducePdf {
         return cell;
     }
 
-    private PdfPTable table(Report report) throws DocumentException {
+    private PdfPTable table(Report report, PdfContentByte canvas) throws DocumentException {
         String[] headers = { "Lp.", "ITM8", "EAN", "Nazwa", "Ilość", "Zakup netto", "VAT", "Cena sprzedaży",
                 "Marża", report.suggestedLabel(), "Marża", "Różnica", "Najdroższy sklep", "Nowa cena" };
         PdfPTable table = new PdfPTable(WIDTHS);
@@ -162,7 +164,7 @@ public class ProducePdf {
             PdfPCell[] cells = {
                     cell(new Phrase(String.valueOf(index), text), ALIGN[0], true),
                     cell(new Phrase(blank(line.itm8(), "").replaceFirst("^0+(?=\\d)", ""), text), ALIGN[1], true),
-                    cell(new Phrase(blank(line.ean(), ""), text), ALIGN[2], true),
+                    cell(PdfBarcodes.ean(canvas, line.ean()), ALIGN[2], true),
                     cell(new Phrase(blank(line.name(), ""), text), ALIGN[3], false),
                     cell(new Phrase(quantity(line.quantity()), text), ALIGN[4], true),
                     cell(new Phrase(money(line.purchaseNet()), text), ALIGN[5], true),

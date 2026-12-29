@@ -18,6 +18,7 @@ import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Component;
 
+import com.intermanage.backend.common.component.PdfBarcodes;
 import com.intermanage.backend.common.component.PdfFonts;
 import com.intermanage.backend.common.component.PdfPageFooter;
 import com.intermanage.backend.common.component.StoreTime;
@@ -34,6 +35,7 @@ import com.lowagie.text.Paragraph;
 import com.lowagie.text.Phrase;
 import com.lowagie.text.Rectangle;
 import com.lowagie.text.pdf.BaseFont;
+import com.lowagie.text.pdf.PdfContentByte;
 import com.lowagie.text.pdf.PdfPCell;
 import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
@@ -60,12 +62,12 @@ public class SlowMovingPdf {
 
     private static final String[] ARTICLE_HEADERS = {"ITM8", "EAN", "Nazwa", "Marka", "Ostatni dostawca",
         "Ostatnia dostawa", "Stan", "Wartość stanu", "Sprzedano", "Rotacja / tydz."};
-    private static final float[] ARTICLE_WIDTHS = {44, 66, 170, 70, 110, 54, 40, 56, 44, 44};
+    private static final float[] ARTICLE_WIDTHS = {44, PdfBarcodes.EAN_COLUMN_WIDTH, 170, 70, 110, 54, 40, 56, 44, 44};
     private static final int ARTICLE_TEXT_COLUMNS = 6;
 
     private static final String[] DELIVERY_HEADERS = {"ITM8", "EAN", "Nazwa", "Marka", "Dostarczono", "Wartość dostawy",
         "Stan", "Sprzedano", "Rotacja / tydz."};
-    private static final float[] DELIVERY_WIDTHS = {44, 66, 210, 80, 54, 60, 40, 44, 44};
+    private static final float[] DELIVERY_WIDTHS = {44, PdfBarcodes.EAN_COLUMN_WIDTH, 210, 80, 54, 60, 40, 44, 44};
     private static final int DELIVERY_TEXT_COLUMNS = 4;
 
     private final BaseFont regular;
@@ -90,7 +92,8 @@ public class SlowMovingPdf {
             document.addCreator("Intermanage");
             document.open();
             document.add(header(report, filters));
-            document.add(report.deliveries().isEmpty() ? articlesTable(report) : deliveriesTable(report));
+            document.add(report.deliveries().isEmpty() ? articlesTable(report, writer.getDirectContent())
+                    : deliveriesTable(report, writer.getDirectContent()));
             document.close();
         } catch (DocumentException e) {
             throw new IllegalStateException("Nie udało się utworzyć wydruku raportu", e);
@@ -115,11 +118,11 @@ public class SlowMovingPdf {
         return header;
     }
 
-    private PdfPTable articlesTable(SlowMovingReport report) throws DocumentException {
+    private PdfPTable articlesTable(SlowMovingReport report, PdfContentByte canvas) throws DocumentException {
         PdfPTable table = table(ARTICLE_WIDTHS, ARTICLE_HEADERS, ARTICLE_TEXT_COLUMNS);
         for (Item item : report.items()) {
             table.addCell(text(itm8(item.itm8())));
-            table.addCell(text(item.ean()));
+            table.addCell(cell(PdfBarcodes.ean(canvas, item.ean())));
             table.addCell(text(item.name()));
             table.addCell(text(item.brand()));
             table.addCell(text(item.supplierName()));
@@ -132,7 +135,7 @@ public class SlowMovingPdf {
         return table;
     }
 
-    private PdfPTable deliveriesTable(SlowMovingReport report) throws DocumentException {
+    private PdfPTable deliveriesTable(SlowMovingReport report, PdfContentByte canvas) throws DocumentException {
         Map<String, Item> items = report.items().stream().collect(Collectors.toMap(Item::itm8, Function.identity()));
         PdfPTable table = table(DELIVERY_WIDTHS, DELIVERY_HEADERS, DELIVERY_TEXT_COLUMNS);
         for (Delivery delivery : report.deliveries()) {
@@ -143,7 +146,7 @@ public class SlowMovingPdf {
             for (DeliveryItem line : delivery.items()) {
                 Item item = items.get(line.itm8());
                 table.addCell(text(itm8(item.itm8())));
-                table.addCell(text(item.ean()));
+                table.addCell(cell(PdfBarcodes.ean(canvas, item.ean())));
                 table.addCell(text(item.name()));
                 table.addCell(text(item.brand()));
                 table.addCell(number(quantity(line.quantity())));

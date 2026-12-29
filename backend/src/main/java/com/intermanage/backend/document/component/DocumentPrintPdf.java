@@ -17,6 +17,7 @@ import java.util.stream.Stream;
 
 import org.springframework.stereotype.Component;
 
+import com.intermanage.backend.common.component.PdfBarcodes;
 import com.intermanage.backend.common.component.PdfFonts;
 import com.intermanage.backend.common.component.PdfPageFooter;
 import com.intermanage.backend.common.component.StoreTime;
@@ -35,6 +36,7 @@ import com.lowagie.text.PageSize;
 import com.lowagie.text.Phrase;
 import com.lowagie.text.Rectangle;
 import com.lowagie.text.pdf.BaseFont;
+import com.lowagie.text.pdf.PdfContentByte;
 import com.lowagie.text.pdf.PdfPCell;
 import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
@@ -83,7 +85,7 @@ public class DocumentPrintPdf {
             writeTitle(document, heading);
             writeTiles(document, print);
             writeParty(document, heading.party());
-            document.add(linesTable(print));
+            document.add(linesTable(print, writer.getDirectContent()));
             writeNomenclature(document, print);
             writeVatRates(document, print);
             writeSignatures(document, print);
@@ -184,7 +186,7 @@ public class DocumentPrintPdf {
         document.add(table);
     }
 
-    private PdfPTable linesTable(DocumentPrint print) {
+    private PdfPTable linesTable(DocumentPrint print, PdfContentByte canvas) {
         PdfPTable table = new PdfPTable(new float[] {4.5f, 37, 8, 5, 9.5f, 11, 9.5f, 11.5f});
         table.setWidthPercentage(100);
         table.setSpacingBefore(12);
@@ -196,7 +198,7 @@ public class DocumentPrintPdf {
         boolean perLineSupplier = print.heading().party() != null && print.heading().party().name() == null;
         for (Line line : print.lines()) {
             lineCell(table, String.valueOf(line.lineNumber()), Element.ALIGN_RIGHT, MUTED);
-            table.addCell(articleCell(line, perLineSupplier));
+            table.addCell(articleCell(line, perLineSupplier, canvas));
             String quantity = quantity(line.quantity());
             lineCell(table, line.unit() != null ? quantity + " " + line.unit() : quantity, Element.ALIGN_RIGHT, INK);
             lineCell(table, line.vatRate() != null ? line.vatRate() + "%" : "", Element.ALIGN_RIGHT, INK);
@@ -216,15 +218,16 @@ public class DocumentPrintPdf {
         return table;
     }
 
-    private PdfPCell articleCell(Line line, boolean perLineSupplier) {
+    private PdfPCell articleCell(Line line, boolean perLineSupplier, PdfContentByte canvas) {
         Phrase phrase = new Phrase();
         phrase.add(new Phrase(Objects.toString(line.name(), "Bez nazwy"), font(regular, 8, INK)));
-        String codes = Stream.of(line.ean(), line.itm8(), line.brand(), perLineSupplier ? line.supplier() : null)
+        String codes = Stream.of(line.itm8(), line.brand(), perLineSupplier ? line.supplier() : null)
                 .filter(Objects::nonNull).collect(Collectors.joining(" · "));
         phrase.add(new Phrase("\n" + codes, font(regular, 6.5f, MUTED)));
         if (line.note() != null) {
             phrase.add(new Phrase("\n" + line.note(), font(regular, 6.5f, MUTED)));
         }
+        PdfBarcodes.addEan(phrase, canvas, line.ean());
         PdfPCell cell = new PdfPCell(phrase);
         bodyCell(cell);
         return cell;

@@ -74,3 +74,6 @@ export function useProductFileFolder(storeId: string): SavedFolderSpec {
     pathInSettings: true,
   }
 }
+
+/** Plik protokołu ze znacznikiem, po którym makro znajduje go w historii przenośnego Mercalys. */
+export const isMacroProtocolFile = (fileName: string) => /^PROTO[1-6]_\d{8}_\d{6}_IM[A-Z0-9]{6}_/.test(fileName)

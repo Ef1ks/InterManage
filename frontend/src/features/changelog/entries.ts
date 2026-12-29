@@ -34,6 +34,12 @@ export const CHANGELOG: Release[] = [
     date: '2026-12-29',
     changes: [
       {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Dane z kolektorów',
+        text: 'Po zapisaniu protokołu z listy pojawia się pytanie o wprowadzenie go w Mercalys i liczbę kopii. Wcześniej lista dostawała tylko oznaczenie, a protokół nie wchodził do Mercalys. Zapisany protokół wprowadzisz też później, przyciskiem „Wprowadź w Mercalys” pod listą.',
+      },
+      {
         kind: 'added',
         area: 'Aplikacja',
         topic: 'Agent sklepu',
@@ -168,8 +174,8 @@ export const CHANGELOG: Release[] = [
       {
         kind: 'added',
         area: 'Aplikacja',
-        topic: 'Lista artykułów',
-        text: 'Nowa kolumna „Kod kreskowy”: na wydruku i w PDF przy każdym artykule jest EAN w kreskach, który można zeskanować prosto z kartki.',
+        topic: 'Wydruki',
+        text: 'Na wydrukach z artykułami EAN jest teraz kodem kreskowym z małymi cyframi pod spodem, więc zeskanujesz go prosto z kartki: w raportach, bonach dostawy, protokołach, MM, regałach i inwentaryzacji.',
       },
     ],
   },

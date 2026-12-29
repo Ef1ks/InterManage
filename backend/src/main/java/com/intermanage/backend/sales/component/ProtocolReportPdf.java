@@ -17,6 +17,7 @@ import java.util.stream.Stream;
 
 import org.springframework.stereotype.Component;
 
+import com.intermanage.backend.common.component.PdfBarcodes;
 import com.intermanage.backend.common.component.PdfFonts;
 import com.intermanage.backend.common.component.PdfPageFooter;
 import com.intermanage.backend.common.component.StoreTime;
@@ -33,6 +34,7 @@ import com.lowagie.text.Paragraph;
 import com.lowagie.text.Phrase;
 import com.lowagie.text.Rectangle;
 import com.lowagie.text.pdf.BaseFont;
+import com.lowagie.text.pdf.PdfContentByte;
 import com.lowagie.text.pdf.PdfPCell;
 import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
@@ -101,7 +103,8 @@ public class ProtocolReportPdf {
             document.addCreator("Intermanage");
             document.open();
             document.add(title(header, report, groups, total, compare));
-            document.add(table(header, report, groups, total, previousTotal, articles));
+            document.add(table(header, report, groups, total, previousTotal, articles,
+                    writer.getDirectContent()));
             document.add(signatures());
             document.close();
         } catch (DocumentException e) {
@@ -148,7 +151,7 @@ public class ProtocolReportPdf {
     }
 
     private PdfPTable table(Header header, ProtocolReportResponse report, List<Group> groups, Figures total,
-            Figures previousTotal, boolean articles) throws DocumentException {
+            Figures previousTotal, boolean articles, PdfContentByte canvas) throws DocumentException {
         boolean compare = previousTotal != null;
         boolean byArticle = report.grouping() == ProtocolReportGrouping.ARTICLE;
         int numberColumns = METRICS.size() * (compare ? 3 : 1);
@@ -184,7 +187,7 @@ public class ProtocolReportPdf {
         for (Group group : groups) {
             if (byArticle) {
                 Article article = group.articles().getFirst();
-                table.addCell(articleCell(article, 0));
+                table.addCell(articleCell(article, 0, canvas));
                 figures(table, article.current(), article.previous(), compare, false, null);
                 continue;
             }
@@ -197,7 +200,7 @@ public class ProtocolReportPdf {
             figures(table, group.current(), group.previous(), compare, true, background);
             if (nested) {
                 for (Article article : group.articles()) {
-                    table.addCell(articleCell(article, 10));
+                    table.addCell(articleCell(article, 10, canvas));
                     figures(table, article.current(), article.previous(), compare, false, null);
                 }
             }
@@ -245,12 +248,13 @@ public class ProtocolReportPdf {
         }
     }
 
-    private PdfPCell articleCell(Article article, float indent) {
+    private PdfPCell articleCell(Article article, float indent, PdfContentByte canvas) {
         Phrase phrase = new Phrase(article.name() != null ? article.name() : itm8(article.itm8()),
                 font(regular, 7.5f, INK));
-        String codes = String.join(" · ", Stream.of(itm8(article.itm8()), article.ean(),
-                article.brand()).filter(value -> value != null && !value.isBlank()).toList());
+        String codes = String.join(" · ", Stream.of(itm8(article.itm8()), article.brand())
+                .filter(value -> value != null && !value.isBlank()).toList());
         phrase.add(new Phrase("\n" + codes, font(regular, 6.5f, MUTED)));
+        PdfBarcodes.addEan(phrase, canvas, article.ean());
         PdfPCell cell = cell(phrase);
         cell.setPaddingLeft(CELL_PADDING + indent);
         return cell;

@@ -1,5 +1,5 @@
 import { Fragment } from 'react'
-import { BarcodeIcon, DownloadIcon, FileSpreadsheetIcon, PrinterIcon, RotateCcwIcon } from 'lucide-react'
+import { DownloadIcon, FileSpreadsheetIcon, PrinterIcon, RotateCcwIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
 import {
@@ -50,7 +50,6 @@ import { cn } from '@/lib/utils'
 type ColumnKey =
   | 'ITM8'
   | 'EAN'
-  | 'BARCODE'
   | 'NAME'
   | 'BRAND'
   | 'NOMENCLATURE'
@@ -94,7 +93,6 @@ const own = (code: string | null, name: string | null) =>
 const COLUMNS: ColumnDef[] = [
   { key: 'ITM8', label: 'ITM8', value: (item) => item.itm8.replace(/^0+/, '') },
   { key: 'EAN', label: 'EAN', value: (item) => item.ean ?? '' },
-  { key: 'BARCODE', label: 'Kod kreskowy', value: (item) => item.ean ?? '' },
   { key: 'NAME', label: 'Nazwa', value: (item) => item.name ?? '' },
   { key: 'BRAND', label: 'Marka', value: (item) => item.brand ?? '' },
   {
@@ -541,11 +539,6 @@ export function ArticleListReport({ storeId }: { storeId: string }) {
               )
             })}
           </div>
-          {columnKeys.includes('BARCODE') && (
-            <p className="mt-2 text-sm text-muted-foreground">
-              Kod kreskowy do zeskanowania jest na wydruku i w PDF. W podglądzie i w Excelu zamiast kresek są cyfry EAN.
-            </p>
-          )}
         </div>
       </Card>
 
@@ -763,11 +756,6 @@ function Preview({
                               <ArticleStatsButton
                                 article={{ itm8: item.itm8, name: item.name, ean: item.ean, brand: item.brand }}
                               />
-                            </span>
-                          ) : column.key === 'BARCODE' && item.ean ? (
-                            <span className="flex items-center gap-1.5 tabular-nums">
-                              <BarcodeIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-                              {item.ean}
                             </span>
                           ) : (
                             column.value(item)

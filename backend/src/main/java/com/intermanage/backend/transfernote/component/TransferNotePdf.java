@@ -15,6 +15,7 @@ import java.util.Objects;
 
 import org.springframework.stereotype.Component;
 
+import com.intermanage.backend.common.component.PdfBarcodes;
 import com.intermanage.backend.common.component.PdfFonts;
 import com.intermanage.backend.common.component.PdfPageFooter;
 import com.intermanage.backend.common.component.StoreTime;
@@ -27,6 +28,7 @@ import com.lowagie.text.Paragraph;
 import com.lowagie.text.Phrase;
 import com.lowagie.text.Rectangle;
 import com.lowagie.text.pdf.BaseFont;
+import com.lowagie.text.pdf.PdfContentByte;
 import com.lowagie.text.pdf.PdfPCell;
 import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
@@ -84,7 +86,7 @@ public class TransferNotePdf {
                 document.add(new Paragraph("ANULOWANA", font(bold, 13)));
             }
             document.add(stores(print));
-            document.add(lines(print.lines()));
+            document.add(lines(print.lines(), writer.getDirectContent()));
             document.add(signatures());
             document.close();
         } catch (DocumentException e) {
@@ -110,7 +112,7 @@ public class TransferNotePdf {
         return table;
     }
 
-    private PdfPTable lines(List<Line> lines) {
+    private PdfPTable lines(List<Line> lines, PdfContentByte canvas) {
         PdfPTable table = table(new float[] {6, 53, 13, 13, 15}, 12);
         table.setHeaderRows(1);
         table.setSplitRows(false);
@@ -128,7 +130,8 @@ public class TransferNotePdf {
         for (int i = 0; i < lines.size(); i++) {
             Line line = lines.get(i);
             Phrase article = new Phrase(Objects.toString(line.name(), "Bez nazwy"), font(regular, 9.5f));
-            article.add(new Phrase("\nEAN " + line.ean() + " · ITM8 " + line.itm8(), muted(7.5f)));
+            article.add(new Phrase("\nITM8 " + line.itm8(), muted(7.5f)));
+            PdfBarcodes.addEan(article, canvas, line.ean());
             table.addCell(body(new Phrase(String.valueOf(i + 1), muted(9)), Element.ALIGN_RIGHT));
             table.addCell(body(article, Element.ALIGN_LEFT));
             table.addCell(body(new Phrase(number("#,##0.###", line.quantity()), font(bold, 10)),

@@ -34,15 +34,15 @@ class ArticleListPdfTests {
 
     @Test
     void printsBarcodeForEveryArticleWithEan() throws IOException {
-        assertThat(barcodes("waska", List.of(ArticleListColumn.BARCODE, ArticleListColumn.NAME,
+        assertThat(barcodes("waska", List.of(ArticleListColumn.EAN, ArticleListColumn.NAME,
                 ArticleListColumn.STOCK))).isEqualTo(3);
-        assertThat(barcodes("domyslna", List.of(ArticleListColumn.ITM8, ArticleListColumn.BARCODE,
+        assertThat(barcodes("domyslna", List.of(ArticleListColumn.ITM8, ArticleListColumn.EAN,
                 ArticleListColumn.NAME, ArticleListColumn.BRAND, ArticleListColumn.STOCK,
                 ArticleListColumn.PURCHASE_PRICE, ArticleListColumn.SALE_PRICE, ArticleListColumn.MARGIN,
                 ArticleListColumn.STOCK_VALUE, ArticleListColumn.LAST_SUPPLIER))).isEqualTo(3);
         assertThat(barcodes("wszystkie", List.of(ArticleListColumn.values()))).isEqualTo(3);
-        assertThat(barcodes("same-kody", List.of(ArticleListColumn.BARCODE))).isEqualTo(3);
-        assertThat(barcodes("bez-kodow", List.of(ArticleListColumn.EAN, ArticleListColumn.NAME))).isZero();
+        assertThat(barcodes("same-kody", List.of(ArticleListColumn.EAN))).isEqualTo(3);
+        assertThat(barcodes("bez-kodow", List.of(ArticleListColumn.ITM8, ArticleListColumn.NAME))).isZero();
     }
 
     /** Każdy kod kreskowy to osobny szablon (XObject) na stronie, jeden ma też stopka z liczbą stron. */

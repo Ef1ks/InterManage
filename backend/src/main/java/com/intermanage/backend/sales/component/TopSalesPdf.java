@@ -13,6 +13,7 @@ import java.util.Locale;
 
 import org.springframework.stereotype.Component;
 
+import com.intermanage.backend.common.component.PdfBarcodes;
 import com.intermanage.backend.common.component.PdfFonts;
 import com.intermanage.backend.common.component.PdfPageFooter;
 import com.intermanage.backend.common.component.StoreTime;
@@ -29,6 +30,7 @@ import com.lowagie.text.Paragraph;
 import com.lowagie.text.Phrase;
 import com.lowagie.text.Rectangle;
 import com.lowagie.text.pdf.BaseFont;
+import com.lowagie.text.pdf.PdfContentByte;
 import com.lowagie.text.pdf.PdfPCell;
 import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
@@ -84,7 +86,7 @@ public class TopSalesPdf {
             document.open();
             document.add(header(report, ranked, groups, filters));
             for (Group group : groups) {
-                document.add(groupTable(report, group, others));
+                document.add(groupTable(report, group, others, writer.getDirectContent()));
             }
             document.close();
         } catch (DocumentException e) {
@@ -115,8 +117,8 @@ public class TopSalesPdf {
         return header;
     }
 
-    private PdfPTable groupTable(TopSalesReport report, Group group, List<TopSalesReport.Store> others)
-            throws DocumentException {
+    private PdfPTable groupTable(TopSalesReport report, Group group, List<TopSalesReport.Store> others,
+            PdfContentByte canvas) throws DocumentException {
         List<Float> widths = new ArrayList<>(List.of(22f, 220f, 52f, 64f, 60f, 44f));
         others.forEach(store -> widths.add(56f));
         float[] columns = new float[widths.size()];
@@ -161,13 +163,11 @@ public class TopSalesPdf {
             article.add(new Phrase(row.name() != null ? row.name() : "Brak w kartotece", font(regular, 7.5f, INK)));
             List<String> details = new ArrayList<>();
             details.add("ITM8 " + row.itm8().replaceFirst("^0+", ""));
-            if (row.ean() != null && !row.ean().isBlank()) {
-                details.add("EAN " + row.ean());
-            }
             if (row.brand() != null && !row.brand().isBlank()) {
                 details.add(row.brand());
             }
             article.add(new Phrase("\n" + String.join(" · ", details), font(regular, 6.5f, MUTED)));
+            PdfBarcodes.addEan(article, canvas, row.ean());
             table.addCell(cell(article));
             table.addCell(number(quantity(row.quantity()), metric == TopSalesMetric.QUANTITY));
             table.addCell(number(money(row.saleValueGross()), false));
