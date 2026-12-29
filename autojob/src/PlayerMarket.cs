@@ -142,7 +142,8 @@ sealed partial class Player
         {
             if (Ahk.Eq(Win.ClassName(hwnd), "SysShadow"))
                 continue;
-            names.Add("- " + (Win.Title(hwnd) == "" ? "(bez tytułu)" : Win.Title(hwnd)) + " [" + MarketFormId(hwnd) + "]");
+            names.Add("- " + (Win.Title(hwnd) == "" ? "(bez tytułu)" : Win.Title(hwnd)) + " [" + MarketFormId(hwnd) + "]"
+                + (Win.IsMinimized(hwnd) ? " (zminimalizowane)" : ""));
         }
         return names.Count == 0 ? "\nMarket nie ma otwartych okien." : "\nOtwarte okna Marketu:\n" + string.Join("\n", names);
     }
@@ -213,22 +214,27 @@ sealed partial class Player
             catch (Exception error) { return "Nie udało się uruchomić Marketu (" + path + "): " + error.Message; }
             started = true;
         }
-        else
-        {
-            // Zminimalizowane okno nie pokazuje menu w dostępności Windows, więc najpierw wraca na ekran.
-            var window = Win.Find(MarketMain);
-            if (window != IntPtr.Zero && MarketForm(MarketLoginForm) == IntPtr.Zero)
-                ActivateWindow(MarketMain, ref window, 15000);
-        }
 
         var submitted = 0L; // hasło idzie tylko raz: kolejne złe próby mogłyby zablokować konto
         var readySince = 0L;
+        var restores = 0;
         var deadline = Tick + (started ? 900000 : 60000); // po starcie Market może najpierw pobierać aktualizację
         while (true)
         {
             var message = MarketMessage();
             if (message != "")
                 return message;
+            // Najpierw okno z paska zadań, dopiero potem hasło: panel logowania bywa schowany razem ze zminimalizowanym
+            // Marketem i wraca pusty po przywróceniu, a hasło wpisujemy tylko raz.
+            var shell = Win.Find(MarketMain);
+            if (Win.IsMinimized(shell) && restores < 5)
+            {
+                restores++;
+                readySince = 0;
+                Win.Restore(shell);
+                Pause(1500);
+                continue;
+            }
             if (MarketForm(MarketLoginForm) != IntPtr.Zero)
             {
                 readySince = 0;
@@ -242,6 +248,12 @@ sealed partial class Player
                 }
                 else if (Tick - submitted > 30000)
                     return "Market nie przyjął loginu albo hasła. Makro nie próbuje drugi raz." + MarketWindows();
+            }
+            else if (Win.IsMinimized(shell))
+            {
+                // Zminimalizowane okno nie pokazuje menu w dostępności Windows.
+                readySince = 0;
+                Win.Activate(shell, 5000);
             }
             else if (MarketReady() || submitted != 0 && MarketReportForms.Any(form => MarketForm(form) != IntPtr.Zero))
             {

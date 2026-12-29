@@ -69,6 +69,12 @@ export const CHANGELOG: Release[] = [
         topic: 'Market',
         text: 'Login i hasło do Marketu wpisują się tak jak z klawiatury. Wcześniej Market potrafił odrzucić dobre hasło.',
       },
+      {
+        kind: 'fixed',
+        area: 'RetiloDo',
+        topic: 'Market',
+        text: 'Raporty z Marketu pobierają się także wtedy, gdy zminimalizowany Market po przerwie poprosił o ponowne zalogowanie.',
+      },
     ],
   },
   {

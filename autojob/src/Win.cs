@@ -284,6 +284,11 @@ static class Win
         return hwnd == IntPtr.Zero ? hwnd : GetAncestor(hwnd, GA_ROOT);
     }
 
+    public static bool IsMinimized(IntPtr hwnd) => hwnd != IntPtr.Zero && IsIconic(hwnd);
+
+    /// <summary>Przywraca okno z paska zadań, bez aktywowania na siłę (działa też, gdy blokuje je okno dialogowe).</summary>
+    public static void Restore(IntPtr hwnd) => ShowWindowAsync(hwnd, SW_RESTORE);
+
     public static bool IsActive(IntPtr hwnd) => GetForegroundWindow() == UiDialog.Window(hwnd);
 
     public static IntPtr Foreground() => GetForegroundWindow();

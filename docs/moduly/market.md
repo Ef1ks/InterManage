@@ -18,7 +18,7 @@ Moduł `market` (V326, 27.12.2026), wymaga RetiloDo 1.49 i ARetilo 1.22.0. Kompu
 
 ## Logowanie
 
-`market_accounts`, hasło zaszyfrowane `SecretCipher`, nie wraca do przeglądarki. W `agent_macro_jobs.macro` linia `MARKETOPEN` jest **bez loginu i hasła**, dokłada je `MarketAccountService.signIn` dopiero przy wysłaniu makra na komputer. RetiloDo od 1.50 wpisuje login i hasło klawiszami, znak po znaku, i wychodzi z pola Tabem (tekst podstawiany wprost do pola Market odrzucał, choć to samo hasło wpisane ręcznie przyjmował). Hasło idzie tylko raz, bez drugiej próby. Market po pewnym czasie wylogowuje: RetiloDo sprawdza formularz logowania przy każdym otwarciu, po kliknięciu menu i w środku raportu.
+`market_accounts`, hasło zaszyfrowane `SecretCipher`, nie wraca do przeglądarki. W `agent_macro_jobs.macro` linia `MARKETOPEN` jest **bez loginu i hasła**, dokłada je `MarketAccountService.signIn` dopiero przy wysłaniu makra na komputer. RetiloDo od 1.50 wpisuje login i hasło klawiszami, znak po znaku, i wychodzi z pola Tabem (tekst podstawiany wprost do pola Market odrzucał, choć to samo hasło wpisane ręcznie przyjmował). Hasło idzie tylko raz, bez drugiej próby. Market po pewnym czasie wylogowuje: RetiloDo sprawdza formularz logowania przy każdym otwarciu, po kliknięciu menu i w środku raportu. Formularz potrafi wyskoczyć nad **zminimalizowanym** Marketem (makro samo go minimalizuje na koniec): główne okno zostaje wtedy na pasku zadań i nie pokazuje menu w dostępności Windows, a panel potrafi wrócić pusty. RetiloDo od 1.51 najpierw przywraca Market z paska, dopiero potem wpisuje hasło (wcześniej po 2 minutach błąd „Market nie pokazał menu”, 10023, 28.12.2026).
 
 ## Uruchamianie Marketu (RetiloDo 1.50)
 
