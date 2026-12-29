@@ -9,6 +9,8 @@ import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.intermanage.backend.agent.component.PortableHistory;
+import com.intermanage.backend.agent.component.SlowComputer;
 import com.intermanage.backend.agent.dto.AgentMacroApi;
 import com.intermanage.backend.agent.entity.AgentMacroJob;
 import com.intermanage.backend.agent.entity.AgentMacroKind;
@@ -130,6 +132,15 @@ public class AgentDataUpdateService {
             return Optional.empty();
         }
         return Optional.of(macros.productCodes(storeId, "Multikody po dopięciu kodów", macro.macro(), afterJobId));
+    }
+
+    /** Makro aktualizacji, którą agent robi sam przy starcie komputera: poza kolejką, więc z wyjściem z historii tutaj. */
+    public ReportMacroResponse startupMacro(UUID storeId, List<ImportReportKind> kinds, int mercalys,
+            boolean slowComputer) {
+        ReportMacroResponse macro = reportMacros.build(storeId, kinds, mercalys);
+        return new ReportMacroResponse(
+                SlowComputer.waitLonger(PortableHistory.leaveFirst(macro.macro()), slowComputer),
+                macro.openLine(), macro.reports(), macro.skipped(), macro.files(), macro.playerVersion());
     }
 
     /** Liczba Mercalys naraz dla aktualizacji ze strony: ustawienie sklepu, bez niego 1. */

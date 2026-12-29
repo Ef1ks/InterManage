@@ -625,26 +625,29 @@ namespace Intermanage.Collector
         }
 
         /// <summary>
-        /// Tryb inwentaryzacji: na podstawce jedno pytanie i wydruk. Po wysyłce kolektor odzywa się tylko wtedy, gdy
-        /// czegoś nie wczytano; wysłana lista zostaje na zielono i znika sama po 2 godzinach.
+        /// Tryb inwentaryzacji: na podstawce jedno pytanie i wydruk. Po wysyłce najpierw to, czego nie wczytano, a przy
+        /// pozostałych listach potwierdzenie i pytanie o usunięcie (od 1.21.0), jak na zwykłych listach.
         /// </summary>
         private void CheckInventories(List<ProtocolStore> sent, List<ProtocolStore> unsent, bool sending, bool onCradle)
         {
             if (sent.Count > 0 && !sending)
             {
                 List<ProtocolStore> failed = sent.FindAll(delegate(ProtocolStore list) { return list.LastFailed; });
-                foreach (ProtocolStore list in sent)
-                {
-                    list.Answered();
-                }
                 if (failed.Count > 0)
                 {
+                    // Udane listy zostają nieodpowiedziane: pytanie o nie pokaże się po „Rozumiem”.
+                    foreach (ProtocolStore list in failed)
+                    {
+                        list.Answered();
+                    }
                     ShowAsk(AskFor.Problem, "Inwentaryzacja nie weszła do Mercalys", Titles(failed)
                         + ProtocolNotes(failed), new string[] { "Rozumiem" }, new string[] { "" });
                     return;
                 }
-                Native.Beep();
-                RefreshMode();
+                askedLists = sent;
+                AskDelete(AskFor.DeleteProtocol, sent.Count == 1 ? "Inwentaryzacja wysłana"
+                    : "Wysłano inwentaryzacje: " + sent.Count, Titles(sent) + ProtocolNotes(sent),
+                    sent.Count == 1 ? "Usuń z kolektora" : "Usuń wysłane (" + sent.Count + ")");
             }
             else if (onCradle && !declinedProtocol && unsent.Count > 0)
             {

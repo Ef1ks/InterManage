@@ -22,6 +22,7 @@ public interface StoreAgentMapper {
     @Mapping(target = "deletedAt", source = "agent.deletedAt")
     @Mapping(target = "pausedAt", source = "agent.pausedAt")
     @Mapping(target = "pausedBy", source = "agent.pausedBy.displayName")
+    @Mapping(target = "slow", source = "agent.slow")
     @Mapping(target = "online", source = "online")
     @Mapping(target = "preferred", source = "agent.preferred")
     @Mapping(target = "leader", source = "leader")

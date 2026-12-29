@@ -33,6 +33,41 @@ class RegularPriceMacroTests {
         assertThat(lines.get(lines.size() - 2)).startsWith("WEBTILLS|Mercalys|SEND|");
     }
 
+    /** Karta poprzedniego artykułu na starcie znika, zanim makro wpisze swój kod, a o wczytaniu świadczy nazwa. */
+    @Test
+    void clearsLeftCardBeforeOpeningArticle() {
+        String macro = RegularPriceMacro.build(List.of(new RegularPriceMacro.Item("2482860000000", "0000099023342",
+                new BigDecimal("8.99"), "6", true)), LocalDate.of(2026, 12, 29));
+
+        assertThat(macro).containsSubsequence(
+                "WEBCLICK|Mercalys|mnTv_ARTICLE_ar-e001_FicheArticle",
+                "WEBIFVALUE|Mercalys|txtZ6_Libelle_TxtBox|\\S|karta-pusta|",
+                "WEBCLICK|Mercalys|btnB2_RAZ_LnkBouton",
+                "WEBVALUE|Mercalys|txtZ6_Libelle_TxtBox|^\\s*$|",
+                "WEBKEY|Mercalys|txtZ1_CodeITM_TxtBox|^a99023342{Enter}",
+                "WEBVALUE|Mercalys|txtZ6_Libelle_TxtBox|\\S|",
+                "WEBCLICK|Mercalys|BanniereTarifVente_LnkAviso");
+    }
+
+    /** Data początku przeładowuje taryfę: VAT dopiero po tym, sprawdzony przed ceną i wpisany jeszcze raz, gdy zniknął. */
+    @Test
+    void waitsForTariffReloadBeforeVat() {
+        String macro = RegularPriceMacro.build(List.of(new RegularPriceMacro.Item("2482860000000", "0000099023342",
+                new BigDecimal("8.99"), "6", true)), LocalDate.of(2026, 12, 29));
+
+        assertThat(macro).containsSubsequence(
+                "WEBMARK|Mercalys|txdZ3_DateDebut_TxtBox",
+                "WEBKEY|Mercalys|txdZ3_DateDebut_TxtBox|^a291226{Tab}",
+                "WEBRELOAD|Mercalys|txdZ3_DateDebut_TxtBox|",
+                "WEBKEY|Mercalys|lstZ5_TVA_TxtBox|^a6{Tab}",
+                "WEBIFVALUE|Mercalys|lstZ5_TVA_TxtBox|^0*6$|VAT_PONOWNIE|",
+                "LABEL|VAT_PONOWNIE",
+                "WEBKEY|Mercalys|lstZ5_TVA_TxtBox|^a6{Tab}",
+                "LABEL|VAT_WPISANY",
+                "WEBVALUE|Mercalys|lstZ5_TVA_TxtBox|^0*6$",
+                "WEBKEY|Mercalys|txmZ20_PdvPrixVente_TxtBox|^a8,99{Tab}");
+    }
+
     @Test
     void markdownSetsPromoPeriodPrintsLabelsAndSendsPricesToTills() {
         String macro = RegularPriceMacro.markdown("5900000000017", "0000011111111", new BigDecimal("3.49"),

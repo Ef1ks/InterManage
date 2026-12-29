@@ -174,6 +174,9 @@ static class Html
         return false;
     }
 
+    /// <summary>Pole, którego nie da się zmienić: wyłączone albo tylko do odczytu.</summary>
+    public static bool IsLocked(object element) => Com.Truthy(element, "disabled") || Com.Truthy(element, "readOnly");
+
     /// <summary>Przyciski Mercalys to puste odnośniki o szerokości 0, więc o widoczności decyduje styl elementu i rodziców.</summary>
     public static bool IsShown(object element)
     {
@@ -666,6 +669,8 @@ static class Html
             + " | name=" + Com.Str(element, "name") + " | value=" + Com.Str(element, "value");
         if (int.TryParse(Com.Str(element, "maxLength"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var max) && max < 100000)
             line += " | max=" + max;
+        if (IsLocked(element))
+            line += " | zablokowane";
         try
         {
             var options = Com.Get(element, "options");

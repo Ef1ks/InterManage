@@ -92,13 +92,6 @@ public interface AgentMacroJobRepository extends JpaRepository<AgentMacroJob, UU
     List<UUID> findFinishedAgentIds(UUID storeId, UUID userId, Collection<AgentMacroKind> kinds, Instant since,
             Limit limit);
 
-    /**
-     * Poprzednie makro, które ruszyło na tym komputerze (co zostawiło otwarte w Mercalys), z pominięciem rodzaju, który
-     * Mercalys nie dotyka.
-     */
-    Optional<AgentMacroJob> findFirstByStoreIdAndAgentIdAndIdNotAndKindNotAndStartedAtIsNotNullOrderByStartedAtDesc(
-            UUID storeId, UUID agentId, UUID id, AgentMacroKind ignored);
-
     /** Najnowsze makro sklepu tego rodzaju (do odstępów makr serwera co godzinę). */
     Optional<AgentMacroJob> findFirstByStoreIdAndKindOrderByCreatedAtDesc(UUID storeId, AgentMacroKind kind);
 

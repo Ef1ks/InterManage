@@ -1,9 +1,14 @@
 package com.intermanage.backend.inventory.controller;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -25,7 +30,7 @@ import jakarta.validation.Valid;
 
 /**
  * Inwentura prowadzona w Mercalys: numer i początek liczenia (zmienia kierownik z {@code INVENTORY:EDIT}), pliki
- * i policzone artykuły. Pliki wgrywa się w {@code /collector-files/{id}/load}.
+ * i policzone artykuły w porównaniu ze stanem z dnia zatrzymania. Pliki wgrywa się w {@code /collector-files/{id}/load}.
  */
 @RestController
 @RequestMapping("/api/stores/{storeId}/inventories")
@@ -88,11 +93,38 @@ public class StoreInventoryController {
         return service.details(storeId, id);
     }
 
+    /** Policzone obok stanu z dnia zatrzymania, z różnicą. */
     @GetMapping("/{id}/articles")
     @PreAuthorize(VIEW)
     public InventoryDtos.Articles articles(@PathVariable UUID storeId, @PathVariable UUID id,
-            @RequestParam(defaultValue = "") String search, @RequestParam(defaultValue = "0") int offset,
+            @Valid InventoryDtos.Filter filter, @RequestParam(defaultValue = "0") int offset,
             @RequestParam(defaultValue = "100") int limit) {
-        return service.articles(storeId, id, search, offset, limit);
+        return service.articles(storeId, id, filter, offset, limit);
+    }
+
+    /** Wydruk wszystkich artykułów pasujących do filtrów. */
+    @GetMapping("/{id}/articles/pdf")
+    @PreAuthorize(VIEW)
+    public ResponseEntity<byte[]> pdf(@PathVariable UUID storeId, @PathVariable UUID id,
+            @Valid InventoryDtos.Filter filter, @AuthenticationPrincipal AppUserPrincipal principal) {
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                        .filename("roznice-inwentaryzacji.pdf", StandardCharsets.UTF_8).build().toString())
+                .contentType(MediaType.APPLICATION_PDF)
+                .body(service.pdf(storeId, id, filter, principal.getUsername()));
+    }
+
+    /** Wynik całej inwentury według rejonów i rodzin, bez filtrów. */
+    @GetMapping("/{id}/nomenclatures")
+    @PreAuthorize(VIEW)
+    public List<InventoryDtos.NomenclatureResult> nomenclatures(@PathVariable UUID storeId, @PathVariable UUID id) {
+        return service.nomenclatures(storeId, id);
+    }
+
+    /** Zatrzymuje stany na ostatnim raporcie kartoteki, bez czekania na raport z wybranego dnia. */
+    @PostMapping("/{id}/freeze")
+    @PreAuthorize(EDIT)
+    public InventoryDtos.Inventory freeze(@PathVariable UUID storeId, @PathVariable UUID id) {
+        return service.freeze(storeId, id);
     }
 }

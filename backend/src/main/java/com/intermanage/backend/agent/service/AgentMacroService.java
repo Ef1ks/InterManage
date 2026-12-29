@@ -29,6 +29,7 @@ import org.springframework.web.multipart.MultipartFile;
 import com.intermanage.backend.agent.component.AgentMachineStates;
 import com.intermanage.backend.agent.component.PendingLabelsMacro;
 import com.intermanage.backend.agent.component.PortableHistory;
+import com.intermanage.backend.agent.component.SlowComputer;
 import com.intermanage.backend.agent.component.ProtocolMacro;
 import com.intermanage.backend.agent.component.ProductFileMacro;
 import com.intermanage.backend.agent.component.StockTransferMacro;
@@ -65,6 +66,7 @@ import com.intermanage.backend.dataentry.component.PriceControlMacro;
 import com.intermanage.backend.importguide.component.ReportSaveMacro;
 import com.intermanage.backend.intake.component.DepositMacro;
 import com.intermanage.backend.plucard.component.PluCodesMacro;
+import com.intermanage.backend.promotion.component.PriceChangeMacro;
 import com.intermanage.backend.promotion.component.ProImportMacro;
 import com.intermanage.backend.promotion.component.PromoEntryMacro;
 import com.intermanage.backend.nomenclature.entity.Nomenclature;
@@ -890,7 +892,7 @@ public class AgentMacroService {
             throw ApiException.conflict(label(target) + ": " + PAUSED + ".");
         }
         if (!queueable(job) && target != null) {
-            String reason = unavailable(states.forOffer(target.getId()).orElse(null), now, job.getKind());
+            String reason = unavailableFor(job, states.forOffer(target.getId()).orElse(null), now);
             if (reason != null) {
                 throw ApiException.conflict(label(target) + ": " + reason + ".");
             }
@@ -1211,17 +1213,13 @@ public class AgentMacroService {
     }
 
     /**
-     * Treść dla komputera: wyjście z historii przenośnego po poprzednim makrze (inwentaryzacja sama jej używa). Raporty
-     * z Marketu nie dotykają Mercalys, więc historia otwarta przed nimi dalej jest otwarta.
+     * Treść dla komputera: każde makro najpierw wychodzi z historii przenośnego, tylko inwentaryzacja używa otwartej.
+     * Raporty z Marketu nie otwierają Mercalys, więc zostają bez zmian.
      */
     private String macroFor(AgentMacroJob job) {
         String macro = contentFor(job);
-        boolean historyOpen = job.getKind() != AgentMacroKind.INVENTORY_LOAD && jobs
-                .findFirstByStoreIdAndAgentIdAndIdNotAndKindNotAndStartedAtIsNotNullOrderByStartedAtDesc(
-                        job.getStore().getId(), job.getAgentId(), job.getId(), AgentMacroKind.MARKET_REPORTS)
-                .filter(previous -> PortableHistory.leftBy(previous.getKind(), previous.getStatus()))
-                .isPresent();
-        return historyOpen ? PortableHistory.leaveFirst(macro) : macro;
+        return SlowComputer.waitLonger(job.getKind() == AgentMacroKind.INVENTORY_LOAD ? macro
+                : PortableHistory.leaveFirst(macro), onSlowComputer(job));
     }
 
     /** Makro z oczekującymi etykietami dostaje aktualną nomenklaturę sklepu. */
@@ -1294,12 +1292,17 @@ public class AgentMacroService {
                 .forEach(order -> receiving.closed(job.getStore().getId(), job.getReference(), order.group(1)));
     }
 
-    private static Duration runTimeout(AgentMacroJob job) {
-        return job.getKind() == AgentMacroKind.MEA_CODES || job.getKind() == AgentMacroKind.CAD_PRIORITY
+    private Duration runTimeout(AgentMacroJob job) {
+        Duration limit = job.getKind() == AgentMacroKind.MEA_CODES || job.getKind() == AgentMacroKind.CAD_PRIORITY
                 || job.getKind() == AgentMacroKind.PLU_PRIORITY || job.getKind() == AgentMacroKind.DATA_UPDATE
                 || job.getKind() == AgentMacroKind.PENDING_LABELS || job.getKind() == AgentMacroKind.PRODUCT_FILES
                 || job.getKind() == AgentMacroKind.MARKET_REPORTS
                 ? LONG_RUN_TIMEOUT : RUN_TIMEOUT;
+        return onSlowComputer(job) ? limit.multipliedBy(2) : limit;
+    }
+
+    private boolean onSlowComputer(AgentMacroJob job) {
+        return job.getAgentId() != null && agents.findById(job.getAgentId()).map(StoreAgent::isSlow).orElse(false);
     }
 
     /** Wynik makra z odtwarzacza (zebrane kody przy „Zbierz brakujące ITM8”). */
@@ -1418,7 +1421,7 @@ public class AgentMacroService {
             AgentMachineStates.State state = states.forOffer(agent.getId()).orElse(null);
             String reason = taken.contains(agent.getId()) ? "trwa inne makro"
                     : agentTooOld(agent, job.getKind()) ? "potrzebny ARetilo " + MarketMacro.AGENT_VERSION + " albo nowszy"
-                    : unavailable(state, now, job.getKind());
+                    : unavailableFor(job, state, now);
             if (reason == null) {
                 candidates.put(agent, state);
             } else {
@@ -1478,6 +1481,15 @@ public class AgentMacroService {
 
     private static boolean free(AgentMachineStates.State state, Instant now) {
         return state.idleAt(now) >= FREE_AFTER.toSeconds();
+    }
+
+    /** Jak {@link #unavailable}, z poleceniami z treści makra. */
+    private static String unavailableFor(AgentMacroJob job, AgentMachineStates.State state, Instant now) {
+        String reason = unavailable(state, now, job.getKind());
+        return reason == null && PriceChangeMacro.checksFields(job.getMacro())
+                && !state.playerAtLeast(PriceChangeMacro.PLAYER_MAJOR, PriceChangeMacro.PLAYER_MINOR)
+                        ? "potrzebny odtwarzacz makr RetiloDo " + PriceChangeMacro.PLAYER_VERSION + " albo nowszy"
+                        : reason;
     }
 
     /** Powód, dla którego komputer nie może teraz wykonać makra, albo {@code null}. */

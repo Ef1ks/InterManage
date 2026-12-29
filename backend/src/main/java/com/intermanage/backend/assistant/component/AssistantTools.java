@@ -575,18 +575,24 @@ public class AssistantTools {
                                         "code", "price", "to"))), "items"),
                         STORE, this::proposePromotions),
                 new Tool("propose_price_changes",
-                        "Pokazuje nad polem tekstu propozycję zmiany ceny sprzedaży (ceny zwykłej, nie promocji) w "
-                                + "Mercalys, do zatwierdzenia jednym przyciskiem. Niczego nie zapisuje. Po zatwierdzeniu "
-                                + "makro wpisuje w taryfie sprzedaży na karcie artykułu nową cenę od dziś, bez Promo i "
-                                + "bez daty końca, a potem wysyła ceny na kasy; cenówki wydrukują się z oczekujących "
-                                + "etykiet. Podaj wszystkie artykuły w jednym wywołaniu. Wynik ma cenę obecną "
-                                + "(regularPrice), marżę od ostatniego zakupu, marżę wymaganą sklepu i warning "
+                        "Pokazuje nad polem tekstu propozycję zmiany ceny sprzedaży (ceny zwykłej, nie promocji), ceny "
+                                + "zakupu na karcie artykułu albo obu w Mercalys, do zatwierdzenia jednym przyciskiem. "
+                                + "Niczego nie zapisuje. Po zatwierdzeniu makro wpisuje cenę zakupu na karcie (gdy pole "
+                                + "jest zablokowane, zostawia ją bez zmian i to zgłasza), a cenę sprzedaży w taryfie od "
+                                + "dziś, bez Promo i bez daty końca, potem drukuje oczekujące etykiety i na końcu wysyła "
+                                + "ceny na kasy. Podaj wszystkie artykuły w jednym wywołaniu, każdy raz, z obiema "
+                                + "cenami, gdy zmieniają się obie. Wynik ma cenę sprzedaży obecną "
+                                + "(regularPrice), marżę (od nowej ceny zakupu, a bez niej od ostatniego zakupu), marżę "
+                                + "wymaganą sklepu i warning "
                                 + "(LOW_MARGIN, UNKNOWN_MARGIN): aplikacja sama zapyta wtedy osobę, czy na pewno. Tylko "
                                 + "dla Kierownika i wyższych rang.",
                         object(Map.of("items", Map.of("type", "array", "description", "Artykuły", "items",
                                 object(Map.of("code", string("EAN albo ITM8 artykułu naszego sklepu"),
-                                        "price", number("Nowa cena sprzedaży brutto w zł, np. 5.99")),
-                                        "code", "price"))), "items"),
+                                        "price", number("Nowa cena sprzedaży brutto w zł, np. 5.99; pomiń, gdy "
+                                                + "zmienia się tylko cena zakupu"),
+                                        "purchase_price", number("Nowa cena zakupu netto za jednostkę w zł, np. 18.72; "
+                                                + "tylko gdy osoba o nią prosi")),
+                                        "code"))), "items"),
                         STORE, this::proposePriceChanges),
                 new Tool("propose_sale_fix",
                         "Pokazuje nad polem tekstu propozycję naprawy kart artykułów, które źle się sprzedają: czytają "
@@ -1312,12 +1318,14 @@ public class AssistantTools {
         for (JsonNode node : items) {
             Call item = new Call(node, call.context);
             try {
-                if (!node.path("price").isNumber()) {
+                boolean purchase = priceChange && node.path("purchase_price").isNumber();
+                if (!node.path("price").isNumber() && !purchase) {
                     throw new ToolError(priceChange ? "Brak nowej ceny" : "Brak ceny promocyjnej");
                 }
                 PromotionDraft draft = priceChange
-                        ? promotions.draft(call.storeId(), item.required("code"), node.path("price").decimalValue(),
-                                null, null)
+                        ? promotions.priceDraft(call.storeId(), item.required("code"),
+                                node.path("price").isNumber() ? node.path("price").decimalValue() : null,
+                                purchase ? node.path("purchase_price").decimalValue() : null)
                         : promotions.draft(call.storeId(), item.required("code"), node.path("price").decimalValue(),
                                 item.text("from") == null || item.text("from").isEmpty() ? null : item.date("from"),
                                 item.date("to"));
@@ -1328,6 +1336,7 @@ public class AssistantTools {
                 }
                 proposals.add(new AssistantPromoProposal(UUID.randomUUID(), draft, null));
                 results.add(fields("itm8", draft.itm8(), "ean", draft.ean(), "name", draft.name(), "price", draft.price(),
+                        "newPurchasePriceNet", draft.newPurchasePrice(),
                         "from", draft.dateFrom(), "to", draft.dateTo(), "regularPrice", draft.regularPrice(),
                         "lastPurchasePriceNet", draft.lastPurchasePrice(), "marginPercent", draft.marginPercent(),
                         "requiredMarginPercent", draft.requiredMargin(), "warning", draft.warning()));

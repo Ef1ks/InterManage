@@ -9,8 +9,7 @@ import org.junit.jupiter.api.Test;
 
 import com.intermanage.backend.agent.component.PortableHistory;
 import com.intermanage.backend.agent.component.ProtocolMacro;
-import com.intermanage.backend.agent.entity.AgentMacroKind;
-import com.intermanage.backend.agent.entity.AgentMacroStatus;
+import com.intermanage.backend.dataentry.component.InvoiceCloseMacro;
 
 class PortableHistoryTests {
 
@@ -34,13 +33,16 @@ class PortableHistoryTests {
         assertThat(lines.subList(left + 1, lines.size())).isEqualTo(before.subList(open + 1, before.size()));
     }
 
+    /** Faktury na początku makra i raporty na kilku Mercalys: wyjście jest w początku, który dostaje każde okno. */
     @Test
-    void historyStaysAfterInventoryAndInterruptedMacrosOnly() {
-        assertThat(PortableHistory.leftBy(AgentMacroKind.INVENTORY_LOAD, AgentMacroStatus.DONE)).isTrue();
-        assertThat(PortableHistory.leftBy(AgentMacroKind.INVENTORY_LOAD, AgentMacroStatus.FAILED)).isTrue();
-        assertThat(PortableHistory.leftBy(AgentMacroKind.PROTOCOL, AgentMacroStatus.FAILED)).isTrue();
-        assertThat(PortableHistory.leftBy(AgentMacroKind.PROTOCOL, AgentMacroStatus.DONE)).isFalse();
-        assertThat(PortableHistory.leftBy(AgentMacroKind.PENDING_LABELS, AgentMacroStatus.FAILED)).isFalse();
+    void invoicesAndReportsLeaveHistoryBeforeTheirMenu() {
+        String invoices = PortableHistory.leaveFirst(
+                InvoiceCloseMacro.build(List.of(new InvoiceCloseMacro.Document("FV/1", "123")), true));
+        assertThat(invoices).contains("WEBLIST|123|FV/1\r\n" + OPEN + "\r\nWEBIFSEEN|Mercalys|mnTp_ARTICLE|")
+                .contains("LABEL|historia-zamknieta\r\nWEBENSURE|Mercalys|mnTv_ACHAT_BlFournisseursDirects|mnTp_ACHAT\r\n");
+
+        String reports = PortableHistory.leaveFirst("#LANES|2\r\n" + OPEN + "\r\n#PART|3|Sprzedaż\r\nSLEEP|1\r\n");
+        assertThat(reports.indexOf("LABEL|historia-zamknieta")).isPositive().isLessThan(reports.indexOf("#PART|"));
     }
 
     @Test

@@ -40,8 +40,13 @@ public class PromotionRequestLine {
     @Column(updatable = false)
     private String name;
 
-    @Column(nullable = false, precision = 7, scale = 2, updatable = false)
+    /** Pusta, gdy zmienia się sama cena zakupu. */
+    @Column(precision = 7, scale = 2, updatable = false)
     private BigDecimal price;
+
+    /** Nowa cena zakupu netto na karcie artykułu; pusta = bez zmiany (V331). */
+    @Column(name = "new_purchase_price", precision = 7, scale = 2, updatable = false)
+    private BigDecimal newPurchasePrice;
 
     /** Pusty przy zmianie ceny (bez końca). */
     @Column(name = "date_to", updatable = false)
@@ -68,6 +73,7 @@ public class PromotionRequestLine {
         this.ean = draft.ean();
         this.name = draft.name();
         this.price = draft.price();
+        this.newPurchasePrice = draft.newPurchasePrice();
         this.dateTo = draft.dateTo();
         this.lastPurchasePrice = draft.lastPurchasePrice();
         this.marginPercent = draft.marginPercent();
@@ -96,6 +102,10 @@ public class PromotionRequestLine {
 
     public BigDecimal getPrice() {
         return price;
+    }
+
+    public BigDecimal getNewPurchasePrice() {
+        return newPurchasePrice;
     }
 
     public LocalDate getDateTo() {

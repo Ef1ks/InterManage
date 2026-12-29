@@ -19,6 +19,7 @@ import java.util.Objects;
 import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.springframework.stereotype.Component;
 
@@ -41,7 +42,7 @@ import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
 
 /**
- * Wydruk bonu dostawy przyjęcia PZ, w układzie bonu z systemu sklepu: dostawca, linie z ceną zakupu i sprzedaży,
+ * Wydruk bonu dostawy przyjęcia PZ, A4 pionowo (kody pod nazwą artykułu), w układzie bonu z systemu sklepu: dostawca, linie z ceną zakupu i sprzedaży,
  * sumy z marżą, wycena w cenach zakupu i sprzedaży według stawek VAT i według nomenklatury. Linie i sumy są
  * po przypiętych korektach ({@link CorrectedDelivery}); zmienione linie mają gwiazdkę i wartości sprzed korekty,
  * a na końcu jest lista uwzględnionych korekt.
@@ -79,7 +80,7 @@ public class DeliveryNotePdf {
     public byte[] pdf(Note note) {
         String bon = note.delivery().bonNumber();
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        com.lowagie.text.Document document = new com.lowagie.text.Document(PageSize.A4.rotate(), 30, 30, 30, 48);
+        com.lowagie.text.Document document = new com.lowagie.text.Document(PageSize.A4, 28, 28, 28, 48);
         try {
             PdfWriter writer = PdfWriter.getInstance(document, out);
             writer.setPageEvent(new PdfPageFooter(font(regular, 7.5f, MUTED), "Bon dostawy nr " + bon + " · sklep "
@@ -173,16 +174,14 @@ public class DeliveryNotePdf {
 
     private PdfPTable linesTable(List<CorrectedLine> lines) {
         List<Column> columns = List.of(
-                new Column("Lp.", 3.5f, Element.ALIGN_RIGHT, line -> String.valueOf(line.lineNumber())),
-                new Column("Indeks ITM8", 9.5f, Element.ALIGN_LEFT, CorrectedLine::itm8),
-                new Column("EAN", 9.5f, Element.ALIGN_LEFT, line -> Objects.toString(line.ean(), "")),
-                new Column("Nazwa artykułu", 31, Element.ALIGN_LEFT, null),
-                new Column("VAT", 5, Element.ALIGN_RIGHT, line -> line.vatRate() != null ? line.vatRate() + "%" : ""),
-                new Column("Ilość doręcz.", 8, Element.ALIGN_RIGHT, line -> quantity(line.quantity())),
-                new Column("Cena zak. jedn.", 8, Element.ALIGN_RIGHT, line -> price(line.purchasePrice())),
-                new Column("Cena sprz. jedn.", 8, Element.ALIGN_RIGHT, line -> price(line.salePriceDocument())),
-                new Column("Wartość zak. netto", 10, Element.ALIGN_RIGHT, line -> money(line.purchaseValue())),
-                new Column("Marża %", 7.5f, Element.ALIGN_RIGHT, line -> percent(line.marginPercent())));
+                new Column("Lp.", 5, Element.ALIGN_RIGHT, line -> String.valueOf(line.lineNumber())),
+                new Column("Artykuł", 39, Element.ALIGN_LEFT, null),
+                new Column("VAT", 6, Element.ALIGN_RIGHT, line -> line.vatRate() != null ? line.vatRate() + "%" : ""),
+                new Column("Ilość doręcz.", 9, Element.ALIGN_RIGHT, line -> quantity(line.quantity())),
+                new Column("Cena zak. jedn.", 10, Element.ALIGN_RIGHT, line -> price(line.purchasePrice())),
+                new Column("Cena sprz. jedn.", 10, Element.ALIGN_RIGHT, line -> price(line.salePriceDocument())),
+                new Column("Wartość zak. netto", 12, Element.ALIGN_RIGHT, line -> money(line.purchaseValue())),
+                new Column("Marża %", 9, Element.ALIGN_RIGHT, line -> percent(line.marginPercent())));
         float[] widths = new float[columns.size()];
         for (int i = 0; i < widths.length; i++) {
             widths[i] = columns.get(i).width();
@@ -190,6 +189,7 @@ public class DeliveryNotePdf {
         PdfPTable table = new PdfPTable(widths);
         table.setWidthPercentage(100);
         table.setHeaderRows(1);
+        table.setSplitRows(false);
         for (Column column : columns) {
             PdfPCell cell = new PdfPCell(new Phrase(column.label(), font(bold, 7, MUTED)));
             cell.setBackgroundColor(BAND);
@@ -206,6 +206,8 @@ public class DeliveryNotePdf {
                     phrase = new Phrase();
                     phrase.add(new Phrase((line.corrected() ? "* " : "") + Objects.toString(line.name(), "–"),
                             font(line.corrected() ? bold : regular, 8, INK)));
+                    phrase.add(new Phrase("\n" + Stream.of(line.ean(), line.itm8()).filter(Objects::nonNull)
+                            .collect(Collectors.joining(" · ")), font(regular, 6.5f, MUTED)));
                     if (line.corrected()) {
                         phrase.add(new Phrase("\n" + (line.originalQuantity() == null ? "dopisane korektą"
                                 : "przed korektą: ilość " + quantity(line.originalQuantity()) + ", wartość "
@@ -300,7 +302,7 @@ public class DeliveryNotePdf {
     /** Wycena w cenach zakupu według nomenklatury: rejony (pierwsze dwie cyfry kodu artykułu), pod nimi ich rodziny. */
     private void writeRegions(com.lowagie.text.Document document, Note note) throws DocumentException {
         PdfPTable table = sectionTable("Wycena w cenach zakupu według nomenklatury", new float[] {10, 42, 16, 16, 16});
-        table.setWidthPercentage(70);
+        table.setWidthPercentage(100);
         table.setHorizontalAlignment(Element.ALIGN_LEFT);
         table.setSpacingBefore(16);
         table.setSplitLate(false);

@@ -40,7 +40,7 @@ public interface KsefInvoiceRepository extends JpaRepository<KsefInvoice, UUID>,
      */
     @Query(value = """
             select exists(select 1 from document_ksef_invoices where invoice_id = :id and unlinked_at is null)
-                or exists(select 1 from supplier_return_invoices where invoice_id = :id)
+                or exists(select 1 from supplier_return_invoices where invoice_id = :id and removed_at is null)
                 or exists(select 1 from bakery_check_invoices where invoice_id = :id and removed_at is null)
                 or exists(select 1 from meat_deliveries where ksef_invoice_id = :id)
                 or exists(select 1 from data_entry_xml_exports where invoice_id = :id and deleted_at is null)

@@ -1,5 +1,5 @@
 import { todayIso } from '@/lib/dates'
-import { mercalysOpenLine } from '@/lib/mercalys-login'
+import { mercalysOpenLine, mercalysReturnLine } from '@/lib/mercalys-login'
 
 /** Okna i ekrany Mercalys: identyfikatory z kodu stron, poprawiamy je tylko tutaj. */
 const WINDOW = 'Mercalys'
@@ -460,6 +460,8 @@ const VAT_READY_LABEL = 'VAT_WPISANY'
  * niezaznaczone pole, ale sprawdzony przed wczytaniem widział stare, puste i odznaczał istniejącą promocję.
  */
 const AFTER_DATE_FROM_SLEEP_MS = 1000
+/** Najdłuższe czekanie na przeładowanie taryfy po dacie początku. */
+const DATE_RELOAD_MS = 5000
 
 export type MarkdownMacro = {
   ean: string
@@ -528,6 +530,7 @@ function salesTariffLines({
       : [`WEBVALUE|${WINDOW}|${screen.itm8Field}|^0*${withoutLeadingZeros(itm8)}$|${PAGE_TIMEOUT_MS}`]),
     `WEBCLICK|${WINDOW}|${screen.salesTariffsButton}`,
     `WEBWAIT|${WINDOW}|${screen.dateFromField}||${PAGE_TIMEOUT_MS}`,
+    ...(to ? [] : [`WEBMARK|${WINDOW}|${screen.dateFromField}`]),
     `WEBKEY|${WINDOW}|${screen.dateFromField}|^a${mercalysDate(from)}{Tab}`,
     ...(to
       ? [
@@ -551,7 +554,21 @@ function salesTariffLines({
           `WEBKEY|${WINDOW}|${screen.dateToField}|^a${mercalysDate(to)}{Tab}`,
         ]
       : []),
-    ...(!to && vatCode ? [`WEBKEY|${WINDOW}|${screen.vatField}|^a${vatCode}{Tab}`] : []),
+    // Przeładowanie po dacie czyści pola: VAT wpisany przed nim wracał na 0 (29.12.2026).
+    ...(!to
+      ? [
+          `WEBRELOAD|${WINDOW}|${screen.dateFromField}|${DATE_RELOAD_MS}`,
+          `SLEEP|${AFTER_DATE_FROM_SLEEP_MS}`,
+          `WEBWAIT|${WINDOW}|${screen.priceField}||${PAGE_TIMEOUT_MS}`,
+        ]
+      : []),
+    ...(!to && vatCode
+      ? [
+          `WEBKEY|${WINDOW}|${screen.vatField}|^a${vatCode}{Tab}`,
+          `SLEEP|${AFTER_VAT_SLEEP_MS}`,
+          `WEBVALUE|${WINDOW}|${screen.vatField}|^0*${vatCode}$`,
+        ]
+      : []),
     `WEBKEY|${WINDOW}|${screen.priceField}|^a${priceText}{Tab}`,
     `WEBDIALOG|${DIALOG}|${optionalQuestions}|Oui|${LOSS_DIALOG_TIMEOUT_MS}`,
     `WEBDIALOG|${DIALOG}|${optionalQuestions}|Oui|${LOSS_DIALOG_TIMEOUT_MS}`,
@@ -562,7 +579,7 @@ function salesTariffLines({
           `WEBVALUE|${WINDOW}|${screen.dateToField}|${datePattern(to)}`,
         ]
       : [`WEBVALUE|${WINDOW}|${screen.promoCheckbox}|^nie$`]),
-    ...(!to && vatCode ? [`WEBVALUE|${WINDOW}|${screen.vatField}|^${vatCode}$`] : []),
+    ...(!to && vatCode ? [`WEBVALUE|${WINDOW}|${screen.vatField}|^0*${vatCode}$`] : []),
     `WEBVALUE|${WINDOW}|${screen.priceField}|^${priceText}$`,
     `WEBCLICK|${WINDOW}|${screen.approveButton}`,
     // Pytania o stratę i o inną stawkę promocyjną bywają dopiero przy zapisie, czasem oba po kolei; inne pytanie
@@ -975,7 +992,7 @@ export function buildPromoResumeMacro({
 }) {
   const out = [
     `# Wznowienie promocji ${code}: od artykułu ${from + 1} z ${items.length}`,
-    mercalysOpenLine(PROGRAM_WINDOW),
+    mercalysReturnLine(PROGRAM_WINDOW),
     ...promoArticleLines(items, from, start),
     ...promoEndLines(),
   ]

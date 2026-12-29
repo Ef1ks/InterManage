@@ -31,6 +31,143 @@ export type Release = {
 
 export const CHANGELOG: Release[] = [
   {
+    date: '2026-12-29',
+    changes: [
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Agent sklepu',
+        text: 'Komputer, który się zacina (np. maszynę wirtualną), możesz oznaczyć przy agencie jako „Powolny komputer”. Makra czekają wtedy na okna, strony i pliki do 3 razy dłużej. Potrzebne jest RetiloDo 1.52.',
+      },
+      {
+        kind: 'changed',
+        area: 'RetiloDo',
+        topic: 'Program kasowy Market',
+        text: 'Gdy okno Marketu nie wyjdzie na wierzch, opis błędu podaje, jaki program je zasłaniał.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Zamówienie garmażu',
+        text: 'Odczytane zamówienie możesz oznaczyć z powrotem jako nieodczytane: kopertą na liście przychodzących albo przyciskiem w zamówieniu. Wraca wtedy na górę listy jako nowe.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Zwroty do dostawcy',
+        text: 'Zwrot jest rozliczony dopiero, gdy korekty z KSeF obejmują całą ilość każdego artykułu. Wcześniej ma nowy stan „Częściowo rozliczony”. Przy każdej korekcie widać, czy rozlicza cały zwrot artykułu, czy np. 5 z 10, i na ile sztuk korekty jeszcze brakuje.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Zwroty do dostawcy',
+        text: 'Ilość do zwrotu poprawisz w tabeli, a obok zostaje ta pierwsza. Wpisz 0, gdy artykułu jednak nie oddajesz.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Zwroty do dostawcy',
+        text: 'Razem z korektą podpinają się jej bon korekty i bony dostaw, których dotyczy, jeśli są ze sobą powiązane. Kolejne korekty też podpinają się same, gdy pasują do brakujących ilości. Tego, co odepniesz, aplikacja nie podepnie z powrotem.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Zwroty do dostawcy',
+        text: 'Pozycję korekty z KSeF z innym kodem albo bez kodu połączysz ręcznie z artykułem zwrotu i wpiszesz jej ilość.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Zwroty do dostawcy',
+        text: 'Przy podpinaniu widać bony każdego artykułu zwrotu, także te z jednym artykułem i te z innego kodu tego samego dostawcy. Listę zawęzisz do wybranego artykułu.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Asystent zmienia też cenę zakupu na karcie artykułu, np. „zmień cenę zakupu na 18,72”, samą albo razem z ceną sprzedaży. Gdy pole na karcie jest zablokowane, cena zakupu zostaje bez zmian i widać to pod zleceniem. Potrzebne jest RetiloDo 1.52.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja mobilna',
+        topic: 'Asystent AI',
+        text: 'Zmiana ceny zakupu na karcie artykułu także z telefonu. Przy zleceniu widać, której ceny nie dało się zmienić.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Po zmianie cen z asystenta komputer sklepu najpierw drukuje oczekujące etykiety, a dopiero potem wysyła ceny na kasy.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Makra w Mercalys',
+        text: 'Zmiana ceny nie zatrzymuje się już na pustej stawce VAT. Zmiana ceny, naprawa karty i kod PLU zaczynają od czystej karty, więc nie wejdą w artykuł, który ktoś zostawił otwarty w Mercalys.',
+      },
+      {
+        kind: 'added',
+        area: 'RetiloDo',
+        topic: 'Wersja 1.52',
+        text: 'RetiloDo rozpoznaje zablokowane pola w Mercalys i pokazuje je w skanie okna (Alt+R).',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Inwentaryzacja',
+        text: 'Policzone ilości widać obok stanu, z różnicą w sztukach i w złotych zakupu. Wybierasz dzień zatrzymania stanów: od pierwszego raportu z tego dnia nowsze raporty nie zmieniają już wyniku.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Inwentaryzacja',
+        text: 'Szybkie filtry różnic: brakuje, nadwyżka, zgodne, niepoliczone, różnica co najmniej np. 50 zł albo 50 szt., wybrana nomenklatura. To, co wybierzesz, wydrukujesz w pionie. Osobna zakładka pokazuje wynik każdego rejonu i rodziny.',
+      },
+      {
+        kind: 'added',
+        area: 'Kolektor',
+        topic: 'Listy',
+        text: 'Po ponownym zeskanowaniu produktu kolektor pokazuje na żółto „JUŻ NA LIŚCIE” i ile go jest, a pod polem sumę po dodaniu.',
+      },
+      {
+        kind: 'changed',
+        area: 'Kolektor',
+        topic: 'Listy',
+        text: 'Jaśniejsze pytanie przy wielopakach: „Co liczysz?”, pojedyncze sztuki czy całe 4-paki. Przy ilości widać też, ile to będzie w Mercalys.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Wydruki',
+        text: 'Bon dostawy drukuje się w pionie. Listy z kolektorów też, dopóki wybrane kolumny mieszczą się na kartce.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Makra w Mercalys',
+        text: 'Każde makro uruchomione po wczytaniu inwentaryzacji samo wychodzi z otwartej historii plików w Mercalys. Dotyczy to też „Zamknij faktury”, makr uruchamianych przez Alt+E i aktualizacji danych przy starcie komputera.',
+      },
+      {
+        kind: 'changed',
+        area: 'Kolektor',
+        topic: 'Tryb inwentaryzacji',
+        text: 'Po wysłaniu inwentaryzacji kolektor potwierdza, że lista poszła, i pyta, czy ją usunąć. Usuniętą listę można przywrócić koszem.',
+      },
+      {
+        kind: 'removed',
+        area: 'Kolektor',
+        topic: 'Tryb inwentaryzacji',
+        text: 'W trybie inwentaryzacji nie ma już skanowania po 1 sztuce bez pytania o ilość. Ilość zawsze wpisujesz. Na zwykłych listach „1/skan” działa jak dotąd.',
+      },
+      {
+        kind: 'changed',
+        area: 'Kolektor',
+        topic: 'Tryb inwentaryzacji',
+        text: 'Przełączenie kodów 24 z ceny na wagę wymaga w trybie inwentaryzacji potwierdzenia, więc przypadkowe dotknięcie nie zmieni policzonych ilości.',
+      },
+    ],
+  },
+  {
     date: '2026-12-28',
     changes: [
       {

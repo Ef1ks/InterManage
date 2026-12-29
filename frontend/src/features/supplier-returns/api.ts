@@ -5,6 +5,7 @@ import { BACKGROUND, BACKGROUND_STALE, minutes } from '@/lib/poll'
 import type {
   SupplierReturnCandidates,
   SupplierReturnDetails,
+  SupplierReturnPosition,
   SupplierReturnStatus,
   SupplierReturnSummary,
 } from '@/lib/types'
@@ -17,6 +18,7 @@ export const STATUS_LABELS: Record<SupplierReturnStatus, string> = {
   REPORTED: 'Zgłoszony',
   IN_PROGRESS: 'W trakcie',
   ACCEPTED: 'Uznany',
+  PARTIAL: 'Częściowo rozliczony',
   CORRECTED: 'Rozliczony korektą',
   REJECTED: 'Odrzucony',
 }
@@ -26,16 +28,18 @@ export const STATUS_ORDER: SupplierReturnStatus[] = [
   'REPORTED',
   'IN_PROGRESS',
   'ACCEPTED',
+  'PARTIAL',
   'CORRECTED',
   'REJECTED',
 ]
 
-/** Mocne kolory stanu (bursztyn czeka na nas, niebieski u dostawcy, zielony rozliczony, czerwony odrzucony). */
+/** Mocne kolory stanu (bursztyn czeka na nas, niebieski u dostawcy, pomarańczowy rozliczony w części, zielony cały, czerwony odrzucony). */
 export const STATUS_STYLES: Record<SupplierReturnStatus, string> = {
   NEW: 'bg-amber-200 text-amber-950 dark:bg-amber-900/70 dark:text-amber-100',
   REPORTED: 'bg-sky-200 text-sky-950 dark:bg-sky-900/70 dark:text-sky-100',
   IN_PROGRESS: 'bg-indigo-200 text-indigo-950 dark:bg-indigo-900/70 dark:text-indigo-100',
   ACCEPTED: 'bg-teal-200 text-teal-950 dark:bg-teal-900/70 dark:text-teal-100',
+  PARTIAL: 'bg-orange-200 text-orange-950 dark:bg-orange-900/70 dark:text-orange-100',
   CORRECTED: 'bg-emerald-200 text-emerald-950 dark:bg-emerald-900/70 dark:text-emerald-100',
   REJECTED: 'bg-rose-200 text-rose-950 dark:bg-rose-900/70 dark:text-rose-100',
 }
@@ -74,6 +78,16 @@ export function useSupplierReturnCandidates(storeId: string, id: string, enabled
     queryKey: [...supplierReturnsKey(storeId), 'candidates', id],
     queryFn: () => api<SupplierReturnCandidates>(`${basePath(storeId)}/${id}/candidates`),
     enabled,
+  })
+}
+
+/** Pozycje podpiętej korekty z KSeF; gdy XML-a nie ma w bazie, serwer pobiera go z KSeF. */
+export function useSupplierReturnPositions(storeId: string, id: string, invoiceId: string | null) {
+  return useQuery({
+    queryKey: [...supplierReturnsKey(storeId), 'positions', id, invoiceId],
+    queryFn: () => api<SupplierReturnPosition[]>(`${basePath(storeId)}/${id}/invoices/${invoiceId}/positions`),
+    enabled: invoiceId !== null,
+    retry: false,
   })
 }
 
@@ -144,6 +158,27 @@ export function useSupplierReturnActions(storeId: string) {
       ...options,
       mutationFn: ({ id, invoiceId }: { id: string; invoiceId: string }) =>
         api<SupplierReturnDetails>(`${basePath(storeId)}/${id}/invoices/${invoiceId}`, { method: 'DELETE' }),
+    }),
+    /** Ilość do oddania; 0 = artykułu nie oddajemy. */
+    quantity: useMutation({
+      ...options,
+      mutationFn: ({ id, lineId, quantity }: { id: string; lineId: string; quantity: number }) =>
+        put(id, `lines/${lineId}/quantity`, { quantity }),
+    }),
+    /** Pozycja korekty z KSeF = artykuł zwrotu; bez artykułu rozłącza, pusta ilość = z korekty. */
+    linkPosition: useMutation({
+      ...options,
+      mutationFn: ({
+        id,
+        invoiceId,
+        ...position
+      }: {
+        id: string
+        invoiceId: string
+        key: string
+        lineId: string | null
+        quantity: number | null
+      }) => put(id, `invoices/${invoiceId}/positions`, position),
     }),
     remove: useMutation({
       ...options,

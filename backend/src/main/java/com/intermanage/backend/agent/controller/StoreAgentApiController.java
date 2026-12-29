@@ -44,7 +44,6 @@ import com.intermanage.backend.download.entity.DownloadFile;
 import com.intermanage.backend.download.service.DownloadService;
 import com.intermanage.backend.importguide.dto.ReportMacroResponse;
 import com.intermanage.backend.importguide.entity.ImportReportKind;
-import com.intermanage.backend.importguide.service.ReportMacroService;
 import com.intermanage.backend.mea.dto.MeaAthosStatus;
 import com.intermanage.backend.product.dto.PriceFileUploadResponse;
 import com.intermanage.backend.store.entity.StoreFileQueueItem;
@@ -102,7 +101,6 @@ public class StoreAgentApiController {
     private final AgentEventService events;
     private final StoreFileQueueService queue;
     private final AgentReportService reports;
-    private final ReportMacroService macros;
     private final DownloadService downloads;
     private final AgentMacroService macroJobs;
     private final AgentMacroWaitService macroWait;
@@ -111,7 +109,7 @@ public class StoreAgentApiController {
     private final AgentStreamService stream;
 
     public StoreAgentApiController(StoreAgentService agents, AgentFileQueueService waiting, AgentEventService events,
-            StoreFileQueueService queue, AgentReportService reports, ReportMacroService macros,
+            StoreFileQueueService queue, AgentReportService reports,
             DownloadService downloads, AgentMacroService macroJobs, AgentMacroWaitService macroWait,
             StoreAgentFeatureService features, AgentDataUpdateService dataUpdates, AgentStreamService stream) {
         this.stream = stream;
@@ -120,7 +118,6 @@ public class StoreAgentApiController {
         this.macroWait = macroWait;
         this.macroJobs = macroJobs;
         this.downloads = downloads;
-        this.macros = macros;
         this.agents = agents;
         this.waiting = waiting;
         this.events = events;
@@ -259,7 +256,7 @@ public class StoreAgentApiController {
             // Ustawienie sklepu (Agent sklepu) obowiązuje wszystkie komputery, bez niego ustawienie komputera.
             int mercalys = dataUpdates.imposedMercalys(agent.storeId())
                     .orElse(request.mercalys() == null ? 1 : request.mercalys());
-            return macros.build(agent.storeId(), kinds, mercalys);
+            return dataUpdates.startupMacro(agent.storeId(), kinds, mercalys, agents.slow(agent.agentId()));
         } catch (RuntimeException e) {
             agents.finishUpdate(agent);
             throw e;

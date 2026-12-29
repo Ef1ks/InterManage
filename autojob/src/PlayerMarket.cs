@@ -134,6 +134,14 @@ sealed partial class Player
 
     static string MarketMessageText(IntPtr hwnd) => Ahk.Left(Ahk.Collapse(Win.Title(hwnd) + ": " + Win.WindowText(hwnd)).Trim(), 400);
 
+    /// <summary>Program, który stoi na wierzchu zamiast Marketu, do opisu błędu.</summary>
+    static string MarketFront()
+    {
+        var front = Win.Foreground();
+        return front == IntPtr.Zero ? " Żadne okno nie było na wierzchu (ekran zablokowany albo rozłączony pulpit?)."
+            : " Na wierzchu było okno programu " + Win.ProcessName(front) + ".";
+    }
+
     /// <summary>Otwarte okna Marketu do opisu błędu, bez ich treści (mogą w niej być dane klientów).</summary>
     static string MarketWindows()
     {
@@ -188,7 +196,7 @@ sealed partial class Player
         var busy = Win.List(MarketExe).Where(hwnd => hwnd != main && MarketFormId(hwnd) != "").ToList();
         if (busy.Count > 0)
             return "W Markecie jest otwarte inne okno, więc makro go nie rusza. Zamknij je i spróbuj ponownie." + MarketWindows();
-        return ActivateWindow(MarketMain, ref main, 15000) ? "" : "Okno Marketu nie stało się aktywne.";
+        return ActivateWindow(MarketMain, ref main, 15000) ? "" : "Okno Marketu nie stało się aktywne." + MarketFront() + MarketWindows();
     }
 
     /// <summary>Uruchamia albo przywraca Market i loguje się, gdy stoi na logowaniu (po starcie albo po wylogowaniu przez przerwę).</summary>
@@ -360,7 +368,7 @@ sealed partial class Player
     {
         var form = MarketForm(MarketLoginForm);
         if (form == IntPtr.Zero || !Win.Activate(form, 5000))
-            return "Okno logowania Marketu nie stało się aktywne.";
+            return "Okno logowania Marketu nie stało się aktywne." + MarketFront() + MarketWindows();
         Win.FocusControl(control);
         Pause(150);
         if (!Win.IsActive(form))
@@ -393,7 +401,7 @@ sealed partial class Player
             }
             var main = Win.Find(MarketMain);
             if (main == IntPtr.Zero || !ActivateWindow(MarketMain, ref main, 15000))
-                return "Okno Marketu nie stało się aktywne." + MarketWindows();
+                return "Okno Marketu nie stało się aktywne." + MarketFront() + MarketWindows();
             var problem = MarketMouse(MarketMenuItem(main, menu), "menu „" + menu + "”");
             if (problem != "")
                 return problem;

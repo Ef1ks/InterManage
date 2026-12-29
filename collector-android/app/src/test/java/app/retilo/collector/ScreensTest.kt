@@ -100,7 +100,10 @@ class ScreensTest {
         pair(); tap("Listy"); shot("l1-lista")
         scan("5906660548089"); shot("l3-ilosc")
         type("12"); scan("5901359062020"); shot("l4-multikod")
-        type("4"); scan("59012344"); type("1"); tap("Dodaj"); shot("l5-lista")
+        tap("Pojedyncze sztuki"); type("3"); shot("l4b-sztuki"); tap("Dodaj")
+        scan("5901359062013"); shot("l4c-juz-jest"); tap("Całe 4-paki"); type("2"); shot("l4d-paki"); tap("Dodaj")
+        scan("5906660548089"); type("4"); shot("l4e-razem")
+        scan("59012344"); type("1"); tap("Dodaj"); shot("l5-lista")
         tap("Wyślij"); shot("l6-wyslij"); tap("Protokół"); shot("l7-protokol")
     }
 
@@ -160,6 +163,19 @@ class ScreensTest {
         rule.waitForIdle(); shot("i6-wyslana")
         scan("59012344"); shot("i7-nowa"); tap("Nowa lista"); shot("i8-ilosc")
         app().let { rule.runOnUiThread { it.home() } }; shot("i9-listy")
+    }
+
+    /** W inwentaryzacji nie ma „Skan = 1 sztuka”, a waga w kodzie 24 wymaga potwierdzenia. */
+    @Test fun inwentaryzacjaIlosci() = run("j") {
+        pair(); rule.runOnUiThread { hub.settings.changeOnePerScan(true); hub.switchInventory(true); app().home() }; rule.waitForIdle()
+        scan("5906660548089"); shot("j1-ilosc")
+        assertEquals(0, rule.onAllNodesWithText("Skan = 1 sztuka").fetchSemanticsNodes().size)
+        type("2"); tap("Dodaj")
+        assertEquals("2", hub.lists.visible.single().visible.single().entered.toPlainString())
+        scan("2412345049208"); shot("j2-kod24")
+        tap("24: waga"); shot("j3-pytanie"); tap("Zostaw cenę")
+        assertEquals(0, rule.onAllNodesWithText("Kod 24 jako waga?").fetchSemanticsNodes().size)
+        tap("24: waga"); tap("Włącz wagę"); shot("j4-waga")
     }
 
     @Test fun ustawienia() = run("u") { pair(); tap("Ustawienia"); shot("u1-ustawienia") }

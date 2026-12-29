@@ -8,7 +8,6 @@ import java.util.UUID;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
-import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 /**
@@ -20,12 +19,16 @@ public record PromotionCreateRequest(
         List<@Valid Item> items,
         boolean confirmed) {
 
-    /** {@code dateFrom} pusta = od dziś; {@code dateTo} pusta = zmiana ceny zwykłej od dziś, bez końca. */
+    /**
+     * {@code dateFrom} pusta = od dziś; {@code dateTo} pusta = zmiana ceny zwykłej od dziś, bez końca.
+     * {@code newPurchasePrice}: cena zakupu netto na karcie, tylko przy zmianie ceny; sama, bez {@code price}, też może być.
+     */
     public record Item(
             UUID proposalId,
             @NotBlank(message = "Podaj artykuł") @Size(max = 14, message = "Kod ma najwyżej 14 cyfr") String code,
-            @NotNull(message = "Podaj cenę") BigDecimal price,
+            BigDecimal price,
             LocalDate dateFrom,
-            LocalDate dateTo) {
+            LocalDate dateTo,
+            BigDecimal newPurchasePrice) {
     }
 }

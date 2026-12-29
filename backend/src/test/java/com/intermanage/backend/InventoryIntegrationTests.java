@@ -15,6 +15,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
@@ -24,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -32,7 +34,10 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 import com.intermanage.backend.auth.security.JwtService;
+import com.intermanage.backend.common.component.StoreTime;
+import com.intermanage.backend.product.service.ProductImportService;
 import com.jayway.jsonpath.JsonPath;
+import com.lowagie.text.pdf.PdfReader;
 
 import jakarta.servlet.http.Cookie;
 
@@ -52,6 +57,9 @@ class InventoryIntegrationTests {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @Autowired
+    ApplicationEventPublisher events;
 
     private Cookie owner;
     private String storeId;
@@ -141,7 +149,7 @@ class InventoryIntegrationTests {
         mvc.perform(get(inventories + "/" + inventory + "/articles").cookie(owner))
                 .andExpect(jsonPath("$.total").value(1))
                 .andExpect(jsonPath("$.items[0].ean").value(EAN))
-                .andExpect(jsonPath("$.items[0].quantity").value(5.5))
+                .andExpect(jsonPath("$.items[0].counted").value(5.5))
                 .andExpect(jsonPath("$.items[0].parts.length()").value(3))
                 .andExpect(jsonPath("$.items[0].parts[0].fileId").value(waiting));
         mvc.perform(get(inventories + "/" + inventory + "/articles?search=mas%C5%82o_").cookie(owner))
@@ -191,6 +199,136 @@ class InventoryIntegrationTests {
         String inventory = open(48, Duration.ofHours(1));
         load(id, true).andExpect(status().isConflict());
         mvc.perform(get(inventories + "/" + inventory).cookie(owner)).andExpect(jsonPath("$.files.length()").value(0));
+    }
+
+    /**
+     * Stan z ostatniego raportu, dopóki nie ma raportu z dnia zatrzymania; potem zatrzymany i kolejny raport ani zmiana
+     * ceny go nie ruszają. Pojedyncza sztuka z czteropaka to 0,25, niepoliczony ze stanem 0 nigdy się nie pokazuje.
+     */
+    @Test
+    void differencesUseStockFrozenOnChosenDay() throws Exception {
+        LocalDate today = LocalDate.now(StoreTime.ZONE);
+        LocalDate tomorrow = today.plusDays(1);
+        catalog(today, "10", "-1", "0", "3");
+        String id = JsonPath.read(json(inventories, "{\"number\":48,\"startedAt\":\"" + Instant.now()
+                .minus(Duration.ofHours(1)) + "\",\"stockDate\":\"" + tomorrow + "\"}")
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.stockFrozenAt").isEmpty())
+                .andReturn().getResponse().getContentAsString(), "$.id");
+        String articles = inventories + "/" + id + "/articles";
+        load(table(EAN, 4), false).andExpect(status().isOk());
+        load(JsonPath.read(json(files, "{\"kind\":\"INVENTORY\",\"items\":[{\"itm8\":\"" + BUTTER + "\",\"ean\":"
+                + "\"5900000000099\",\"name\":\"MASLO SZT\",\"quantity\":0.25}]}").andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString(), "$.file.id"), false).andExpect(status().isOk());
+
+        // Policzone dwoma kodami to jeden artykuł: 4,25 wobec 10 po 2 zł.
+        mvc.perform(get(articles).cookie(owner)).andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].counted").value(4.25)).andExpect(jsonPath("$.items[0].stock").value(10))
+                .andExpect(jsonPath("$.items[0].difference").value(-5.75))
+                .andExpect(jsonPath("$.items[0].differenceValue").value(-11.5))
+                .andExpect(jsonPath("$.items[0].parts.length()").value(2));
+        // Stan -1 bez liczenia: różnica +1.
+        mvc.perform(get(articles + "?scope=UNCOUNTED&sort=NAME").cookie(owner))
+                .andExpect(jsonPath("$.total").value(2))
+                .andExpect(jsonPath("$.items[0].name").value("CHLEB")).andExpect(jsonPath("$.items[0].difference").value(1))
+                .andExpect(jsonPath("$.items[0].counted").isEmpty())
+                .andExpect(jsonPath("$.items[1].name").value("SOK")).andExpect(jsonPath("$.items[1].difference").value(-3));
+
+        catalog(today, "9", "-1", "0", "3");
+        imported();
+        mvc.perform(get(articles).cookie(owner)).andExpect(jsonPath("$.items[0].stock").value(9));
+        catalog(tomorrow, "8", "-1", "0", "3");
+        imported();
+        catalog(tomorrow.plusDays(1), "100", "50", "50", "50");
+        jdbc.update("update products set purchase_price = 99, name = 'INNY' where store_id = ?::uuid", storeId);
+        imported();
+        mvc.perform(get(inventories + "/" + id).cookie(owner))
+                .andExpect(jsonPath("$.inventory.stockFrozenAt", startsWith(tomorrow + "T06:15")))
+                .andExpect(jsonPath("$.stockReportAt", startsWith(tomorrow + "T06:15")));
+        mvc.perform(get(articles + "?scope=ALL").cookie(owner)).andExpect(jsonPath("$.total").value(3))
+                .andExpect(jsonPath("$.items[0].name").value("MASLO")).andExpect(jsonPath("$.items[0].stock").value(8))
+                .andExpect(jsonPath("$.items[0].differenceValue").value(-7.5))
+                .andExpect(jsonPath("$.summary.shortValue").value(-13.5))
+                .andExpect(jsonPath("$.summary.overValue").value(2))
+                .andExpect(jsonPath("$.summary.netValue").value(-11.5));
+
+        mvc.perform(get(articles + "?scope=ALL&minimum=7&measure=VALUE").cookie(owner))
+                .andExpect(jsonPath("$.total").value(1));
+        mvc.perform(get(articles + "?scope=ALL&minimum=3&measure=QUANTITY").cookie(owner))
+                .andExpect(jsonPath("$.total").value(2));
+        mvc.perform(get(articles + "?scope=ALL&difference=OVER").cookie(owner))
+                .andExpect(jsonPath("$.total").value(1)).andExpect(jsonPath("$.items[0].name").value("CHLEB"));
+        mvc.perform(get(articles + "?scope=ALL&nomenclatures=0101,33").cookie(owner))
+                .andExpect(jsonPath("$.total").value(2));
+        mvc.perform(get(articles + "?minimum=-1").cookie(owner)).andExpect(status().isBadRequest());
+        mvc.perform(get(inventories + "/" + id + "/nomenclatures").cookie(owner))
+                .andExpect(jsonPath("$[0].code").value("01")).andExpect(jsonPath("$[0].counted").value(1))
+                .andExpect(jsonPath("$[0].uncounted").value(1)).andExpect(jsonPath("$[0].shortValue").value(-7.5))
+                .andExpect(jsonPath("$[0].uncountedValue").value(-6))
+                .andExpect(jsonPath("$[0].families.length()").value(2));
+
+        byte[] pdf = mvc.perform(get(articles + "/pdf?scope=ALL&difference=SHORT").cookie(owner))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        PdfReader reader = new PdfReader(pdf);
+        assertThat(reader.getPageSizeWithRotation(1).getHeight())
+                .isGreaterThan(reader.getPageSizeWithRotation(1).getWidth());
+        reader.close();
+
+        // Inny dzień odpina zatrzymane stany, powrót je przywraca.
+        moveStockDay(id, today.plusDays(30)).andExpect(jsonPath("$.stockFrozenAt").isEmpty());
+        moveStockDay(id, today.plusDays(90)).andExpect(status().isBadRequest());
+        moveStockDay(id, tomorrow).andExpect(jsonPath("$.stockFrozenAt", startsWith(tomorrow + "T06:15")));
+        mvc.perform(get(articles).cookie(owner)).andExpect(jsonPath("$.items[0].stock").value(8));
+    }
+
+    @Test
+    void stockIsFrozenByHandAndWhenInventoryCloses() throws Exception {
+        LocalDate today = LocalDate.now(StoreTime.ZONE);
+        String id = JsonPath.read(json(inventories, "{\"number\":48,\"startedAt\":\"" + Instant.now()
+                .minus(Duration.ofHours(1)) + "\",\"stockDate\":\"" + today.plusDays(1) + "\"}")
+                .andReturn().getResponse().getContentAsString(), "$.id");
+        String path = inventories + "/" + id;
+        mvc.perform(post(path + "/freeze").cookie(owner).with(csrf())).andExpect(status().isConflict());
+        catalog(today, "10", "-1", "0", "3");
+        mvc.perform(post(path + "/close").cookie(owner).with(csrf()))
+                .andExpect(jsonPath("$.stockFrozenAt", startsWith(today + "T06:15")));
+        catalog(today, "0", "0", "0", "0");
+        imported();
+        mvc.perform(get(path + "/articles?scope=UNCOUNTED").cookie(owner)).andExpect(jsonPath("$.total").value(3));
+        // Cofnięte zakończenie znów czeka na raport z wybranego dnia.
+        mvc.perform(post(path + "/reopen").cookie(owner).with(csrf()))
+                .andExpect(jsonPath("$.stockFrozenAt").isEmpty());
+        mvc.perform(get(path + "/articles?scope=UNCOUNTED").cookie(owner)).andExpect(jsonPath("$.total").value(0));
+        mvc.perform(post(path + "/freeze").cookie(owner).with(csrf()))
+                .andExpect(jsonPath("$.stockFrozenAt").isNotEmpty());
+    }
+
+    private ResultActions moveStockDay(String id, LocalDate day) throws Exception {
+        return mvc.perform(put(inventories + "/" + id).cookie(owner).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"number\":48,\"startedAt\":\""
+                        + Instant.now().minus(Duration.ofHours(1)) + "\",\"stockDate\":\"" + day + "\"}"));
+    }
+
+    private void imported() {
+        events.publishEvent(new ProductImportService.CatalogImported(UUID.fromString(storeId)));
+    }
+
+    /** Raport kartoteki z 6:15 tego dnia: masło, chleb, woda i sok z tymi stanami, zakup po 2 zł. */
+    private void catalog(LocalDate day, String... stocks) {
+        UUID report = UUID.randomUUID();
+        jdbc.update("insert into product_imports (id, store_id, file_name, report_generated_at, imported_at, total_rows, "
+                + "created_count, updated_count, unchanged_count, missing_count) values (?, ?::uuid, 'raport.xlsx', ?, "
+                + "clock_timestamp(), 4, 4, 0, 0, 0)", report, storeId, day.atTime(6, 15));
+        String[][] products = {{BUTTER, EAN, "MASLO", "010101"}, {"0000000000002", "5900000000002", "CHLEB", "330101"},
+                {"0000000000003", "5900000000003", "WODA", "010101"}, {"0000000000004", "5900000000004", "SOK", "010201"}};
+        for (int i = 0; i < products.length; i++) {
+            if (jdbc.update("update products set stock = ?::numeric where store_id = ?::uuid and itm8 = ?", stocks[i],
+                    storeId, products[i][0]) == 0) {
+                jdbc.update("insert into products (id, store_id, itm8, ean, name, nomenclature, purchase_price, stock, "
+                        + "first_seen_import_id, last_seen_import_id) values (gen_random_uuid(), ?::uuid, ?, ?, ?, ?, 2, "
+                        + "?::numeric, ?, ?)", storeId, products[i][0], products[i][1], products[i][2], products[i][3],
+                        stocks[i], report, report);
+            }
+        }
     }
 
     private void failed(String job, String stepsDone) {

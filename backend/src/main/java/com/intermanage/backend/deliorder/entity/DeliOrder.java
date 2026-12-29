@@ -218,6 +218,15 @@ public class DeliOrder {
         }
     }
 
+    /** Odczytane wraca do nowych: na górę listy i do licznika u dostawcy, aż ktoś znów je otworzy. */
+    public void markUnread() {
+        if (status == DeliOrderStatus.READ) {
+            status = DeliOrderStatus.NEW;
+            readBy = null;
+            readAt = null;
+        }
+    }
+
     public void changeDeliveryDate(LocalDate date, AppUser by) {
         deliveryDate = date;
         deliveryDateChangedBy = by;

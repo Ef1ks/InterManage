@@ -6,7 +6,7 @@ plugins {
 }
 
 // Wersja programu; build.ps1 wpisuje ją też do opisu pliku, z którego kolektory pobierają nową wersję.
-val appVersion = "1.0.0"
+val appVersion = "1.1.0"
 
 // 1.2.3 → 10203: Android instaluje tylko wyższy numer.
 val appVersionCode = appVersion.split(".").map(String::toInt).let { (a, b, c) -> a * 10_000 + b * 100 + c }

@@ -112,9 +112,13 @@ class SupplierReturnIntegrationTests {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.summary.supplier.code").value("50"))
                 .andExpect(jsonPath("$.summary.lineCount").value(2))
-                // Korekta z jednym z dwóch artykułów (połowa) i jedyna taka: podpięta sama, zwrot rozliczony.
+                // Korekta z jednym z dwóch artykułów (połowa) i jedyna taka: podpięta sama, ale masła na niej nie ma.
                 .andExpect(jsonPath("$.summary.corrections[0].number").value("WZ0001"))
-                .andExpect(jsonPath("$.summary.status").value("CORRECTED"))
+                .andExpect(jsonPath("$.summary.status").value("PARTIAL"))
+                // Sklep bez KSeF: liczą się bony korekt.
+                .andExpect(jsonPath("$.ksefRequired").value(false))
+                .andExpect(jsonPath("$.lines[?(@.settled == true)].onNotes").value(3.0))
+                .andExpect(jsonPath("$.lines[?(@.settled == false)].missing").value(1.5))
                 .andReturn().getResponse().getContentAsString();
         String id = JsonPath.read(created, "$.summary.id");
         assertThat(JsonPath.<java.util.List<Boolean>>read(created, "$.events[*].automatic")).contains(true);
@@ -168,6 +172,13 @@ class SupplierReturnIntegrationTests {
                         .content("{\"status\":\"REJECTED\",\"comment\":\"Dostawca nie przyjął\"}"))
                 .andExpect(jsonPath("$.summary.status").value("REJECTED"))
                 .andExpect(jsonPath("$.events[-1].detail").value("Do zgłoszenia → Odrzucony: Dostawca nie przyjął"));
+        mvc.perform(get(base + "/count").cookie(owner)).andExpect(jsonPath("$.open").value(1));
+        // Kolejna korekta mieści się w brakującej ilości: podpina się sama i rozlicza resztę.
+        String rest = document("WZ", "WZ0003", today, "-15.00");
+        line(rest, 1, BUTTER, BUTTER_EAN, "-1.5", "-15.00");
+        mvc.perform(get(base).cookie(owner))
+                .andExpect(jsonPath("$[?(@.id == '" + id + "')].status").value("CORRECTED"))
+                .andExpect(jsonPath("$[?(@.id == '" + id + "')].corrections.length()").value(2));
         mvc.perform(get(base + "/count").cookie(owner)).andExpect(jsonPath("$.open").value(0));
         byte[] pdf = mvc.perform(get(base + "/" + id + "/pdf").cookie(owner)).andReturn().getResponse()
                 .getContentAsByteArray();
@@ -194,7 +205,9 @@ class SupplierReturnIntegrationTests {
         mvc.perform(post(base + "/" + id + "/invoices").cookie(owner).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"id\":\"" + first + "\"}"))
                 .andExpect(jsonPath("$.summary.invoices.length()").value(1))
-                .andExpect(jsonPath("$.summary.status").value("CORRECTED"));
+                // Bez XML-a nie wiadomo, ile rozlicza.
+                .andExpect(jsonPath("$.matches[0].readable").value(false))
+                .andExpect(jsonPath("$.summary.status").value("PARTIAL"));
         mvc.perform(post(base + "/" + id + "/invoices").cookie(owner).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"id\":\"" + second + "\"}"))
                 .andExpect(jsonPath("$.summary.invoices.length()").value(2))
@@ -216,6 +229,161 @@ class SupplierReturnIntegrationTests {
         mvc.perform(post(base + "/" + other + "/invoices").cookie(owner).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"id\":\"" + second + "\"}"))
                 .andExpect(status().isConflict());
+    }
+
+    @Test
+    void ksefCorrectionSettlesByQuantityAndBringsItsDocuments() throws Exception {
+        String storeNip = String.valueOf(ThreadLocalRandom.current().nextLong(1_000_000_000L, 9_999_999_999L));
+        String sellerNip = String.valueOf(ThreadLocalRandom.current().nextLong(1_000_000_000L, 9_999_999_999L));
+        jdbc.update("update stores set nip = ? where id = ?::uuid", storeNip, storeId);
+        jdbc.update("update suppliers set nip = ? where store_id = ?::uuid", sellerNip, storeId);
+        LocalDate today = LocalDate.now();
+        String delivery = document("PZ", "999300", today.minusDays(10), "120.00");
+        jdbc.update("update documents set supplier_document_number = 'FV/7/2026' where id = ?::uuid", delivery);
+        line(delivery, 1, BEER, BEER_EAN, "10", "100.00");
+        String note = document("WZ", "WZ0009", today.minusDays(40), "-50.00");
+        line(note, 1, BEER, BEER_EAN, "-5", "-50.00");
+
+        // Dostawca powtarza całą fakturę: masła korekta nie zmienia, a pozycja bez kodu to też piwo ze zwrotu.
+        String invoice = correctionInvoice("KOR/5/2026", sellerNip, storeNip);
+        xml(invoice, row(1, true, BEER_EAN, "PIWO", "10", "10") + row(1, false, BEER_EAN, "PIWO", "5", "10")
+                + row(2, false, BUTTER_EAN, "MASLO", "20", "5")
+                + row(3, true, null, "PIWO PROMO", "4", "10") + row(3, false, null, "PIWO PROMO", "0", "10"));
+        jdbc.update("insert into ksef_invoice_corrected (invoice_id, invoice_number) values (?::uuid, 'FV/7/2026')",
+                invoice);
+        jdbc.update("""
+                insert into document_ksef_invoices (id, document_id, invoice_id, linked_at)
+                values (gen_random_uuid(), ?::uuid, ?::uuid, now())""", note, invoice);
+
+        String base = "/api/stores/" + storeId + "/supplier-returns";
+        String created = mvc.perform(post(base + "/from-protocols").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"lines\":[{\"itm8\":\"" + BEER + "\",\"ean\":\"" + BEER_EAN
+                                + "\",\"name\":\"PIWO\",\"quantity\":10}]}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.summary.invoices[0].invoiceNumber").value("KOR/5/2026"))
+                // Korekta przyniosła swój bon korekty i bon dostawy, której fakturę poprawia.
+                .andExpect(jsonPath("$.summary.corrections[0].number").value("WZ0009"))
+                .andExpect(jsonPath("$.summary.deliveries[0].bonNumber").value("9993"))
+                .andExpect(jsonPath("$.summary.status").value("PARTIAL"))
+                .andExpect(jsonPath("$.ksefRequired").value(true))
+                .andExpect(jsonPath("$.lines[0].credited").value(5))
+                .andExpect(jsonPath("$.lines[0].missing").value(5))
+                .andExpect(jsonPath("$.matches[?(@.id == '" + invoice + "')].unlinkedPositions").value(1))
+                .andReturn().getResponse().getContentAsString();
+        String id = JsonPath.read(created, "$.summary.id");
+        String lineId = JsonPath.read(created, "$.lines[0].id");
+
+        // Rozliczony przed sprawdzaniem ilości wraca do częściowego, a ustawiony ręcznie zostaje.
+        jdbc.update("update supplier_returns set status = 'CORRECTED', recheck = true where id = ?::uuid", id);
+        mvc.perform(get(base + "/" + id).cookie(owner)).andExpect(jsonPath("$.summary.status").value("PARTIAL"));
+        jdbc.update("update supplier_returns set status = 'CORRECTED', status_automatic = false where id = ?::uuid", id);
+        mvc.perform(get(base + "/" + id).cookie(owner)).andExpect(jsonPath("$.summary.status").value("CORRECTED"));
+        jdbc.update("update supplier_returns set status = 'PARTIAL', status_automatic = true where id = ?::uuid", id);
+
+        // Odpiętego ręcznie bonu dostawy odczyt nie podpina z powrotem.
+        mvc.perform(delete(base + "/" + id + "/documents/" + delivery).cookie(owner).with(csrf()))
+                .andExpect(jsonPath("$.summary.deliveries.length()").value(0));
+        mvc.perform(get(base + "/" + id).cookie(owner)).andExpect(jsonPath("$.summary.deliveries.length()").value(0));
+
+        // Pozycja bez kodu połączona ręcznie: 5 + 4 z 10.
+        String positions = base + "/" + id + "/invoices/" + invoice + "/positions";
+        mvc.perform(get(positions).cookie(owner))
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].lineId").value(lineId))
+                .andExpect(jsonPath("$[1].name").value("PIWO PROMO"))
+                .andExpect(jsonPath("$[1].quantity").value(4))
+                .andExpect(jsonPath("$[1].lineId").isEmpty());
+        String link = "{\"key\":\"name:PIWO PROMO\",\"lineId\":\"" + lineId + "\"";
+        mvc.perform(put(positions).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content(link + "}"))
+                .andExpect(jsonPath("$.lines[0].credited").value(9))
+                .andExpect(jsonPath("$.summary.status").value("PARTIAL"));
+        // Zmiana połączenia na ilość wpisaną ręcznie domyka całość.
+        mvc.perform(put(positions).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content(link + ",\"quantity\":5}"))
+                .andExpect(jsonPath("$.lines[0].credited").value(10))
+                .andExpect(jsonPath("$.lines[0].settled").value(true))
+                .andExpect(jsonPath("$.summary.status").value("CORRECTED"));
+        mvc.perform(put(positions).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"key\":\"name:PIWO PROMO\"}"))
+                .andExpect(jsonPath("$.lines[0].credited").value(5))
+                .andExpect(jsonPath("$.summary.status").value("PARTIAL"));
+
+        // Poprawiona ilość przelicza stan w obie strony.
+        String quantity = base + "/" + id + "/lines/" + lineId + "/quantity";
+        mvc.perform(put(quantity).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"quantity\":5}"))
+                .andExpect(jsonPath("$.lines[0].originalQuantity").value(10))
+                .andExpect(jsonPath("$.summary.status").value("CORRECTED"));
+        mvc.perform(put(quantity).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"quantity\":-1}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(put(quantity).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"quantity\":0}"))
+                .andExpect(jsonPath("$.summary.lineCount").value(0))
+                .andExpect(jsonPath("$.lines[0].settled").value(false));
+        mvc.perform(put(quantity).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"quantity\":10}"))
+                .andExpect(jsonPath("$.summary.status").value("PARTIAL"));
+
+        // Po odpięciu korekty zostaje jej bon korekty, a po odpięciu obu zwrot wraca do stanu sprzed rozliczania.
+        mvc.perform(delete(base + "/" + id + "/invoices/" + invoice).cookie(owner).with(csrf()))
+                .andExpect(jsonPath("$.lines[0].credited").value(0))
+                .andExpect(jsonPath("$.lines[0].onNotes").value(5))
+                .andExpect(jsonPath("$.summary.status").value("PARTIAL"));
+        mvc.perform(delete(base + "/" + id + "/documents/" + note).cookie(owner).with(csrf()))
+                .andExpect(jsonPath("$.summary.status").value("NEW"));
+        mvc.perform(post(base + "/" + id + "/invoices").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"id\":\"" + invoice + "\"}"))
+                .andExpect(jsonPath("$.summary.invoices.length()").value(1))
+                .andExpect(jsonPath("$.summary.corrections.length()").value(0));
+    }
+
+    @Test
+    void candidatesShowDeliveriesOfEveryArticleAndEveryCodeOfTheSupplier() throws Exception {
+        jdbc.update("update suppliers set nip = '5260001246' where store_id = ?::uuid", storeId);
+        jdbc.update("""
+                insert into suppliers (store_id, code, keyword, name, nip)
+                values (?::uuid, '0777', 'LOMZA 2', 'BROWAR 2', '5260001246')""", storeId);
+        LocalDate today = LocalDate.now();
+        String water = "0000007777777";
+        for (int index = 0; index < 18; index++) {
+            String common = document("PZ", "88" + (10 + index) + "00", today.minusDays(index + 1), "10.00");
+            line(common, 1, BEER, BEER_EAN, "1", "1.00");
+            line(common, 2, water, "5907777777770", "1", "1.00");
+        }
+        String rare = document("PZ", "770000", today.minusDays(90), "10.00");
+        line(rare, 1, BUTTER, BUTTER_EAN, "6", "1.00");
+        String otherCode = document("PZ", "660000", today.minusDays(120), "10.00");
+        line(otherCode, 1, BUTTER, BUTTER_EAN, "6", "1.00");
+        jdbc.update("update document_lines set supplier_code = '777' where document_id = ?::uuid", otherCode);
+
+        String base = "/api/stores/" + storeId + "/supplier-returns";
+        String supplierId = jdbc.queryForObject(
+                "select id::text from suppliers where store_id = ?::uuid and code = '50'", String.class, storeId);
+        String id = JsonPath.read(mvc.perform(post(base + "/from-protocols").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"supplierId\":\"" + supplierId + "\",\"lines\":[{\"itm8\":\"" + BEER
+                                + "\",\"name\":\"PIWO\",\"quantity\":1},{\"itm8\":\"" + water
+                                + "\",\"name\":\"WODA\",\"quantity\":1},{\"itm8\":\"" + BUTTER
+                                + "\",\"name\":\"MASLO\",\"quantity\":1}]}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.summary.id");
+        mvc.perform(get(base + "/" + id + "/candidates").cookie(owner))
+                .andExpect(jsonPath("$.deliveries.length()").value(20))
+                .andExpect(jsonPath("$.deliveries[*].document.bonNumber").value(
+                        org.hamcrest.Matchers.hasItems("7700", "6600")));
+    }
+
+    private static String row(int number, boolean before, String gtin, String name, String quantity, String price) {
+        return "<FaWiersz><NrWierszaFa>" + number + "</NrWierszaFa><P_7>" + name + "</P_7>"
+                + (gtin == null ? "" : "<GTIN>" + gtin + "</GTIN>") + "<P_8B>" + quantity + "</P_8B><P_9A>" + price
+                + "</P_9A>" + (before ? "<StanPrzed>1</StanPrzed>" : "") + "</FaWiersz>";
+    }
+
+    private void xml(String invoiceId, String rows) {
+        jdbc.update("insert into ksef_invoice_xml (invoice_id, content, downloaded_at) values (?::uuid, ?, now())",
+                invoiceId, ("<Faktura><Fa>" + rows + "</Fa></Faktura>").getBytes(StandardCharsets.UTF_8));
     }
 
     private String correctionInvoice(String number, String sellerNip, String storeNip) {

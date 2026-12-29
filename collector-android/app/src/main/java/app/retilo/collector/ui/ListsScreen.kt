@@ -161,11 +161,20 @@ private class Counting(val line: ProtocolLine, val article: Article?, val scaleC
     val entry = NumberEntry(places = 3)
     val multipack = if (scaleCode.isEmpty() && edited == null) article?.multipack?.takeIf { it > 1 } else null
 
-    /** Wielopak: liczymy sztuki czy całe wielopaki. */
+    /** Wielopak: liczymy sztuki czy całe wielopaki. Na początku jednostka zeskanowanego kodu. */
     var pieces by mutableStateOf(line.numerator == 1 && line.denominator > 1)
+
+    /** Najpierw pytanie „Co liczysz?”, ilość dopiero po odpowiedzi. */
+    var asking by mutableStateOf(multipack != null)
+
+    /** Sztuk w wielopaku, także przy poprawianiu; null = zwykły artykuł. */
+    val packSize = article?.multipack?.takeIf { it > 1 && scaleCode.isEmpty() }
 
     /** Kod 24 w tym sklepie ma na końcu wagę zamiast ceny. */
     var weightIn24 by mutableStateOf(false)
+
+    /** Inwentaryzacja: waga w kodzie 24 dopiero po potwierdzeniu. */
+    var askingWeight by mutableStateOf(false)
 
     fun ratio() = if (multipack == null) line.numerator to line.denominator else 1 to (if (pieces) multipack else 1)
 }
@@ -212,7 +221,8 @@ class ListScreen(private val app: AppState, private val list: ProtocolStore) : S
         }
         val next = Counting(line, article, match.scaleCode, null)
         val weight = if (label) Catalog.scaleQuantity(match.scaleCode, article, false, hub.today()) else null
-        if (hub.settings.onePerScan) {
+        // W inwentaryzacji ilość zawsze wpisuje człowiek.
+        if (hub.settings.onePerScan && !list.inventory) {
             val known = list.known(line)
             if (known != null) {
                 hub.feedback.ok()
@@ -243,6 +253,7 @@ class ListScreen(private val app: AppState, private val list: ProtocolStore) : S
 
     /** Zapisuje wpisaną ilość; false = pusta albo zła. */
     private fun commit(open: Counting): Boolean {
+        if (open.asking) return false
         val value = open.entry.value
         val allowed = value != null && value <= MAX && (value.isPositive() || ((open.edited != null || list.inventory) && value.signum() == 0))
         if (!allowed) {
@@ -309,7 +320,7 @@ class ListScreen(private val app: AppState, private val list: ProtocolStore) : S
             Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 lookup.notice?.let { Notice(it) }
                 Result()
-                if (!list.locked) Panel {
+                if (!list.locked && !list.inventory) Panel {
                     SwitchRow("Skan = 1 sztuka", hub.settings.onePerScan, "Bez pytania o ilość") { hub.settings.changeOnePerScan(it) }
                 }
             }
@@ -392,26 +403,116 @@ class ListScreen(private val app: AppState, private val list: ProtocolStore) : S
     @Composable
     private fun Quantity(open: Counting) {
         val article = open.article
+        if (open.asking) return AskUnit(open)
         OnKeys { open.entry.key(it) { commit(open) } }
         Sheet(open.line.name, { counting = null }, open.line.brand) {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (article != null) About(article)
-                open.multipack?.let { size ->
-                    Choice(listOf(true to "Sztuki", false to "$size-paki"), open.pieces) { open.pieces = it }
-                }
+                if (open.edited == null) Already(open)
                 if (open.scaleCode.length > 1 && open.scaleCode[1] == '4' && article != null) {
                     Choice(listOf(false to "24: cena", true to "24: waga"), open.weightIn24) { weight ->
-                        open.weightIn24 = weight
-                        open.entry.set(Catalog.scaleQuantity(open.scaleCode, article, weight, hub.today())?.let(::showNumber).orEmpty())
+                        if (weight && !open.weightIn24 && list.inventory) open.askingWeight = true else readWeight(open, article, weight)
                     }
                 }
-                NumberField(open.entry, unit = if (open.multipack != null && !open.pieces) "${open.multipack}-pak" else article?.let(::saleUnit).orEmpty(), hint = "Ile?")
+                val size = open.packSize
+                val whole = open.ratio().let { (numerator, denominator) -> numerator == denominator }
+                NumberField(
+                    open.entry, unit = if (size != null && whole) "$size-pak" else article?.let(::saleUnit).orEmpty(),
+                    hint = if (size == null) "Ile?" else if (whole) "Ile $size-paków?" else "Ile sztuk?",
+                )
                 Total(open)
+                if (article != null) About(article)
             }
             if (open.edited != null) {
                 ActionButton("Usuń z listy", { remove(open.edited) }, Modifier.fillMaxWidth(), ButtonKind.DANGER, Icons.Trash)
             }
             NumberPad(open.entry, if (open.edited == null) "Dodaj" else "Zapisz", { commit(open) }, open.entry.value != null)
+        }
+        if (open.askingWeight && article != null) AskWeight(open, article)
+    }
+
+    private fun readWeight(open: Counting, article: Article, weight: Boolean) {
+        open.weightIn24 = weight
+        open.entry.set(Catalog.scaleQuantity(open.scaleCode, article, weight, hub.today())?.let(::showNumber).orEmpty())
+    }
+
+    /** W inwentaryzacji przypadkowe dotknięcie „24: waga” wpisałoby złą ilość. Enter celowo nie potwierdza. */
+    @Composable
+    private fun AskWeight(open: Counting, article: Article) {
+        OnScan { hub.feedback.error() }
+        OnKeys { it.isEnter || it.digit() != null }
+        Sheet("Kod 24 jako waga?", { open.askingWeight = false }) {
+            Text(
+                "Teraz koniec kodu to cena, a ilość liczy się z ceny artykułu. Włącz wagę tylko, gdy na etykiecie jest waga, inaczej ilość będzie zła.",
+                style = Type.body, color = palette.text,
+            )
+            ActionButton("Zostaw cenę", { open.askingWeight = false }, Modifier.fillMaxWidth(), ButtonKind.SECONDARY)
+            ActionButton("Włącz wagę", {
+                open.askingWeight = false
+                readWeight(open, article, true)
+            }, Modifier.fillMaxWidth())
+        }
+    }
+
+    /** Wielopak: bez odpowiedzi nie da się wpisać ilości, bo 3 sztuki i 3 czteropaki to co innego. */
+    @Composable
+    private fun AskUnit(open: Counting) {
+        val size = open.multipack ?: return
+        val choose = { pieces: Boolean ->
+            open.pieces = pieces
+            open.asking = false
+        }
+        OnKeys {
+            when {
+                it.isEnter -> choose(open.pieces)
+                it.digit() == 1 -> choose(true)
+                it.digit() == 2 -> choose(false)
+                else -> return@OnKeys false
+            }
+            true
+        }
+        Sheet(open.line.name, { counting = null }, open.line.brand) {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Already(open)
+                Text("Co liczysz?", style = Type.quantity, color = palette.text)
+                BigOption("Pojedyncze sztuki", "Każda sztuka osobno, wyjęta z $size-paka", open.pieces) { choose(true) }
+                BigOption("Całe $size-paki", "1 paczka = $size sztuki razem".takeIf { size in 2..4 } ?: "1 paczka = $size sztuk razem", !open.pieces) { choose(false) }
+            }
+        }
+    }
+
+    @Composable
+    private fun BigOption(title: String, note: String, scanned: Boolean, onClick: () -> Unit) {
+        val front = if (scanned) palette.onPrimary else palette.text
+        Column(
+            Modifier.fillMaxWidth().clip(Rounded).background(if (scanned) palette.primary else palette.muted)
+                .clickable(role = Role.Button, onClick = onClick).heightIn(min = 84.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+        ) {
+            Text(title, style = Type.quantity, color = front)
+            Text(note, style = Type.body, color = front)
+            if (scanned) Text("Ten kod zeskanowano", style = Type.small, color = front)
+        }
+    }
+
+    /** Ponowny skan: ile tego artykułu już jest na liście, w każdej jednostce osobno. */
+    @Composable
+    private fun Already(open: Counting) {
+        val before = list.ofArticle(open.line.itm8)
+        if (before.isEmpty()) return
+        val (back, front) = palette.tones.getValue(Tone.WARN)
+        Column(Modifier.fillMaxWidth().clip(Rounded).background(back).padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Text("Już na liście", style = Type.strong, color = front)
+            Text(before.joinToString(" + ") { amount(it, open) }, style = Type.number, color = front)
+        }
+    }
+
+    private fun amount(line: ProtocolLine, open: Counting): String {
+        val size = open.packSize
+        return when {
+            line.converted && line.numerator == 1 -> "${showNumber(line.entered)} szt."
+            line.converted -> "${showNumber(line.entered)} × ${showRatio(line.numerator, line.denominator)}"
+            size != null -> "${showNumber(line.entered)} × $size-pak"
+            else -> "${showNumber(line.entered)} ${open.article?.let(::saleUnit).orEmpty()}".trim()
         }
     }
 
@@ -431,21 +532,33 @@ class ListScreen(private val app: AppState, private val list: ProtocolStore) : S
         }
     }
 
-    /** Ile już jest na liście i ile będzie po dodaniu. */
+    /** Ile będzie razem po dodaniu i ile to w drugiej jednostce. */
     @Composable
     private fun Total(open: Counting) {
         val (numerator, denominator) = open.ratio()
         val typed = open.entry.value ?: BigDecimal.ZERO
         val before = if (open.edited != null) BigDecimal.ZERO else list.enteredOf(open.line.copy(numerator = numerator, denominator = denominator))
-        val parts = buildList {
-            if (before.signum() != 0) add("Na liście jest ${showNumber(before)}, razem będzie ${showNumber(before + typed)}")
-            if (numerator != denominator && typed.isPositive()) {
-                add("w Mercalys ${showNumber(ProtocolLine.convert(before + typed, numerator, denominator))}")
-            }
+        if (typed > MAX) {
+            Text("Najwyżej ${showNumber(MAX)}.", style = Type.smallStrong, color = palette.danger)
+            return
         }
-        if (typed > MAX) Text("Najwyżej ${showNumber(MAX)}.", style = Type.smallStrong, color = palette.danger)
-        else if (parts.isNotEmpty()) Text(parts.joinToString(", ").replaceFirstChar(Char::uppercase), style = Type.smallStrong, color = palette.text)
+        if (!typed.isPositive()) return
+        val sum = before + typed
+        val size = open.packSize
+        val whole = numerator == denominator
+        val unit = if (size != null && whole) "× $size-pak" else article(open)
+        if (before.signum() != 0) {
+            Text("${showNumber(before)} + ${showNumber(typed)} = ${showNumber(sum)} $unit", style = Type.quantity, color = palette.text)
+        }
+        // W Mercalys jednostką jest wielopak: 1 sztuka z czteropaka to 0,25.
+        if (!whole) {
+            Text("${showNumber(sum)} $unit to ${showNumber(ProtocolLine.convert(sum, numerator, denominator))} w Mercalys", style = Type.strong, color = palette.text)
+        } else if (size != null) {
+            Text("${showNumber(sum)} × $size-pak to razem ${showNumber(sum * BigDecimal(size))} szt.", style = Type.strong, color = palette.text)
+        }
     }
+
+    private fun article(open: Counting) = open.article?.let(::saleUnit).orEmpty().ifEmpty { "szt." }
 
     @Composable
     private fun Rename(value: String) {

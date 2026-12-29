@@ -92,6 +92,9 @@ static class Win
     }
 
     /// <summary>Pierwsze pasujące okno albo zero (WinExist).</summary>
+    /// <summary>Ile razy dłużej czekamy na okna (powolny komputer, #SLOW w makrze); 1 = zwykły komputer.</summary>
+    public static volatile int Slow = 1;
+
     public static IntPtr Find(string title)
     {
         var list = List(title);
@@ -104,7 +107,7 @@ static class Win
     /// <summary>WinWait: czeka na okno; zero po limicie.</summary>
     public static IntPtr Wait(string title, int timeoutMs, Action<int>? pause = null)
     {
-        var deadline = Environment.TickCount + timeoutMs;
+        var deadline = Environment.TickCount + timeoutMs * Slow;
         while (true)
         {
             var hwnd = Find(title);
@@ -119,7 +122,7 @@ static class Win
     /// <summary>WinWaitClose: true, gdy okno zniknęło w limicie.</summary>
     public static bool WaitClose(IntPtr hwnd, int timeoutMs, Action<int>? pause = null)
     {
-        var deadline = Environment.TickCount + timeoutMs;
+        var deadline = Environment.TickCount + timeoutMs * Slow;
         while (Exists(hwnd))
         {
             if (Environment.TickCount - deadline >= 0)
@@ -319,19 +322,25 @@ static class Win
         hwnd = UiDialog.Window(hwnd);
         // Zawieszone okno (Acrobat w trakcie otwierania kolejnego PDF-a) nie odbiera komunikatów, a BringWindowToTop
         // i ShowWindow czekają na nie bez końca: makro stawało razem z nim.
-        if (!Responds(hwnd))
-            return false;
+        var deadline = Environment.TickCount + timeoutMs * Slow;
+        while (!Responds(hwnd))
+        {
+            // Na powolnym komputerze okno zacina się na chwilę przy każdym otwarciu, więc dostaje czas do limitu.
+            if (Slow == 1 || !IsWindow(hwnd) || Environment.TickCount - deadline >= 0)
+                return false;
+            Thread.Sleep(100);
+        }
         if (IsIconic(hwnd))
             ShowWindowAsync(hwnd, SW_RESTORE);
-        var deadline = Environment.TickCount + timeoutMs;
         var attempt = 0;
         while (true)
         {
             if (GetForegroundWindow() == hwnd)
                 return true;
-            if (!Responds(hwnd))
+            if (Responds(hwnd))
+                ForceForeground(hwnd, attempt++);
+            else if (Slow == 1 || !IsWindow(hwnd))
                 return false;
-            ForceForeground(hwnd, attempt++);
             if (Environment.TickCount - deadline >= 0)
                 return GetForegroundWindow() == hwnd;
             Thread.Sleep(50);
@@ -416,7 +425,7 @@ static class Win
     /// </summary>
     public static bool Responds(IntPtr hwnd, uint timeoutMs = 1000) =>
         IsWindow(hwnd) && !IsHungAppWindow(hwnd)
-        && SendMessageTimeout(hwnd, WM_NULL, IntPtr.Zero, IntPtr.Zero, SMTO_ABORTIFHUNG, timeoutMs, out _) != IntPtr.Zero;
+        && SendMessageTimeout(hwnd, WM_NULL, IntPtr.Zero, IntPtr.Zero, SMTO_ABORTIFHUNG, timeoutMs * (uint)Slow, out _) != IntPtr.Zero;
 
     /// <summary>Kończy program okna (ostatnia deska ratunku, gdy okno się zawiesiło albo nie chce się zamknąć).</summary>
     public static bool KillProcess(IntPtr hwnd)

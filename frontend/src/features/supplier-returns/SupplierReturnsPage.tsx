@@ -5,16 +5,18 @@ import {
   FileSpreadsheetIcon,
   FileTextIcon,
   LinkIcon,
+  ListChecksIcon,
   PackageXIcon,
   PrinterIcon,
   SparklesIcon,
   Trash2Icon,
+  Undo2Icon,
   UnlinkIcon,
   XIcon,
 } from 'lucide-react'
 import { toast } from 'sonner'
 
-import { TextareaField } from '@/components/form'
+import { SelectField, TextareaField } from '@/components/form'
 import { FullPageMessage } from '@/components/FullPageMessage'
 import { HowTo, HowToButton } from '@/components/HowTo'
 import { LoadingPanel } from '@/components/LoadingPanel'
@@ -23,7 +25,9 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { parseQuantity, quantityText } from '@/features/assistant/quantity'
 import { SupplierPicker } from '@/features/documents/SupplierPicker'
 import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
 import { usePdfColumnsDialog } from '@/features/collectors/PdfColumnsDialog'
@@ -33,6 +37,9 @@ import type {
   SupplierReturnCandidates,
   SupplierReturnDetails,
   SupplierReturnDocument,
+  SupplierReturnInvoice,
+  SupplierReturnLineState,
+  SupplierReturnMatch,
   SupplierReturnRowAmount,
   SupplierReturnStatus,
   SupplierReturnSummary,
@@ -51,6 +58,7 @@ import {
   useSupplierReturns,
   type AttachPart,
 } from './api'
+import { PositionsDialog } from './PositionsDialog'
 
 const HINT = 'supplier-returns'
 const dateTime = new Intl.DateTimeFormat('pl-PL', { dateStyle: 'short', timeStyle: 'short' })
@@ -65,7 +73,7 @@ type Filter = 'otwarte' | 'wszystkie' | SupplierReturnStatus
 
 /**
  * Zwroty do dostawcy: listy z kolektora (protokół „Zwrot do dostawcy”) albo z Protokołów, prowadzone stanami do
- * rozliczenia, z bonem dostawy, bonem korekty i korektą z KSeF. Korekty aplikacja podpina sama po artykułach.
+ * rozliczenia. Zwrot rozliczają ilości z korekt z KSeF; korekty i ich bony aplikacja podpina sama, a resztę ręcznie.
  */
 export function SupplierReturnsPage() {
   const store = useCurrentStore()
@@ -89,6 +97,7 @@ function Returns({ storeId }: { storeId: string }) {
   const returns = useSupplierReturns(storeId)
   const [params, setParams] = useSearchParams()
   const filter = (params.get('stan') as Filter | null) ?? 'otwarte'
+  const [shown, setShown] = useState<{ filter: Filter; id: string } | null>(null)
 
   if (returns.isPending) return <LoadingPanel className="h-72 rounded-xl" />
   if (returns.isError) {
@@ -100,12 +109,15 @@ function Returns({ storeId }: { storeId: string }) {
       />
     )
   }
-  const visible = returns.data.filter((item) =>
-    filter === 'wszystkie' ? true : filter === 'otwarte' ? isOpen(item.status) : item.status === filter,
-  )
+  const inFilter = (item: SupplierReturnSummary) =>
+    filter === 'wszystkie' ? true : filter === 'otwarte' ? isOpen(item.status) : item.status === filter
+  // Oglądany zwrot zostaje na ekranie, gdy poprawka zmieni mu stan (np. ostatnia korekta go rozliczy).
+  const visible = returns.data.filter((item) => inFilter(item) || (shown?.filter === filter && shown.id === item.id))
   const picked = params.get('zwrot')
   // Zwrot spoza wybranego stanu się nie otwiera: lista po lewej i szczegóły pokazują ten sam filtr.
   const selected = picked && visible.some((item) => item.id === picked) ? picked : (visible[0]?.id ?? null)
+
+  if (selected && (shown?.filter !== filter || shown.id !== selected)) setShown({ filter, id: selected })
 
   // Wszystkie zmiany adresu w jednym wywołaniu: dwa wywołania pod rząd biorą ten sam stary adres, więc drugie
   // kasowało pierwsze (filtr stanu nie działał, bo zaraz po nim czyściło się „zwrot”).
@@ -133,7 +145,8 @@ function Returns({ storeId }: { storeId: string }) {
         steps={[
           'Zeskanuj towar na kolektorze w „Protokołach” i w Danych z kolektorów wybierz „Zwrot do dostawcy”. Albo wpisz go w Protokołach i wybierz „Zwrot do dostawcy” w „Wytwórz”.',
           'Sprawdź dostawcę (podpowiada go ostatnia dostawa artykułów) i podepnij bony dostaw, z którymi towar przyjechał: przy każdym bonie widać, które artykuły zwrotu na nim są, więc gdy przyszły różnymi dostawami, zaznacz kilka bonów.',
-          'Zmieniaj stan, gdy zgłosisz zwrot i gdy dostawca odpowie. Korektę z raportu dokumentów albo z KSeF aplikacja podepnie sama, gdy pojawi się z tymi artykułami.',
+          'Zmieniaj stan, gdy zgłosisz zwrot i gdy dostawca odpowie. Korektę z KSeF aplikacja podepnie sama, razem z jej bonem korekty i bonami dostaw, których dotyczy.',
+          'Zwrot jest rozliczony dopiero, gdy korekty obejmują całą ilość każdego artykułu. Przy brakach widać, na ile sztuk nie ma jeszcze korekty. Ilość do zwrotu poprawisz w tabeli.',
         ]}
       />
       <div className="flex flex-wrap gap-1.5">
@@ -332,6 +345,8 @@ function ReturnDetails({ storeId, id, onRemoved }: { storeId: string; id: string
           </div>
         </div>
 
+        <SettlementSummary details={details.data} />
+
         <Attachments storeId={storeId} details={details.data} />
 
         <TextareaField
@@ -349,7 +364,7 @@ function ReturnDetails({ storeId, id, onRemoved }: { storeId: string; id: string
         />
       </Card>
 
-      <ReturnRows details={details.data} />
+      <ReturnRows storeId={storeId} details={details.data} />
 
       {events.length > 0 && (
         <Card className="grid gap-2 p-4">
@@ -401,13 +416,74 @@ function ReturnDetails({ storeId, id, onRemoved }: { storeId: string; id: string
 const PARTS: { part: AttachPart; label: string; add: string; empty: string }[] = [
   { part: 'delivery', label: 'Bony dostawy', add: 'Dodaj bon', empty: 'Z którymi dostawami towar przyjechał' },
   {
+    part: 'invoice',
+    label: 'Korekty z KSeF',
+    add: 'Dodaj korektę',
+    empty: 'Faktury korygujące od dostawcy. To one rozliczają zwrot.',
+  },
+  {
     part: 'correction',
     label: 'Bony korekty',
-    add: 'Dodaj korektę',
+    add: 'Dodaj bon korekty',
     empty: 'Korekta od dostawcy albo błędu sklepu z raportu dokumentów',
   },
-  { part: 'invoice', label: 'Korekty z KSeF', add: 'Dodaj korektę', empty: 'Faktury korygujące od dostawcy' },
 ]
+
+const SETTLED = 'bg-emerald-200 text-emerald-950 dark:bg-emerald-900/70 dark:text-emerald-100'
+const LACKING = 'bg-amber-200 text-amber-950 dark:bg-amber-900/70 dark:text-amber-100'
+
+/** Korekty podpięte do zwrotu, z których liczy się rozliczenie. */
+const hasCorrections = ({ summary }: SupplierReturnDetails) =>
+  summary.invoices.length > 0 || summary.corrections.length > 0
+
+/** Ile dostawca już rozliczył: z korekt z KSeF, a gdy ich tu nie ma, z bonów korekt. */
+const creditedOf = (line: SupplierReturnLineState, ksefRequired: boolean) =>
+  ksefRequired ? line.credited : line.onNotes
+
+/** „PIWO: 5 z 10, brakuje 5” dla artykułów bez pełnej korekty; na zielono, gdy korekty obejmują cały zwrot. */
+function SettlementSummary({ details }: { details: SupplierReturnDetails }) {
+  if (!hasCorrections(details)) return null
+  const active = details.lines
+    .map((line, row) => ({ line, name: details.items.rows[row]?.name ?? '' }))
+    .filter(({ line }) => line.quantity > 0)
+  if (active.length === 0) return null
+  const lacking = active.filter(({ line }) => !line.settled)
+  const source = details.ksefRequired ? 'korekty z KSeF' : 'bony korekty'
+  if (lacking.length === 0) {
+    return (
+      <p className={cn('rounded-lg px-3 py-2.5 text-sm font-medium', SETTLED)}>
+        <CheckIcon aria-hidden className="mr-1.5 inline size-4 align-[-0.2em]" />
+        Cały zwrot rozliczony: {source} obejmują pełną ilość każdego artykułu.
+      </p>
+    )
+  }
+  return (
+    <div className={cn('grid gap-2 rounded-lg px-3 py-2.5 text-sm', LACKING)}>
+      <p className="font-medium">
+        Rozliczone artykuły: {active.length - lacking.length} z {active.length}. Brakuje korekty na:
+      </p>
+      <ul className="grid max-h-60 gap-1 overflow-y-auto">
+        {lacking.map(({ line, name }) => {
+          const credited = creditedOf(line, details.ksefRequired)
+          return (
+            <li key={line.id} className="flex flex-wrap items-baseline gap-x-2">
+              <span className="font-semibold tabular-nums">{quantity.format(line.missing)} ×</span>
+              <span className="min-w-0">{name}</span>
+              <span className="tabular-nums">
+                {credited > 0
+                  ? `(na korekcie ${quantity.format(credited)} z ${quantity.format(line.quantity)})`
+                  : '(cała ilość)'}
+              </span>
+              {details.ksefRequired && line.onNotes > credited && (
+                <span>Na bonie korekty jest {quantity.format(line.onNotes)}, czeka na korektę z KSeF.</span>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
 
 /** Nazwy artykułów zwrotu z numerów wierszy, w kolejności zwrotu. */
 const namesOf = (rows: number[], names: string[]) => [...rows].sort((a, b) => a - b).map((row) => names[row] ?? '')
@@ -422,8 +498,10 @@ function Attachments({ storeId, details }: { storeId: string; details: SupplierR
   const actions = useSupplierReturnActions(storeId)
   const [picking, setPicking] = useState<AttachPart | null>(null)
   const candidates = useSupplierReturnCandidates(storeId, summary.id, picking !== null)
+  const [linking, setLinking] = useState<SupplierReturnInvoice | null>(null)
   const names = details.items.rows.map((row) => row.name)
-  const rowsOf = new Map(details.matches.map((match) => [match.id, match.rows]))
+  const activeRows = details.lines.flatMap((line, row) => (line.quantity > 0 ? [row] : []))
+  const matchOf = new Map(details.matches.map((match) => [match.id, match]))
   const fail = (fallback: string) => (error: unknown) => toast.error(errorMessage(error, fallback))
 
   const attach = (documentId: string) =>
@@ -464,8 +542,8 @@ function Attachments({ storeId, details }: { storeId: string; details: SupplierR
       {PARTS.map(({ part, label, add, empty }) => {
         const documents = part === 'delivery' ? summary.deliveries : part === 'correction' ? summary.corrections : []
         const invoices = part === 'invoice' ? summary.invoices : []
-        const covered = new Set(documents.flatMap((document) => rowsOf.get(document.id) ?? []))
-        const uncovered = names.map((_, row) => row).filter((row) => !covered.has(row))
+        const covered = new Set(documents.flatMap((document) => matchOf.get(document.id)?.rows ?? []))
+        const uncovered = activeRows.filter((row) => !covered.has(row))
         const attached = documents.length > 0 || invoices.length > 0
         return (
           <div key={part} className="grid content-start gap-2 rounded-lg border p-3">
@@ -474,7 +552,11 @@ function Attachments({ storeId, details }: { storeId: string; details: SupplierR
               <div key={document.id} className="flex items-start gap-2">
                 <div className="grid min-w-0 flex-1 gap-1">
                   <DocumentLink document={document} />
-                  <MatchedNames rows={rowsOf.get(document.id) ?? []} names={names} />
+                  {part === 'delivery' ? (
+                    <MatchedNames rows={matchOf.get(document.id)?.rows ?? []} names={names} all={activeRows.length} />
+                  ) : (
+                    <CreditedRows match={matchOf.get(document.id)} details={details} />
+                  )}
                 </div>
                 <Button
                   size="icon-sm"
@@ -498,7 +580,8 @@ function Attachments({ storeId, details }: { storeId: string; details: SupplierR
                       {invoice.netAmount != null && ` · ${money.format(invoice.netAmount)} zł netto`}
                     </span>
                   </span>
-                  <MatchedNames rows={rowsOf.get(invoice.id) ?? []} names={names} />
+                  <CreditedRows match={matchOf.get(invoice.id)} details={details} />
+                  <InvoiceLinking match={matchOf.get(invoice.id)} onOpen={() => setLinking(invoice)} />
                 </div>
                 <Button
                   size="icon-sm"
@@ -526,10 +609,9 @@ function Attachments({ storeId, details }: { storeId: string; details: SupplierR
               </div>
             ))}
             {!attached && <span className="text-xs text-muted-foreground">{empty}</span>}
-            {part !== 'invoice' && documents.length > 0 && uncovered.length > 0 && (
+            {part === 'delivery' && documents.length > 0 && uncovered.length > 0 && (
               <p className="rounded-md bg-amber-200 px-2 py-1 text-xs text-amber-950 dark:bg-amber-900/70 dark:text-amber-100">
-                Nie ma na żadnym {part === 'delivery' ? 'bonie' : 'bonie korekty'}:{' '}
-                {namesOf(uncovered, names).join(', ')}
+                Nie ma na żadnym bonie: {namesOf(uncovered, names).join(', ')}
               </p>
             )}
             <div className="flex flex-wrap gap-1.5">
@@ -541,6 +623,7 @@ function Attachments({ storeId, details }: { storeId: string; details: SupplierR
           </div>
         )
       })}
+      <PositionsDialog storeId={storeId} details={details} invoice={linking} onClose={() => setLinking(null)} />
       <Dialog open={picking !== null} onOpenChange={(open) => !open && setPicking(null)}>
         <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
@@ -592,15 +675,73 @@ function Attachments({ storeId, details }: { storeId: string; details: SupplierR
 }
 
 /** „Piwo, Masło” (artykuły zwrotu na dokumencie); pusto, gdy nie ma żadnego. */
-function MatchedNames({ rows, names }: { rows: number[]; names: string[] }) {
+function MatchedNames({ rows, names, all }: { rows: number[]; names: string[]; all: number }) {
   if (rows.length === 0) {
     return <span className="text-xs text-muted-foreground">Bez artykułów zwrotu</span>
   }
   return (
     <span className="text-xs text-emerald-800 dark:text-emerald-300">
       <CheckIcon aria-hidden className="mr-1 inline size-3.5 align-[-0.15em]" />
-      {rows.length === names.length ? 'Wszystkie artykuły zwrotu' : namesOf(rows, names).join(', ')}
+      {rows.length === all ? 'Wszystkie artykuły zwrotu' : namesOf(rows, names).join(', ')}
     </span>
+  )
+}
+
+/**
+ * Artykuły zwrotu na korekcie z ilością, jaką dostawca na niej rozliczył: „rozlicza cały zwrot” albo „5 z 10”. Bez
+ * artykułów mówi dlaczego (korekta jeszcze nie pobrana albo o czym innym).
+ */
+function CreditedRows({ match, details }: { match: SupplierReturnMatch | undefined; details: SupplierReturnDetails }) {
+  if (match && !match.readable) {
+    return (
+      <span className="text-xs text-amber-800 dark:text-amber-300">
+        Nie da się jeszcze odczytać ilości: korekta nie jest pobrana z KSeF.
+      </span>
+    )
+  }
+  if (!match || match.amounts.length === 0) {
+    return <span className="text-xs text-muted-foreground">Bez artykułów zwrotu</span>
+  }
+  return (
+    <ul className="grid gap-1.5 text-xs">
+      {match.amounts.map((amount) => {
+        const line = details.lines[amount.row]
+        const credited = amount.quantity == null ? null : Math.max(-amount.quantity, 0)
+        const whole = credited != null && line != null && credited >= line.quantity
+        return (
+          <li key={amount.row} className="grid justify-items-start gap-0.5">
+            <span>{details.items.rows[amount.row]?.name}</span>
+            <span className={cn('rounded px-1.5 py-0.5 font-medium tabular-nums', whole ? SETTLED : LACKING)}>
+              {credited == null
+                ? 'bez ilości na korekcie'
+                : credited === 0
+                  ? 'zmiana samej ceny, bez zwrotu'
+                  : whole
+                    ? `${quantity.format(credited)} z ${quantity.format(line.quantity)}, rozlicza cały zwrot`
+                    : `${quantity.format(credited)} z ${quantity.format(line?.quantity ?? 0)}, tylko część zwrotu`}
+            </span>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+/** Wejście do ręcznego łączenia pozycji korekty; wyraźne, gdy na korekcie są zwroty spoza listy. */
+function InvoiceLinking({ match, onOpen }: { match: SupplierReturnMatch | undefined; onOpen: () => void }) {
+  const unlinked = match?.unlinkedPositions ?? 0
+  return (
+    <div className="grid justify-items-start gap-1">
+      {unlinked > 0 && (
+        <span className="text-xs text-amber-800 dark:text-amber-300">
+          Pozycje korekty bez artykułu ze zwrotu: {unlinked}
+        </span>
+      )}
+      <Button size="sm" variant={unlinked > 0 || match?.readable === false ? 'outline' : 'ghost'} onClick={onOpen}>
+        <ListChecksIcon aria-hidden />
+        {unlinked > 0 ? 'Połącz pozycje' : 'Pozycje korekty'}
+      </Button>
+    </div>
   )
 }
 
@@ -615,7 +756,10 @@ function CandidateList({
   busy: boolean
   onToggle: (id: string, attached: boolean) => void
 }) {
-  const names = candidates.lines.map((line) => line.name)
+  // Numer wiersza zwrotu, bo na liście nie ma artykułów, których już nie oddajemy.
+  const names: string[] = []
+  candidates.lines.forEach((line) => (names[line.row] = line.name))
+  const [article, setArticle] = useState<number | null>(null)
   const rows =
     part === 'invoice'
       ? candidates.invoices.map((item) => ({
@@ -648,6 +792,7 @@ function CandidateList({
   }
   const covered = new Set(rows.filter((row) => row.attached).flatMap((row) => row.matched))
   const uncovered = candidates.lines.map((line) => line.row).filter((row) => !covered.has(row))
+  const visible = article === null ? rows : rows.filter((row) => row.matched.includes(article))
   return (
     <div className="grid gap-2">
       {part !== 'invoice' && covered.size > 0 && (
@@ -664,8 +809,28 @@ function CandidateList({
             : `Jeszcze bez bonu: ${namesOf(uncovered, names).join(', ')}`}
         </p>
       )}
-      <ul className="max-h-[60vh] divide-y overflow-y-auto rounded-lg border" data-drag-select="off">
-        {rows.map((row) => {
+      {candidates.lines.length > 1 && (
+        <SelectField
+          label="Pokaż dokumenty z artykułem"
+          value={article === null ? 'all' : String(article)}
+          options={[
+            { value: 'all', label: 'Wszystkie artykuły zwrotu' },
+            ...candidates.lines.map((line) => ({
+              value: String(line.row),
+              label: `${line.name} (${rows.filter((row) => row.matched.includes(line.row)).length})`,
+            })),
+          ]}
+          onChange={(value) => setArticle(value === 'all' || value === '' ? null : Number(value))}
+        />
+      )}
+      {visible.length === 0 && (
+        <p className="py-6 text-center text-sm text-muted-foreground">Nie ma dokumentów z tym artykułem.</p>
+      )}
+      <ul
+        className={cn('max-h-[50vh] divide-y overflow-y-auto rounded-lg border', visible.length === 0 && 'hidden')}
+        data-drag-select="off"
+      >
+        {visible.map((row) => {
           const missing = candidates.lines.map((line) => line.row).filter((index) => !row.matched.includes(index))
           // Bon, który dokłada artykuły jeszcze bez bonu, wyróżniony, żeby od razu było widać, który dobrać.
           const adds = !row.attached && row.matched.some((index) => !covered.has(index))
@@ -765,6 +930,8 @@ function CandidateAmounts({
             <span className="text-right whitespace-nowrap">
               {amount.quantity == null ? (
                 <span className="text-muted-foreground">jest</span>
+              ) : amount.quantity === 0 ? (
+                <span className="text-muted-foreground">sama cena</span>
               ) : (
                 <span
                   className={cn(
@@ -810,8 +977,97 @@ function DocumentLink({ document }: { document: SupplierReturnDocument }) {
 /** Krótka etykieta dokumentu przy artykule: „9993”, „WZ0001”, „KSeF”. */
 type RowDocument = { id: string; label: string; title: string; kind: 'delivery' | 'correction' | 'invoice' }
 
-function ReturnRows({ details }: { details: SupplierReturnDetails }) {
+/** Ilość do oddania, poprawiana w tabeli: Enter albo wyjście z pola zapisuje, Esc cofa. */
+function QuantityCell({
+  name,
+  line,
+  busy,
+  onSave,
+}: {
+  name: string
+  line: SupplierReturnLineState
+  busy: boolean
+  onSave: (quantity: number, failed: () => void) => void
+}) {
+  const [text, setText] = useState(quantityText(line.quantity))
+  const parsed = /^0([.,]0*)?$/.test(text.trim()) ? 0 : parseQuantity(text, 5)
+  const commit = () => {
+    if (parsed === null) {
+      toast.error('Podaj ilość od 0 do 99999, najwyżej 3 miejsca po przecinku')
+      setText(quantityText(line.quantity))
+    } else if (parsed !== line.quantity) {
+      onSave(parsed, () => setText(quantityText(line.quantity)))
+    }
+  }
+  return (
+    <Input
+      aria-label={`Ilość do zwrotu: ${name}`}
+      aria-invalid={parsed === null || undefined}
+      inputMode="decimal"
+      autoComplete="off"
+      disabled={busy}
+      value={text}
+      onChange={(event) => setText(event.target.value)}
+      onFocus={(event) => event.currentTarget.select()}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') event.currentTarget.blur()
+        if (event.key === 'Escape') setText(quantityText(line.quantity))
+      }}
+      className="ml-auto w-20 text-right text-base font-semibold tabular-nums md:text-base"
+    />
+  )
+}
+
+/** Ile artykułu jest na korektach: „całość”, „5 z 10, brakuje 5” albo że korekty jeszcze nie ma. */
+function SettlementBadge({ line, ksefRequired }: { line: SupplierReturnLineState; ksefRequired: boolean }) {
+  const credited = creditedOf(line, ksefRequired)
+  if (line.settled) {
+    const extra = credited - line.quantity
+    return (
+      <Badge className={cn('tabular-nums', SETTLED)}>
+        <CheckIcon aria-hidden />
+        rozliczony cały: {quantity.format(credited)} z {quantity.format(line.quantity)}
+        {extra > 0 && `, o ${quantity.format(extra)} za dużo`}
+      </Badge>
+    )
+  }
+  return (
+    <span className="grid justify-items-start gap-1">
+      <Badge className={cn('tabular-nums', LACKING)}>
+        {credited > 0
+          ? `${quantity.format(credited)} z ${quantity.format(line.quantity)}, brakuje ${quantity.format(line.missing)}`
+          : `brakuje korekty na ${quantity.format(line.missing)}`}
+      </Badge>
+      {ksefRequired && line.onNotes > credited && (
+        <span className="text-xs text-muted-foreground tabular-nums">
+          na bonie korekty {quantity.format(line.onNotes)}
+        </span>
+      )}
+    </span>
+  )
+}
+
+function ReturnRows({ storeId, details }: { storeId: string; details: SupplierReturnDetails }) {
   const { items, summary } = details
+  const actions = useSupplierReturnActions(storeId)
+  const setQuantity = (line: SupplierReturnLineState, name: string, value: number, failed?: () => void) =>
+    actions.quantity.mutate(
+      { id: summary.id, lineId: line.id, quantity: value },
+      {
+        onSuccess: () => {
+          if (value === 0) {
+            toast.success(`Nie oddajemy: ${name}`, {
+              action: { label: 'Przywróć', onClick: () => setQuantity(line, name, line.quantity) },
+            })
+          }
+        },
+        onError: (error) => {
+          failed?.()
+          toast.error(errorMessage(error, 'Nie udało się zmienić ilości'))
+        },
+      },
+    )
   const rowsOf = new Map(details.matches.map((match) => [match.id, match.rows]))
   const documents: RowDocument[] = [
     ...summary.deliveries.map((document) => ({
@@ -834,6 +1090,7 @@ function ReturnRows({ details }: { details: SupplierReturnDetails }) {
     })),
   ]
   const showDocuments = documents.length > 0
+  const showSettlement = hasCorrections(details)
   const onRow = (row: number) => documents.filter((document) => rowsOf.get(document.id)?.includes(row))
   return (
     <Card className="gap-0 overflow-hidden p-0">
@@ -847,20 +1104,22 @@ function ReturnRows({ details }: { details: SupplierReturnDetails }) {
             {showDocuments && <TableHead>Na dokumentach</TableHead>}
             <TableHead className="text-right">Zakup netto</TableHead>
             <TableHead className="text-right">Zakup × ilość</TableHead>
-            <TableHead className="text-right">Ilość</TableHead>
+            <TableHead className="text-right">Ilość do zwrotu</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {items.rows.map((row, index) => {
             const found = showDocuments ? onRow(index) : []
             const delivered = found.some((document) => document.kind === 'delivery')
+            const line = details.lines[index]
+            const excluded = line.quantity === 0
             return (
-              <TableRow key={`${row.itm8}-${index}`}>
+              <TableRow key={line.id} className={cn(excluded && 'text-muted-foreground')}>
                 <TableCell className="tabular-nums">{row.itm8.replace(/^0+/, '')}</TableCell>
                 <TableCell className="tabular-nums">{row.ean}</TableCell>
                 <TableCell className="min-w-56 whitespace-normal">
                   <span className="flex items-center gap-1.5">
-                    <span className="font-medium">{row.name}</span>
+                    <span className={cn('font-medium', excluded && 'line-through')}>{row.name}</span>
                     {row.known ? (
                       <ArticleStatsButton article={{ itm8: row.itm8, name: row.name }} />
                     ) : (
@@ -869,6 +1128,12 @@ function ReturnRows({ details }: { details: SupplierReturnDetails }) {
                       </Badge>
                     )}
                   </span>
+                  {showSettlement &&
+                    (excluded ? (
+                      <span className="text-xs">nie oddajemy</span>
+                    ) : (
+                      <SettlementBadge line={line} ksefRequired={details.ksefRequired} />
+                    ))}
                 </TableCell>
                 <TableCell>{row.brand}</TableCell>
                 {showDocuments && (
@@ -881,14 +1146,13 @@ function ReturnRows({ details }: { details: SupplierReturnDetails }) {
                           variant={document.kind === 'delivery' ? 'outline' : undefined}
                           className={cn(
                             'tabular-nums',
-                            document.kind !== 'delivery' &&
-                              'bg-emerald-200 text-emerald-950 dark:bg-emerald-900/70 dark:text-emerald-100',
+                            document.kind !== 'delivery' && (line.settled ? SETTLED : LACKING),
                           )}
                         >
                           {document.kind === 'delivery' ? `bon ${document.label}` : document.label}
                         </Badge>
                       ))}
-                      {summary.deliveries.length > 0 && !delivered && (
+                      {summary.deliveries.length > 0 && !delivered && !excluded && (
                         <Badge className="bg-amber-200 text-amber-950 dark:bg-amber-900/70 dark:text-amber-100">
                           bez bonu dostawy
                         </Badge>
@@ -902,8 +1166,33 @@ function ReturnRows({ details }: { details: SupplierReturnDetails }) {
                 <TableCell className="text-right tabular-nums">
                   {row.purchaseValue == null ? '–' : money.format(row.purchaseValue)}
                 </TableCell>
-                <TableCell className="text-right text-base font-semibold tabular-nums">
-                  {quantity.format(row.quantity)}
+                <TableCell className="text-right">
+                  {excluded ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={actions.quantity.isPending}
+                      onClick={() => setQuantity(line, row.name, line.originalQuantity)}
+                    >
+                      <Undo2Icon aria-hidden />
+                      Przywróć
+                    </Button>
+                  ) : (
+                    <span className="grid gap-0.5">
+                      <QuantityCell
+                        key={line.quantity}
+                        name={row.name}
+                        line={line}
+                        busy={actions.quantity.isPending}
+                        onSave={(value, failed) => setQuantity(line, row.name, value, failed)}
+                      />
+                      {line.quantity !== line.originalQuantity && (
+                        <span className="text-xs text-muted-foreground tabular-nums">
+                          było {quantity.format(line.originalQuantity)}
+                        </span>
+                      )}
+                    </span>
+                  )}
                 </TableCell>
               </TableRow>
             )
@@ -911,7 +1200,7 @@ function ReturnRows({ details }: { details: SupplierReturnDetails }) {
         </TableBody>
         <TableFooter>
           <TableRow>
-            <TableCell colSpan={showDocuments ? 6 : 5}>Razem: {items.rows.length} artykułów</TableCell>
+            <TableCell colSpan={showDocuments ? 6 : 5}>Razem artykułów: {summary.lineCount}</TableCell>
             <TableCell className="text-right tabular-nums">{money.format(items.totalPurchaseValue)}</TableCell>
             <TableCell className="text-right tabular-nums">{quantity.format(items.totalQuantity)}</TableCell>
           </TableRow>

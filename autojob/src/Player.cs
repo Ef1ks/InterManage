@@ -82,7 +82,8 @@ sealed partial class Player
 
     public Player(App app) => this.app = app;
 
-    static long Tick => Clock.ElapsedMilliseconds;
+    /// <summary>Zegar limitów makra: na powolnym komputerze (#SLOW) idzie wolniej, więc każdy limit trwa dłużej.</summary>
+    static long Tick => Clock.ElapsedMilliseconds / Win.Slow;
 
     public bool IsRemote => RemoteId != "";
 
@@ -112,6 +113,7 @@ sealed partial class Player
         var remote = Regex.Match(macro, @"^#RESULT\|([0-9a-f]{32})\s*$", RegexOptions.Multiline | RegexOptions.IgnoreCase);
         RemoteId = remote.Success ? remote.Groups[1].Value : "";
         RemoteFinished = false;
+        Win.Slow = SlowFactor(macro);
         UiTrace.Clear();
         MacroCollected = new Collected();
         StepsTotal = Regex.Matches(macro, @"^[ \t]*#STEP\|",RegexOptions.Multiline | RegexOptions.IgnoreCase).Count;
@@ -141,6 +143,22 @@ sealed partial class Player
             PartMode = false;
             CleanupCom();
         }
+    }
+
+    /// <summary>
+    /// #SLOW|n: na tym komputerze czekanie na okna, strony i pliki oraz przerwy SLEEP trwają n razy dłużej. Serwer dopisuje
+    /// to do makr komputera oznaczonego jako powolny; makra ze schowka biorą ostatnią wartość z makra od serwera.
+    /// </summary>
+    int SlowFactor(string macro)
+    {
+        var line = Regex.Match(macro, @"^[ \t]*#SLOW\|(\d{1,2})[ \t]*\r?$", RegexOptions.Multiline | RegexOptions.IgnoreCase);
+        var saved = App.Setting("SlowFactor");
+        if (!line.Success && RemoteId == "")
+            return Ahk.IsInteger(saved) ? Math.Max(1, Math.Min(10, Ahk.Int(saved))) : 1;
+        var factor = line.Success ? Math.Max(1, Math.Min(10, Ahk.Int(line.Groups[1].Value))) : 1;
+        if (RemoteId != "" && saved != factor.ToString() && !(saved == "" && factor == 1))
+            App.SaveSetting("SlowFactor", factor.ToString());
+        return factor;
     }
 
     static void CleanupCom()
@@ -616,7 +634,7 @@ sealed partial class Player
                     break;
                 case "SLEEP":
                     if (parts.Count >= 2)
-                        Pause(parts.I(2));
+                        Pause(parts.I(2) * Win.Slow);
                     break;
                 case "WEBCLICK":
                 case "WEBCHECK":
@@ -786,7 +804,7 @@ sealed partial class Player
                                 ctx.ExcelMatch = parts.Count >= 4 ? parts.P(4) : "";
                                 return LaneSuspend(ctx, index, report);
                             }
-                            problem = "Excel nie otworzył skoroszytu tego raportu w ciągu " + Math.Round(timeout / 1000.0) + " s.";
+                            problem = "Excel nie otworzył skoroszytu tego raportu w ciągu " + Math.Round(timeout * Win.Slow / 1000.0) + " s.";
                         }
                         else
                         {
@@ -1139,6 +1157,27 @@ sealed partial class Player
                     if (WebValue(parts.P(2), parts.P(3), parts.P(4), parts.I(6, 3000), out _) != "")
                     {
                         if (!JumpTo(parts.P(5)))
+                            return "";
+                        continue;
+                    }
+                    break;
+                case "WEBIFENABLED":
+                    // WEBIFENABLED|okno|pole|etykieta|limit w ms: pole da się zmienić = dalej, zablokowane = przeskok do LABEL|etykieta.
+                    // Pole, którego nie ma na stronie, to błąd, a nie blokada.
+                    if (parts.Count < 4)
+                    {
+                        MacroBox(report + "Linia WEBIFENABLED wymaga okna, pola i etykiety.", "Błąd makra", MessageBoxIcon.Warning);
+                        return "";
+                    }
+                    problem = WebEnabled(parts.P(2), parts.P(3), parts.I(5, 3000), out var enabled);
+                    if (problem != "")
+                    {
+                        MacroBox(report + StopAt(problem), "Błąd makra", MessageBoxIcon.Warning);
+                        return "";
+                    }
+                    if (!enabled)
+                    {
+                        if (!JumpTo(parts.P(4)))
                             return "";
                         continue;
                     }

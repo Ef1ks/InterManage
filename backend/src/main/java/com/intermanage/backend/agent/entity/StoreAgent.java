@@ -82,6 +82,10 @@ public class StoreAgent {
     @Column(name = "paused_at")
     private Instant pausedAt;
 
+    /** Powolny komputer (np. maszyna wirtualna): makra czekają na nim dłużej ({@code SlowComputer}). */
+    @Column(nullable = false)
+    private boolean slow;
+
     protected StoreAgent() {
     }
 
@@ -115,6 +119,10 @@ public class StoreAgent {
     public void unpause() {
         pausedAt = null;
         pausedBy = null;
+    }
+
+    public void markSlow(boolean value) {
+        slow = value;
     }
 
     public UUID getId() {
@@ -171,6 +179,10 @@ public class StoreAgent {
 
     public boolean isPaused() {
         return pausedAt != null;
+    }
+
+    public boolean isSlow() {
+        return slow;
     }
 
     public Instant getDeletedAt() {

@@ -107,6 +107,14 @@ public class SupplierReturnController {
         return service.setNote(storeId, id, request);
     }
 
+    /** Poprawia ilość artykułu do oddania; 0 = nie oddajemy. */
+    @PutMapping("/{id}/lines/{lineId}/quantity")
+    public SupplierReturnDtos.Details quantity(@PathVariable UUID storeId, @PathVariable UUID id,
+            @PathVariable UUID lineId, @Valid @RequestBody SupplierReturnDtos.QuantityRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return service.setQuantity(storeId, id, lineId, request, principal.getId());
+    }
+
     /** Podpina bon dostawy (PZ) albo bon korekty (WZ, PK); zwrot może mieć ich kilka. */
     @PostMapping("/{id}/documents")
     public SupplierReturnDtos.Details attachDocument(@PathVariable UUID storeId, @PathVariable UUID id,
@@ -131,6 +139,21 @@ public class SupplierReturnController {
     public SupplierReturnDtos.Details detachInvoice(@PathVariable UUID storeId, @PathVariable UUID id,
             @PathVariable UUID invoiceId, @AuthenticationPrincipal AppUserPrincipal principal) {
         return service.detachInvoice(storeId, id, invoiceId, principal.getId());
+    }
+
+    /** Pozycje podpiętej korekty z KSeF do połączenia z artykułami zwrotu. */
+    @GetMapping("/{id}/invoices/{invoiceId}/positions")
+    public List<SupplierReturnDtos.InvoicePosition> positions(@PathVariable UUID storeId, @PathVariable UUID id,
+            @PathVariable UUID invoiceId) {
+        return service.positions(storeId, id, invoiceId);
+    }
+
+    /** Łączy pozycję korekty z artykułem zwrotu albo ją rozłącza. */
+    @PutMapping("/{id}/invoices/{invoiceId}/positions")
+    public SupplierReturnDtos.Details linkPosition(@PathVariable UUID storeId, @PathVariable UUID id,
+            @PathVariable UUID invoiceId, @Valid @RequestBody SupplierReturnDtos.PositionRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return service.linkPosition(storeId, id, invoiceId, request, principal.getId());
     }
 
     @GetMapping("/{id}/xlsx")

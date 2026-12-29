@@ -10,6 +10,17 @@ Strona `/inwentaryzacja` (menu Magazyn i dane, od 2026-12-27, V329): trwająca i
 - **Ilość 0 wolno wpisać.** Mercalys i tak zeruje wszystko, czego nie ujęto.
 - **Bez otwartej inwentury plik czeka**, a kolektor pokazuje dlaczego. Po wpisaniu numeru nic nie rusza samo: „Wgraj do Mercalys” klika człowiek.
 
+## Stany i różnice (V330, 2026-12-29)
+
+- **Dzień zatrzymania stanów** (`stock_date`) wpisuje się na stronie. Policzone porównujemy ze stanem z **pierwszego raportu kartoteki wygenerowanego tego dnia**; liczenie wieczorem po zamknięciu = wybrać jutro. Do tego czasu liczy się stan z ostatniego raportu („Stany tymczasowe z …”), potem stany są zapisane w bazie i nowsze raporty ich nie zmieniają („Stany zatrzymane z …”).
+- **Bez raportu z tego dnia** zatrzymuje pierwszy późniejszy, a strona ostrzega, z którego jest dnia. „Zatrzymaj na obecnych” zatrzymuje od razu. „Zakończ” też zatrzymuje, a ponowne otwarcie takie stany odpina.
+- **Zmiana dnia** odpina zatrzymane stany, ale ich nie usuwa: powrót do tego dnia je przywraca.
+- **Liczą się tylko listy wgrane do Mercalys**; o niewgranych strona ostrzega.
+- **Niepoliczony = policzono 0.** Niepoliczony ze stanem 0 nie pokazuje się nigdzie. Wartość różnicy jest w cenach zakupu netto z chwili zatrzymania.
+- **4-pak = 1, pojedyncza sztuka = 0,25** (multikody Mercalys): tak idzie do pliku i tak liczą się różnice.
+- Kod: `InventorySnapshotService` (nasłuchuje `ProductImportService.CatalogImported`), `store_inventory_snapshots` i `store_inventory_stocks` (artykuły z nazwą, ceną i nomenklaturą z chwili zatrzymania), `component/InventoryComparison` (filtry, sumy, nomenklatury), `InventoryComparisonPdf`.
+- API: `GET .../{id}/articles` (`scope`, `difference`, `minimum` + `measure`, `nomenclatures`, `search`, `sort`), `.../articles/pdf` z tymi samymi filtrami (A4 pionowo), `.../nomenclatures`, `POST .../{id}/freeze` (EDIT).
+
 ## Serwer
 
 - Moduł `inventory`: `store_inventories` (V329, `StoreInventory`), `StoreInventoryService`, API `/api/stores/{storeId}/inventories`. Odczyt `INVENTORY:VIEW`, wpisanie numeru, zmiana i zakończenie `INVENTORY:EDIT`.
@@ -24,7 +35,7 @@ Strona `/inwentaryzacja` (menu Magazyn i dane, od 2026-12-27, V329): trwająca i
 - **Znacznik pliku** (`InventoryFile.station`): losowe `IM……` w nazwie, po nim makro znajduje wiersz w historii przenośnego.
 - Numer, którego Mercalys nie zna, nie wypełnia daty: makro kończy z opisem i niczego nie wczytuje.
 - Otwarte okno Przenośnego z tą samą inwenturą jest używane dalej, z inną makro je zamyka.
-- Po wczytaniu makro celowo zostaje w historii przenośnego: następna lista rusza od razu. Z otwartej historii wychodzi następne makro na tym komputerze, na swoim początku (`PortableHistory`, patrz `agent-sklepu.md`).
+- Po wczytaniu makro celowo zostaje w historii przenośnego: następna lista rusza od razu. Z otwartej historii wychodzi każde inne makro na swoim początku, także ze schowka (`PortableHistory`, patrz `agent-sklepu.md`).
 - W sklepie działa jedno makro inwentaryzacji naraz, także gdy są dwa komputery.
 - Wczytanie z wydrukiem działa na Mercalys (10024, 2026-12-28).
 
@@ -33,12 +44,15 @@ Strona `/inwentaryzacja` (menu Magazyn i dane, od 2026-12-27, V329): trwająca i
 Ten sam tryb ma kolektor na Androidzie, tylko bez pytania na podstawce (tam zawsze „Wgraj”): `kolektor-android.md`.
 
 - **Tryb inwentaryzacji:** Menu albo Ustawienia, osobno na każdym kolektorze, zostaje po restarcie. Zielony nagłówek „INWENTARYZACJA 48”, tylko listy do liczenia; bez skanowania cen, promocji, cenówek, dat i protokołów. Zwykłe listy są schowane i wracają po wyłączeniu (z pytaniem).
-- Na podstawce jedno pytanie „Wgrać inwentaryzację?”, potem wydruk: 1 kopia, 2 kopie, bez wydruku, tylko plik. Kolektor odzywa się potem tylko przy błędzie.
+- **Bez „1/skan”, kody 24 z potwierdzeniem** (1.21.0, Android 1.1.0): w trybie inwentaryzacji „1/skan” („Skan = 1 sztuka”) znika i nie działa, nawet gdy jest włączone na zwykłych listach. Przełączenie kodów 24 z ceny na wagę pyta o zgodę (domyślnie „Zostaw cenę”), powrót do ceny nie. Na starym kolektorze przełącznik dotyczy wszystkich następnych skanów i wraca do ceny przy zmianie trybu, na Androidzie tylko otwartego artykułu.
+- **„JUŻ NA LIŚCIE: 5 szt.”** (1.21.0, Android 1.1.0): ponowny skan pokazuje to na żółto na każdej otwartej liście, a wpisana ilość się dodaje („5 + 3 = 8 szt.”).
+- **„Co liczysz?”** przy artykule z wielopakiem: „Pojedyncze sztuki” albo „Całe 4-paki”, zaznaczona jest jednostka zeskanowanego kodu. Pod ilością „3 szt. = 0,75 w Mercalys”.
+- Na podstawce jedno pytanie „Wgrać inwentaryzację?”, potem wydruk: 1 kopia, 2 kopie, bez wydruku, tylko plik. Po wysłaniu (od 1.21.0) „Inwentaryzacja wysłana” z pytaniem „Usuń z kolektora / Zostaw”, jak na zwykłych listach; przy błędzie najpierw opis, czego nie wczytano. Na Androidzie zamiast okna jest pasek na otwartej liście z „Usuń z kolektora”.
 - Wysłana lista jest zablokowana: następny skan zakłada nową. Znika sama po 2 h.
 - W zwykłym trybie „Wyślij i zrób… → Inwentaryzacja” pyta o wydruk tak samo.
 - Protokół: `/status` zwraca `inventory=48 nazwa`, lista idzie z `output=inventory` i `print=0|1|2` (bez `print` = tylko plik), odpowiedź `macro=ok|opis`.
 
 ## Strona
 
-- Front `features/store-inventory` (`features/inventory` to starsza Lista towarów). Zakładka Listy: skąd, kto, kiedy, ile artykułów, stan makra. Zakładka Artykuły: suma z list i na których listach jest artykuł.
+- Front `features/store-inventory` (`features/inventory` to starsza Lista towarów). Zakładka Listy: skąd, kto, kiedy, ile artykułów, stan makra. Zakładka Różnice: stan, policzono, różnica w ilości i w zł zakupu, na których listach jest artykuł; filtry Policzone / Niepoliczone / Wszystkie, Niezgodne / Brakuje / Nadwyżka / Zgodne, „Różnica co najmniej” w zł albo w ilości (w obie strony), nomenklatura. Filtry są w adresie, wydruk ma dokładnie to, co wybrane. Zakładka Nomenklatury: rejony i rodziny z liczbą policzonych i niepoliczonych, brakiem, nadwyżką i wynikiem z policzonych; klik pokazuje artykuły.
 - Okno wydruku `LoadInventoryDialog` jest wspólne z Kolektory → Inwentaryzacje i z „Zrób teraz” we Wprowadzaniu danych i Danych z kolektorów (`InventoryDialog`). „Na przyszłość” odkłada plik, „Tylko plik” zapisuje go bez makra.

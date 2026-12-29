@@ -782,6 +782,34 @@ sealed partial class Player
         }
     }
 
+    /// <summary>Czy pole da się zmienić; na odblokowanie (strona w trakcie wczytywania) czeka do limitu. "" = pole jest na stronie.</summary>
+    string WebEnabled(string title, string field, int timeoutMs, out bool enabled)
+    {
+        enabled = false;
+        var deadline = Tick + timeoutMs;
+        var found = false;
+        while (true)
+        {
+            foreach (var hwnd in Win.List(title))
+            {
+                foreach (var item in Html.FindElements(Html.Documents(hwnd), field))
+                {
+                    if (!(Html.PageLoaded(item.Doc) && Html.IsShown(item.Element)))
+                        continue;
+                    found = true;
+                    if (!Html.IsLocked(item.Element))
+                    {
+                        enabled = true;
+                        return "";
+                    }
+                }
+            }
+            if (Tick >= deadline)
+                return found ? "" : "Nie ma pola \"" + field + "\" w oknie \"" + title + "\".";
+            Pause(100);
+        }
+    }
+
     /// <summary>
     /// Czeka na element i tekst na tej samej stronie: po przeładowaniu stara strona ma jeszcze stare wiersze. Liczba w tekście
     /// musi stać osobno: 10851 nie pasuje do 108510. Kilka tekstów po średniku: wystarczy jeden z nich.

@@ -20,7 +20,8 @@ import jakarta.persistence.Table;
 
 /**
  * Bon podpięty do zwrotu: bon dostawy (PZ), z którą przyjechała część towaru, albo bon korekty (WZ, PK). Zwrot może
- * mieć ich kilka. Odpięcie usuwa powiązanie; zostaje po nim wpis w historii zwrotu, z którego da się je przywrócić.
+ * mieć ich kilka. Odpięcie to znacznik:
+ * odpiętego automat nie podpina z powrotem, a ponowne podpięcie go zdejmuje.
  */
 @Entity
 @Table(name = "supplier_return_documents")
@@ -46,11 +47,18 @@ public class SupplierReturnDocument {
     private Role role;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "created_by", updatable = false)
+    @JoinColumn(name = "created_by")
     private AppUser createdBy;
 
-    @Column(name = "created_at", nullable = false, updatable = false)
+    @Column(name = "created_at", nullable = false)
     private Instant createdAt;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "removed_by")
+    private AppUser removedBy;
+
+    @Column(name = "removed_at")
+    private Instant removedAt;
 
     protected SupplierReturnDocument() {
     }
@@ -61,6 +69,19 @@ public class SupplierReturnDocument {
         this.role = role;
         this.createdBy = createdBy;
         this.createdAt = Instant.now();
+    }
+
+    public void remove(AppUser by) {
+        removedAt = Instant.now();
+        removedBy = by;
+    }
+
+    /** Podpięcie z powrotem odpiętego: na końcu listy, od osoby, która podpina teraz. */
+    public void restore(AppUser by) {
+        removedAt = null;
+        removedBy = null;
+        createdBy = by;
+        createdAt = Instant.now();
     }
 
     public UUID getId() {

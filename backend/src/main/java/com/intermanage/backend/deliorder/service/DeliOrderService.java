@@ -381,6 +381,18 @@ public class DeliOrderService {
         return deliOrderMapper.toResponse(order);
     }
 
+    /** Dostawca oznacza odczytane zamówienie z powrotem jako nieodczytane, np. gdy ma się nim zająć ktoś inny. */
+    @Transactional
+    public DeliOrderResponse markUnread(UUID storeId, UUID orderId) {
+        DeliOrder order = loadIncoming(storeId, orderId);
+        ensureActive(order);
+        if (!order.getStatus().isOpen()) {
+            throw ApiException.conflict("Zamówienie jest już zrealizowane - nie można oznaczyć go jako nieodczytane");
+        }
+        order.markUnread();
+        return deliOrderMapper.toResponse(order);
+    }
+
     /**
      * Zmiana daty dostawy niezrealizowanego zamówienia, np. po pomyłce przy składaniu. Zamawiający zmienia ją
      * z Podglądem, dostawca z Edycją.

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   CheckCheckIcon,
+  MailIcon,
   MergeIcon,
   PencilIcon,
   PlusIcon,
@@ -19,7 +20,14 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { useCan, useMe } from '@/features/auth/api'
 import { AddOrderItemsDialog } from '@/features/deli-order/AddOrderItemsDialog'
-import { useCorrectOrder, useDeleteOrder, useMarkOrderRead, useOrder, useOrders } from '@/features/deli-order/api'
+import {
+  useCorrectOrder,
+  useDeleteOrder,
+  useMarkOrderRead,
+  useMarkOrderUnread,
+  useOrder,
+  useOrders,
+} from '@/features/deli-order/api'
 import { DeliveryDateDialog } from '@/features/deli-order/DeliveryDateDialog'
 import { FulfillOrderDialog } from '@/features/deli-order/FulfillOrderDialog'
 import { groupItems } from '@/features/deli-order/group-items'
@@ -100,6 +108,19 @@ function OrderView({ storeId, order }: { storeId: string; order: DeliOrder }) {
   }, [incoming, order.status, deleted, replaced, markRead])
   const { remove, restore } = useDeleteOrder(storeId, order.id)
   const navigate = useNavigate()
+  const unread = useMarkOrderUnread(storeId)
+  // Wracamy na listę, a to wejście nie odczytuje już zamówienia: inaczej od razu znów byłoby odczytane.
+  const markUnread = () => {
+    readRequested.current = true
+    unread.mutate(order.id, {
+      onSuccess: () => {
+        toast.success('Zamówienie oznaczone jako nieodczytane')
+        navigate(deliPaths.incoming)
+      },
+      onError: (error) =>
+        toast.error(error instanceof ApiError ? error.message : 'Nie udało się oznaczyć jako nieodczytane'),
+    })
+  }
   // Wpisane poprawki na tle bieżących ilości: pozycja dopisana w międzyczasie startuje od swojej ilości.
   const [edits, setEdits] = useState<Record<string, string>>({})
   const draft: Record<string, string> = {
@@ -220,6 +241,12 @@ function OrderView({ storeId, order }: { storeId: string; order: DeliOrder }) {
         <div className="flex flex-wrap gap-2">
           <OrderDownloads storeId={storeId} orderId={order.id} />
           <OrderPrintMenu storeId={storeId} orderId={order.id} />
+          {incoming && active && order.status === 'READ' && (
+            <Button variant="outline" size="xl" loading={unread.isPending} onClick={markUnread}>
+              <MailIcon />
+              Oznacz jako nieodczytane
+            </Button>
+          )}
           {editable && (
             <>
               {changed.length > 0 && (
