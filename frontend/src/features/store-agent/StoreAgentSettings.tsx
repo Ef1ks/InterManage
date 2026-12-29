@@ -312,7 +312,7 @@ export function StoreAgentSettings({ storeId }: { storeId: string }) {
                   </label>
                   <label
                     className="flex items-center justify-between gap-2"
-                    title="Dla komputera, który się zacina, np. maszyny wirtualnej: makra czekają na okna, strony i pliki do 3 razy dłużej"
+                    title="Dla komputera, który się zacina, np. maszyny wirtualnej: makra czekają na okna, strony i pliki do 3 razy dłużej i ruszają też wtedy, gdy zgłasza zablokowany ekran"
                   >
                     Powolny komputer
                     <Switch

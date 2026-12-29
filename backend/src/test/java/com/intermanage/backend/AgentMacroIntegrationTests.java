@@ -2218,6 +2218,29 @@ class AgentMacroIntegrationTests {
                 .andExpect(jsonPath("$.timeoutMinutes").value(120));
     }
 
+    /** Powolny komputer dostaje makro mimo zgłoszonej blokady ekranu, ale dopiero z ARetilo, które jej nie sprawdza. */
+    @Test
+    void slowComputerRunsMacrosWithLockedScreen() throws Exception {
+        String deliveryId = uploadDelivery();
+        String zdalny = addAgent("Zdalny");
+        String id = agentId("Zdalny");
+        setSlow(id, true);
+        jdbc.update("update store_agents set last_version = '1.22.0' where id = ?::uuid", id);
+        poll(zdalny, 900, true, true);
+        String job = JsonPath.read(collect(deliveryId).andExpect(jsonPath("$.status").value("QUEUED"))
+                .andReturn().getResponse().getContentAsString(), "$.id");
+
+        jdbc.update("update store_agents set last_version = '1.23.0' where id = ?::uuid", id);
+        poll(zdalny, 900, true, true).andExpect(jsonPath("$.offer.id").value(job))
+                .andExpect(jsonPath("$.offer.ignoreLock").value(true));
+        cancel(job);
+
+        // Zwykły komputer z zablokowanym ekranem dalej makra nie dostaje.
+        setSlow(id, false);
+        poll(zdalny, 900, true, true);
+        collect(deliveryId).andExpect(jsonPath("$.status").value("QUEUED"));
+    }
+
     private void setSlow(String agentId, boolean slow) throws Exception {
         mvc.perform(put("/api/stores/" + storeId + "/agents/" + agentId + "/slow").cookie(owner).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"slow\":" + slow + "}"))

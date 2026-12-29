@@ -345,7 +345,7 @@ internal sealed class RemoteMacros : IDisposable
             if (left <= TimeSpan.Zero) return true;
             form.Countdown((int)Math.Ceiling(left.TotalSeconds));
             await Task.Delay(100, cancel).ConfigureAwait(false);
-            if (form.Cancelled || Locked) return false;
+            if (form.Cancelled || Locked && !offer.IgnoreLock) return false;
         }
     }
 

@@ -401,9 +401,10 @@ public class AgentMacroService {
                 : jobs.findByIdAndStoreId(afterJobId, storeId).map(AgentMacroJob::getAgentId)
                         .flatMap(agents::findById)
                         .filter(agent -> agent.getDeletedAt() == null && !agent.isPaused())
+                        .filter(agent -> states.get(agent.getId()).map(state -> SlowComputer.state(agent, state))
+                                .filter(state -> state.fresh(now) && state.playerRunning() && !state.locked())
+                                .isPresent())
                         .map(StoreAgent::getId)
-                        .filter(id -> states.get(id).filter(state -> state.fresh(now) && state.playerRunning()
-                                && !state.locked()).isPresent())
                         .orElse(null);
         return create(storeId, AgentMacroKind.DATA_UPDATE, title, macro, PRODUCT_CODES_REFERENCE, 1, target, null);
     }
@@ -660,7 +661,8 @@ public class AgentMacroService {
         return eligible(storeId, chosen == null).stream()
                 .filter(agent -> chosen == null || chosen.equals(agent.getId()))
                 .filter(agent -> !taken.contains(agent.getId()) && !agentTooOld(agent, kind))
-                .anyMatch(agent -> unavailable(states.get(agent.getId()).orElse(null), now, kind) == null);
+                .anyMatch(agent -> unavailable(SlowComputer.state(agent, states.get(agent.getId()).orElse(null)), now,
+                        kind) == null);
     }
 
     /**
@@ -671,6 +673,7 @@ public class AgentMacroService {
     public boolean anyComputerOn(UUID storeId) {
         Instant now = Instant.now();
         return eligible(storeId, false).stream().anyMatch(agent -> states.get(agent.getId())
+                .map(state -> SlowComputer.state(agent, state))
                 .filter(state -> state.fresh(now) && state.playerRunning() && !state.locked()).isPresent());
     }
 
@@ -1174,7 +1177,8 @@ public class AgentMacroService {
             return new AgentMacroApi.PollResponse(null);
         }
         return new AgentMacroApi.PollResponse(new AgentMacroApi.Offer(offered.getId(), offered.getTitle(),
-                requestedBy(offered), COUNTDOWN_SECONDS, preferredOnly(offered)));
+                requestedBy(offered), COUNTDOWN_SECONDS, preferredOnly(offered),
+                agents.findById(agent.agentId()).map(SlowComputer::ignoresLock).orElse(false)));
     }
 
     /** Pracownik przy komputerze anulował odliczanie: zlecenie idzie do kolejnego komputera. */
@@ -1418,7 +1422,7 @@ public class AgentMacroService {
                     || (job.getTargetAgentId() != null && !job.getTargetAgentId().equals(agent.getId()))) {
                 continue;
             }
-            AgentMachineStates.State state = states.forOffer(agent.getId()).orElse(null);
+            AgentMachineStates.State state = SlowComputer.state(agent, states.forOffer(agent.getId()).orElse(null));
             String reason = taken.contains(agent.getId()) ? "trwa inne makro"
                     : agentTooOld(agent, job.getKind()) ? "potrzebny ARetilo " + MarketMacro.AGENT_VERSION + " albo nowszy"
                     : unavailableFor(job, state, now);
@@ -1538,7 +1542,7 @@ public class AgentMacroService {
     }
 
     private AgentMacroApi.Computer computer(StoreAgent agent, String runningTitle, Instant now) {
-        AgentMachineStates.State state = states.forOffer(agent.getId()).orElse(null);
+        AgentMachineStates.State state = SlowComputer.state(agent, states.forOffer(agent.getId()).orElse(null));
         String reason = runningTitle != null ? "trwa makro: " + runningTitle : unavailable(state, now, null);
         boolean online = StoreAgentService.online(agent, now);
         return new AgentMacroApi.Computer(agent.getId(), agent.getName(), agent.getMachineName(), online,

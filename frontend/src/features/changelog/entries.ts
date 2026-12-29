@@ -37,7 +37,7 @@ export const CHANGELOG: Release[] = [
         kind: 'added',
         area: 'Aplikacja',
         topic: 'Agent sklepu',
-        text: 'Komputer, który się zacina (np. maszynę wirtualną), możesz oznaczyć przy agencie jako „Powolny komputer”. Makra czekają wtedy na okna, strony i pliki do 3 razy dłużej. Potrzebne jest RetiloDo 1.52.',
+        text: 'Komputer, który się zacina (np. maszynę wirtualną), możesz oznaczyć przy agencie jako „Powolny komputer”. Makra czekają wtedy na okna, strony i pliki do 3 razy dłużej i ruszają na nim także wtedy, gdy zgłasza zablokowany ekran. Potrzebne są RetiloDo 1.52 i ARetilo 1.23.',
       },
       {
         kind: 'changed',
