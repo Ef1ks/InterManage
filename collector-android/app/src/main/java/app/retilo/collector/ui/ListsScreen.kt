@@ -32,6 +32,7 @@ import app.retilo.collector.core.Match
 import app.retilo.collector.core.ProtocolLine
 import app.retilo.collector.core.ProtocolLists
 import app.retilo.collector.core.ProtocolStore
+import app.retilo.collector.core.TransferStore
 import app.retilo.collector.core.isDigits
 import app.retilo.collector.core.isPositive
 import app.retilo.collector.core.showMoney
@@ -47,7 +48,7 @@ private fun state(list: ProtocolStore, hub: Hub): Pair<String, Tone>? = when {
     list.waiting.isNotEmpty() -> (if (hub.sync.online) "Wysyłam…" else "Czeka na Wi-Fi") to Tone.INFO
     list.unsent -> (if (list.nothingSent) "Do wysłania" else "Zmiany do wysłania") to Tone.WARN
     list.lastResult?.problem == true -> "Sprawdź wynik" to Tone.DANGER
-    list.sentAt != null && list.locked -> "Inwentaryzacja wysłana" to Tone.OK
+    list.sentAt != null && list.locked -> (if (list.transferred) "MM wysłana" else "Inwentaryzacja wysłana") to Tone.OK
     list.sentAt != null -> "Wysłana ${showWhen(list.sentAt!!, hub)}" to Tone.OK
     else -> null
 }
@@ -244,7 +245,10 @@ class ListScreen(private val app: AppState, private val list: ProtocolStore) : S
     private fun edit(line: ProtocolLine, known: Article? = null) {
         if (list.locked) {
             hub.feedback.error()
-            app.snack = Snack("Lista poszła już jako inwentaryzacja. Złą ilość popraw w Mercalys.")
+            app.snack = Snack(
+                if (list.transferred) "Lista poszła już jako MM. Ilość poprawisz w retilo: Zakupy, MM między sklepami."
+                else "Lista poszła już jako inwentaryzacja. Złą ilość popraw w Mercalys.",
+            )
             return
         }
         val article = known ?: runCatching { hub.catalog?.byNumber(line.itm8) }.getOrNull()
@@ -309,7 +313,7 @@ class ListScreen(private val app: AppState, private val list: ProtocolStore) : S
             bottom = {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (list.locked) {
-                        ActionButton("Licz dalej na nowej liście", { after = "" }, Modifier.weight(1f), icon = Icons.Plus)
+                        ActionButton(if (list.transferred) "Skanuj na nową listę" else "Licz dalej na nowej liście", { after = "" }, Modifier.weight(1f), icon = Icons.Plus)
                     } else {
                         ActionButton("Szukaj", { app.open(FindScreen(app, "Dodaj do listy", ::found)) }, Modifier.weight(1f), ButtonKind.SECONDARY, Icons.Search)
                         ActionButton(if (list.inventory) "Wgraj" else "Wyślij", { sending = true }, Modifier.weight(1f), icon = Icons.Send, enabled = list.unsent)
@@ -340,7 +344,7 @@ class ListScreen(private val app: AppState, private val list: ProtocolStore) : S
         renaming?.let { Rename(it) }
     }
 
-    /** Wysłanej inwentaryzacji nie da się dopisać: dalsze liczenie idzie na nową listę. */
+    /** Do wysłanej inwentaryzacji i MM nie da się dopisać: dalszy towar idzie na nową listę. */
     @Composable
     private fun Next(code: String) {
         val go = {
@@ -354,7 +358,8 @@ class ListScreen(private val app: AppState, private val list: ProtocolStore) : S
         OnKeys { if (it.isEnter) { go(); true } else false }
         Sheet("Założyć nową listę?", { after = null }) {
             Text(
-                "Ta poszła już jako inwentaryzacja. Mercalys wczytuje ją raz, a dopisany towar policzyłby się podwójnie.",
+                if (list.transferred) "Ta poszła już jako MM i drugi sklep ją przelicza. Dalszy towar będzie osobną MM."
+                else "Ta poszła już jako inwentaryzacja. Mercalys wczytuje ją raz, a dopisany towar policzyłby się podwójnie.",
                 style = Type.body, color = palette.text,
             )
             ActionButton("Nowa lista", { go() }, Modifier.fillMaxWidth(), icon = Icons.Plus)
@@ -603,8 +608,10 @@ fun SendSheet(app: AppState, lists: List<ProtocolStore>, onClose: () -> Unit) {
     val step = remember { mutableStateOf(if (onlyCounting) ListOutputs.INVENTORY else "") }
     val hub = app.hub
     val many = lists.size > 1
+    val stores = hub.settings.transferStores
+    var target by remember { mutableStateOf<TransferStore?>(null) }
     fun send(output: String, print: String) {
-        val done = app.save { for (list in lists) list.prepareSend(output, print, hub.now()) }
+        val done = app.save { for (list in lists) list.prepareSend(output, print, hub.now(), target) }
         if (done) {
             hub.feedback.ok()
             hub.sync.request()
@@ -642,6 +649,21 @@ fun SendSheet(app: AppState, lists: List<ProtocolStore>, onClose: () -> Unit) {
             else "Inwentura ${hub.settings.inventory}.",
         ) { send(ListOutputs.INVENTORY, listOf("1", "2", "0", "")[it]) }
         "protocol" -> OptionSheet("Jaki protokół?", ListOutputs.PROTOCOLS.map { it to "" }, { step.value = "" }) { step.value = "${it + 1}" }
+        ListOutputs.TRANSFER -> {
+            val chosen = target
+            if (chosen == null) OptionSheet(
+                "Na jaki sklep?", stores.map { it.label to "" }, { step.value = "protocol" },
+                if (stores.isEmpty()) "Nie ma sklepu z tym samym NIP-em, na który można zrobić MM. Na nowym kolektorze lista pojawi się po połączeniu z retilo."
+                else if (many) "Z każdej listy osobna MM." else "",
+            ) { target = stores[it] }
+            else OptionSheet(
+                "MM na ${chosen.label}",
+                listOf("Drukuj 1 kopię" to "", "Drukuj 2 kopie" to "", "Bez wydruku" to ""),
+                { target = null },
+                "Komputer sklepu utworzy MM w Mercalys, a drugi sklep od razu zobaczy ją do przeliczenia. " +
+                    "Potem nic już do ${if (many) "list" else "listy"} nie dopiszesz.",
+            ) { send(ListOutputs.TRANSFER, listOf("1", "2", "0")[it]) }
+        }
         else -> OptionSheet(
             ListOutputs.PROTOCOLS[at.toInt() - 1],
             listOf(

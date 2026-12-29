@@ -150,9 +150,9 @@ class StoreProtocolIntegrationTests {
                 Integer.class, storeId)).isOne();
     }
 
-    /** Każdy rodzaj, EAN z zerami na początku i minus: w pliku to samo co z Wprowadzania danych. */
+    /** Każdy rodzaj, EAN z zerami na początku i minus: w pliku to samo co z Wprowadzania danych (MM robi się osobno). */
     @ParameterizedTest
-    @EnumSource(ProtocolKind.class)
+    @EnumSource(value = ProtocolKind.class, mode = EnumSource.Mode.EXCLUDE, names = "TRANSFER")
     void fileIsTheSameAsFromDataEntry(ProtocolKind kind) throws Exception {
         jdbc.update("update products set ean = '0000040123455' where store_id = ?::uuid and itm8 = ?", storeId, CAKE);
         jdbc.update("""

@@ -12,11 +12,14 @@ namespace Intermanage.Collector
     internal partial class MainForm
     {
         private enum CalendarFor { Start, DefaultEnd, LineEnd }
-        private enum AskFor { None, SendProtocol, OutputKind, ProtocolKind, ProtocolPrint, SendInventory, InventoryPrint,
+        private enum AskFor { None, SendProtocol, OutputKind, ProtocolKind, TransferTarget, ProtocolPrint, SendInventory, InventoryPrint,
             SendPromo, DeleteProtocol, DeletePromo, Problem }
 
         /// <summary>Protokół wybrany przed pytaniem o wydruk (numer pliku PROTO, 1-6).</summary>
         private string askedProtocol = "";
+        /// <summary>Sklep wybrany dla MM; przy innych protokołach null.</summary>
+        private TransferStore askedStore;
+        private List<TransferStore> askedStores = new List<TransferStore>();
 
         /// <summary>
         /// Odpowiedzi na pytanie o wydruk: liczba kopii dla serwera (0 = bez wydruku), pusta = sam plik, bez
@@ -397,8 +400,10 @@ namespace Intermanage.Collector
             }
             if (list.Locked)
             {
-                Dialog.Info("Lista „" + list.Title + "” poszła już jako inwentaryzacja i drugi raz jej nie wyślę, bo towar "
-                    + "policzyłby się podwójnie. Wczytanie ponowisz w retilo: Kolektory, Inwentaryzacje.", "Listy");
+                Dialog.Info("Lista „" + list.Title + "” poszła już jako " + list.LockedAs + " i drugi raz jej nie wyślę, bo "
+                    + "towar policzyłby się podwójnie. " + (list.LockedAs == "MM"
+                        ? "Resztę zrobisz w retilo: Zakupy, MM między sklepami."
+                        : "Wczytanie ponowisz w retilo: Kolektory, Inwentaryzacje."), "Listy");
                 FocusInput();
                 return;
             }
@@ -770,13 +775,28 @@ namespace Intermanage.Collector
                     case AskFor.InventoryPrint:
                         if (!last)
                         {
-                            Send(lists, ListOutputs.Inventory, PrintCopies[option]);
+                            Send(lists, ListOutputs.Inventory, PrintCopies[option], null);
                         }
                         break;
                     case AskFor.ProtocolKind:
                         if (!last)
                         {
-                            AskProtocolPrint(lists, (option + 1).ToString(CultureInfo.InvariantCulture));
+                            string protocol = (option + 1).ToString(CultureInfo.InvariantCulture);
+                            if (protocol == ListOutputs.Transfer)
+                            {
+                                AskTransferTarget(lists);
+                            }
+                            else
+                            {
+                                AskProtocolPrint(lists, protocol, null);
+                            }
+                            return;
+                        }
+                        break;
+                    case AskFor.TransferTarget:
+                        if (!last)
+                        {
+                            AskProtocolPrint(lists, ListOutputs.Transfer, askedStores[option]);
                             return;
                         }
                         break;
@@ -784,7 +804,7 @@ namespace Intermanage.Collector
                         // Ostatnia „Wróć”: nic nie idzie, pytanie o wysyłkę wróci za chwilę.
                         if (!last)
                         {
-                            Send(lists, askedProtocol, PrintCopies[option]);
+                            Send(lists, askedProtocol, PrintCopies[option], askedStore);
                         }
                         break;
                     case AskFor.SendPromo:
@@ -857,13 +877,55 @@ namespace Intermanage.Collector
         }
 
         /// <summary>
-        /// Protokół od razu w Mercalys: komputer sklepu tworzy go, wczytuje plik, kończy i drukuje w tylu kopiach.
+        /// MM: na jaki sklep idzie towar. Do wyboru są tylko sklepy z tym samym NIP-em, a wysłana lista się zamyka, bo
+        /// drugi sklep od razu dostaje MM do przeliczenia.
         /// </summary>
-        private void AskProtocolPrint(List<ProtocolStore> lists, string protocol)
+        private void AskTransferTarget(List<ProtocolStore> lists)
+        {
+            Control returnTo = beforeAsk;
+            List<ProtocolStore> open = lists.FindAll(delegate(ProtocolStore list) { return !list.Locked; });
+            askedStores = Settings.TransferStores;
+            if (open.Count == 0 || askedStores.Count == 0)
+            {
+                Dialog.Info(open.Count == 0 ? "Z tej listy była już MM. Druga wydałaby towar podwójnie."
+                    : "Nie ma sklepu z tym samym NIP-em, na który można zrobić MM. Jeśli to nowy kolektor, poczekaj na "
+                        + "podstawce, aż pobierze dane.", "MM");
+                RefreshMode();
+                return;
+            }
+            string[] options = new string[askedStores.Count + 1];
+            string[] notes = new string[options.Length];
+            for (int i = 0; i < askedStores.Count; i++)
+            {
+                options[i] = askedStores[i].Label;
+                notes[i] = "";
+            }
+            options[options.Length - 1] = "Wróć";
+            notes[notes.Length - 1] = "";
+            askedLists = open;
+            ShowAsk(AskFor.TransferTarget, "Na jaki sklep?", open.Count > 1 ? "Z każdej listy osobna MM." : "", options, notes);
+            beforeAsk = returnTo;
+        }
+
+        /// <summary>
+        /// Protokół od razu w Mercalys: komputer sklepu tworzy go, wczytuje plik, kończy i drukuje w tylu kopiach. MM
+        /// zawsze idzie z makrem, więc nie ma „Tylko plik”.
+        /// </summary>
+        private void AskProtocolPrint(List<ProtocolStore> lists, string protocol, TransferStore store)
         {
             Control returnTo = beforeAsk;
             askedLists = lists;
             askedProtocol = protocol;
+            askedStore = store;
+            if (store != null)
+            {
+                ShowAsk(AskFor.ProtocolPrint, "MM na " + store.Label, "Komputer sklepu utworzy MM w Mercalys, a drugi "
+                    + "sklep od razu zobaczy ją do przeliczenia. Potem nic już do listy nie dopiszesz.",
+                    new string[] { "Drukuj 1 kopię", "Drukuj 2 kopie", "Bez wydruku", "Wróć" },
+                    new string[] { "", "", "", "" });
+                beforeAsk = returnTo;
+                return;
+            }
             ShowAsk(AskFor.ProtocolPrint, "Wydrukować protokół?",
                 "Komputer sklepu wprowadzi protokół w Mercalys i go zakończy.",
                 new string[] { "Drukuj 1 kopię", "Drukuj 2 kopie", "Bez wydruku", "Tylko plik", "Wróć" },
@@ -881,7 +943,8 @@ namespace Intermanage.Collector
             List<ProtocolStore> open = lists.FindAll(delegate(ProtocolStore list) { return !list.Locked; });
             if (open.Count == 0)
             {
-                Dialog.Info("Z tej listy była już inwentaryzacja. Druga policzyłaby towar podwójnie.", "Listy");
+                Dialog.Info("Ta lista poszła już jako " + lists[0].LockedAs + ". Druga wysyłka policzyłaby towar podwójnie.",
+                    "Listy");
                 RefreshMode();
                 return;
             }
@@ -895,14 +958,14 @@ namespace Intermanage.Collector
 
         private void Send(List<ProtocolStore> lists, string output)
         {
-            Send(lists, output, "");
+            Send(lists, output, "", null);
         }
 
-        private void Send(List<ProtocolStore> lists, string output, string print)
+        private void Send(List<ProtocolStore> lists, string output, string print, TransferStore store)
         {
             foreach (ProtocolStore list in lists)
             {
-                list.PrepareSend(output, print);
+                list.PrepareSend(output, print, store);
             }
             sync.Request();
         }

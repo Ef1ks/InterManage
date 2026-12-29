@@ -19,6 +19,7 @@
 - Importy raportów (Import raportu produktów, Strona Importu danych, Multikody i lista promocji, Ceny z kasy (pliki TRACEART), Nomenklatura i sprzedaż (V24)): `docs/moduly/importy.md`
 - Zamówienie garmażu: `docs/moduly/zamowienie-garmazu.md`
 - Dokumenty: `docs/moduly/dokumenty.md`
+- MM między sklepami (panel w Zakupach, liczenie w telefonie, różnice, spory): `docs/moduly/mm-miedzy-sklepami.md`
 - Raporty sprzedaży: `docs/moduly/raporty-sprzedazy.md`
 - Magazyn i inwentura (Magazyn i produkty, Weryfikacja inwentury): `docs/moduly/magazyn.md`
 - Inwentaryzacja (trwająca inwentura, tryb kolektora, wczytywanie list do Mercalys): `docs/moduly/inwentaryzacja.md`

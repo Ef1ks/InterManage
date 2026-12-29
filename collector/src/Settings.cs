@@ -197,6 +197,41 @@ namespace Intermanage.Collector
             }
         }
 
+        /// <summary>Wersja listy sklepów do MM; inna w /status = lista do pobrania.</summary>
+        public static string TransferVersion { get { return Value("transferVersion", ""); } }
+
+        /// <summary>Sklepy, na które można zrobić MM (od 1.22.0): z tym samym NIP-em, z ostatniej wymiany z serwerem.</summary>
+        public static List<TransferStore> TransferStores
+        {
+            get
+            {
+                List<TransferStore> stores = new List<TransferStore>();
+                foreach (string text in Value("transferStores", "").Split('|'))
+                {
+                    int space = text.IndexOf(' ');
+                    if (space > 0)
+                    {
+                        stores.Add(new TransferStore(text.Substring(0, space), text.Substring(space + 1)));
+                    }
+                }
+                return stores;
+            }
+        }
+
+        /// <summary>Odpowiedź /transfer-stores: tstores, count, store.N.number|name.</summary>
+        public static void SetTransferStores(string version, Dictionary<string, string> answer)
+        {
+            StringBuilder text = new StringBuilder();
+            for (int i = 1; answer != null && Pairs.Get(answer, "store." + i + ".number").Length > 0; i++)
+            {
+                text.Append(i == 1 ? "" : "|").Append(Pairs.Get(answer, "store." + i + ".number")).Append(' ')
+                    .Append(Pairs.Get(answer, "store." + i + ".name").Replace('|', ' '));
+            }
+            values["transferVersion"] = version;
+            values["transferStores"] = text.ToString();
+            Save();
+        }
+
         /// <summary>Sam numer trwającej inwentury albo pusty tekst.</summary>
         public static string InventoryNumber
         {

@@ -58,6 +58,8 @@ export type TransferNote = {
   sourceDocumentId: string | null
   sourceNumber: string | null
   documentNumber: string | null
+  /** Szkic wycofania MM, której drugi sklep jeszcze nie przeliczył: tylko w całości. */
+  withdrawal: boolean
   warnings: string[]
   lines: TransferNoteLine[]
   queuePosition: number | null
@@ -135,21 +137,31 @@ export function useTransferSource(storeId: string, source: TransferSource) {
   })
 }
 
-export type MovementStatus = 'WAITING' | 'UNDERWAY' | 'RECEIVED' | 'DIFFERENCE' | 'UNISSUED'
-export type MovementLineStatus = 'WAITING' | 'RECEIVED' | 'PARTIAL' | 'MISSING' | 'EXCESS' | 'UNISSUED'
+export type MovementStatus =
+  | 'WAITING'
+  | 'WITHDRAWN'
+  | 'COUNTED'
+  | 'UNDERWAY'
+  | 'RECOUNT'
+  | 'RECEIVED'
+  | 'DIFFERENCE'
+  | 'UNISSUED'
 
+/** Ilości puste = ukryte, bo ten sklep ma dopiero policzyć towar. `counted`: przyjęcie, które jeszcze trwa. */
 export type MovementLine = {
-  itm8: string
+  key: string
   ean: string | null
   name: string | null
-  unit: string | null
-  issued: number
-  received: number
-  difference: number
-  status: MovementLineStatus
+  brand: string | null
+  issued: number | null
+  counted: number | null
+  received: number | null
+  difference: number | null
+  /** WAITING: nikt jeszcze nie policzył tego towaru. */
+  status: 'WAITING' | 'RECEIVED' | 'PARTIAL' | 'MISSING' | 'EXCESS' | 'UNISSUED'
 }
 
-/** MM między sklepami: co wydano i co przyjęto. Bez wydania (`UNISSUED`) jest tylko `receiptId`. */
+/** MM między sklepami: co wydano i co przyjęto (`TransferMovement` w API). */
 export type TransferMovement = {
   noteId: string | null
   documentId: string | null
@@ -161,85 +173,115 @@ export type TransferMovement = {
   toStoreId: string
   toStore: string
   status: MovementStatus
-  receipts: { id: string | null; number: string | null; date: string; by: string | null }[]
-  openReceiptId: string | null
-  explanation: { id: string; description: string; by: string | null; at: string } | null
+  /** Sprzed kontroli ilości: nie trzeba jej liczyć. */
+  legacy: boolean
+  issue: { status: 'WAITING' | 'RUNNING' | 'DONE' | 'FAILED'; failure: string | null } | null
+  count: { by: string | null; at: string } | null
+  dispute: { description: string; by: string | null; outcome: 'CONFIRMED' | 'CORRECTED' | null } | null
+  explanation: { description: string; by: string | null } | null
   lines: MovementLine[]
 }
 
-type IncomingNotes = { waiting: TransferMovement[]; underway: TransferMovement[]; received: TransferMovement[] }
+type TransferBoard = { incoming: TransferMovement[]; outgoing: TransferMovement[] }
 
-/** Jedno id w adresie: MM z aplikacji, dokument z raportu albo samo przyjęcie. */
-export const movementQuery = ({ noteId, documentId, receiptId }: TransferMovement) =>
-  noteId ? `noteId=${noteId}` : documentId ? `documentId=${documentId}` : `receiptId=${receiptId}`
+export const movementKey = ({ noteId, documentId, receiptId }: TransferMovement) =>
+  noteId ?? documentId ?? receiptId ?? ''
 
-const movementBody = ({ noteId, documentId, receiptId }: TransferMovement) =>
-  noteId ? { noteId } : documentId ? { documentId } : { receiptId }
-
-/** Coś się nie zgadza i nikt tego nie wyjaśnił. */
-export const isUnresolved = (movement: TransferMovement) =>
-  !movement.explanation && (movement.status === 'DIFFERENCE' || movement.status === 'UNISSUED')
-
-/** Ile pozycji z MM sklep może jeszcze przyjąć. */
-export const leftToReceive = (movement: TransferMovement) =>
-  movement.status === 'UNISSUED' ? 0 : movement.lines.filter((line) => line.issued > line.received).length
-
-export function useIncomingNotes(storeId: string | undefined, enabled = true) {
+/** Przychodzące i wydane MM ze stanem; przyjęcie i poprawki robi się na komputerze. */
+export function useTransferBoard(storeId: string | undefined) {
   return useQuery({
-    queryKey: [...key(storeId ?? ''), 'incoming'],
-    queryFn: () => api<IncomingNotes>(`${path(storeId ?? '')}/incoming`),
+    queryKey: [...key(storeId ?? ''), 'board'],
+    queryFn: () => api<TransferBoard>(`${path(storeId ?? '')}/board`),
+    enabled: !!storeId,
+  })
+}
+
+/** MM do przeliczenia; `recount`: jeszcze raz, bo drugi sklep się nie zgadza (`reason`). */
+export type CountTask = {
+  noteId: string | null
+  documentId: string | null
+  number: string
+  date: string
+  fromStore: string
+  lineCount: number
+  recount: boolean
+  reason: string | null
+}
+
+export type CountItem = {
+  key: string
+  ean: string | null
+  name: string | null
+  brand: string | null
+  unit: string | null
+  /** Wszystkie kody artykułu: szukanie i aparat. */
+  codes: string[]
+}
+
+export type CountSheet = { task: CountTask; items: CountItem[] }
+
+export type CountId = Pick<CountTask, 'noteId' | 'documentId'>
+
+export type CountSubmit = {
+  lines: { key: string; quantity: number | null; note?: string }[]
+  extras: { code: string; quantity: number; note?: string }[]
+}
+
+export const countKey = ({ noteId, documentId }: CountId) => noteId ?? documentId ?? ''
+
+export function useCountTasks(storeId: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: [...key(storeId ?? ''), 'counts'],
+    queryFn: () => api<CountTask[]>(`${path(storeId ?? '')}/counts`),
     enabled: !!storeId && enabled,
   })
 }
 
-export function useTransferReport(storeId: string, from: string, to: string, enabled: boolean) {
+export function useCountSheet(storeId: string, id: CountId) {
   return useQuery({
-    queryKey: [...key(storeId), 'report', from, to],
-    queryFn: () => api<TransferMovement[]>(`${path(storeId)}/report?from=${from}&to=${to}`),
-    enabled,
+    queryKey: [...key(storeId), 'counts', countKey(id)],
+    queryFn: () =>
+      api<CountSheet>(
+        `${path(storeId)}/counts/sheet?${id.noteId ? `noteId=${id.noteId}` : `documentId=${id.documentId}`}`,
+      ),
+    staleTime: 0,
   })
 }
 
-/** „Przyjmij MM” i wyjaśnianie różnic; po każdej zmianie listy MM odświeżają się same. */
-export function useMovementActions(storeId: string) {
+/** Zatwierdzone ilości. `confirmed`: ponowne liczenie dało te same ilości. */
+export function useSubmitCount(storeId: string, { noteId, documentId }: CountId) {
   const queryClient = useQueryClient()
-  const options = {
-    onError: (error: Error) =>
-      Alert.alert('Nie udało się', error instanceof ApiError ? error.message : 'Spróbuj ponownie.'),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: key(storeId) }),
-  }
-  const receive = useMutation({
-    mutationFn: (movement: TransferMovement) =>
-      api<TransferNote>(`${path(storeId)}/receipts`, { method: 'POST', json: movementBody(movement) }),
-    ...options,
-  })
-  /** Szkic poprawy: na MM zostaje tyle, ile drugi sklep przyjął. */
-  const correct = useMutation({
-    mutationFn: ({ noteId, documentId, lines }: TransferMovement) =>
-      transferApi.correct(storeId, {
-        noteId,
-        documentId: noteId ? null : documentId,
-        lines: lines
-          .filter((line) => line.issued > 0 && line.received !== line.issued)
-          .map((line) => ({ itm8: line.itm8, quantity: line.received })),
-      }),
-    ...options,
-  })
-  const explain = useMutation({
-    mutationFn: ({ movement, description }: { movement: TransferMovement; description: string }) =>
-      api<TransferMovement>(`${path(storeId)}/explanations`, {
+  return useMutation({
+    mutationFn: (count: CountSubmit) =>
+      api<{ receiptId: string; confirmed: boolean }>(`${path(storeId)}/counts`, {
         method: 'POST',
-        json: { ...movementBody(movement), description },
+        json: { noteId, documentId, ...count },
       }),
-    ...options,
+    onError: (error) =>
+      Alert.alert('Nie udało się zatwierdzić', error instanceof ApiError ? error.message : 'Spróbuj ponownie.'),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: key(storeId) }),
   })
-  const unexplain = useMutation({
-    mutationFn: (movement: TransferMovement) =>
-      api<TransferMovement>(`${path(storeId)}/explanations?${movementQuery(movement)}`, { method: 'DELETE' }),
-    ...options,
-  })
-  return { receive, correct, explain, unexplain }
 }
+
+type ExistingDocument = { id: string; number: string; date: string }
+
+/** `documentId`: to ta sama MM, więc bez makra; `separate`: mimo takiego samego towaru to nowa. */
+type ExistingDecision = { documentId?: string; separate?: boolean }
+
+/** W Mercalys jest już dokument z tym samym towarem: bez pytania makro wprowadziłoby towar drugi raz. */
+const askExisting = ({ id, number, date }: ExistingDocument) =>
+  new Promise<ExistingDecision | null>((resolve) =>
+    Alert.alert(
+      'Ta MM wygląda na już wprowadzoną',
+      `W Mercalys jest dokument ${number} z ${date.split('-').reverse().join('.')} z tym samym towarem i ilościami.`,
+      [
+        { text: 'Anuluj', style: 'cancel', onPress: () => resolve(null) },
+        { text: 'To nowa MM', onPress: () => resolve({ separate: true }) },
+        { text: 'To ta sama', onPress: () => resolve({ documentId: id }) },
+      ],
+      { cancelable: false },
+    ),
+  )
 
 export const transferApi = {
   add: (storeId: string, id: string, code: string, quantity: number) =>
@@ -248,8 +290,19 @@ export const transferApi = {
     api<TransferNote>(`${path(storeId)}/${id}/lines/${lineId}`, { method: 'PUT', json: change }),
   target: (storeId: string, id: string, target: { orderId: string | null; storeId: string | null }) =>
     api<TransferNote>(`${path(storeId)}/${id}/target`, { method: 'PUT', json: target }),
-  approve: (storeId: string, id: string, copies: number) =>
-    api<TransferNote>(`${path(storeId)}/${id}/approve`, { method: 'POST', json: { copies } }),
+  approve: async (storeId: string, id: string, copies: number) => {
+    const send = (decision: ExistingDecision) =>
+      api<TransferNote>(`${path(storeId)}/${id}/approve`, { method: 'POST', json: { copies, ...decision } })
+    try {
+      return await send({})
+    } catch (error) {
+      const found = error instanceof ApiError ? (error.problem.existing as ExistingDocument[] | undefined) : undefined
+      if (!found?.length) throw error
+      const decision = await askExisting(found[0])
+      if (!decision) throw new ApiError('MM jeszcze nie powstała: sprawdź w Mercalys, czy to ta sama.', 409)
+      return send(decision)
+    }
+  },
   step: (storeId: string, id: string, step: 'retry' | 'restore' | 'cancel') =>
     api<TransferNote>(`${path(storeId)}/${id}/${step}`, { method: 'POST' }),
   correct: (
@@ -282,8 +335,7 @@ export function useTransferChange(storeId: string) {
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ['stores', storeId, 'assistant', 'conversations'] })
-      void queryClient.invalidateQueries({ queryKey: [...key(storeId), 'incoming'] })
-      void queryClient.invalidateQueries({ queryKey: [...key(storeId), 'report'] })
+      void queryClient.invalidateQueries({ queryKey: [...key(storeId), 'board'] })
     },
   })
   /** MM po zmianie albo `null` przy błędzie (już pokazanym). */

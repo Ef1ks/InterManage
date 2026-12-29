@@ -9,6 +9,9 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { useAgentComputers } from '@/features/agent-macros/api'
 import { useCan } from '@/features/auth/api'
 import { storeSettingsPaths } from '@/features/store-settings/paths'
+import { useIssueTransfer } from '@/features/transfers/api'
+import { IssueTransferForm } from '@/features/transfers/IssueTransferForm'
+import { useIssuedToast } from '@/features/transfers/use-issued-toast'
 import { ApiError, downloadPostedFile, fetchPostedFile } from '@/lib/api'
 import { confirmSave } from '@/lib/cancel-window'
 import { isMacroProtocolFile, PROTOCOLS, useProtoFolder, useProtoSettings } from '@/lib/proto-files'
@@ -86,6 +89,21 @@ export function ProtocolDialog({ storeId, lines, skipped, open, onOpenChange }: 
   const { data: computers = [] } = useAgentComputers(storeId, open && canRunMacro)
   const macroReady = canRunMacro && computers.length > 0
   const visible = PROTOCOLS.filter((protocol) => !settings?.hiddenProtocols.includes(protocol.kind))
+  // MM idzie do konkretnego sklepu, więc zamiast pliku powstaje od razu całe wydanie.
+  const canIssue = useCan('TRANSFERS', 'EDIT')
+  const [issuing, setIssuing] = useState(false)
+  const { issue, dialog: existingDialog } = useIssueTransfer(storeId)
+  const issued = useIssuedToast()
+  const negative = lines.some((line) => line.quantity < 0)
+
+  const start = (kind: ProtocolKind, number: number, label: string) => {
+    if (kind !== 'TRANSFER') {
+      void generate(kind, number, label)
+      return
+    }
+    setRepeat(null)
+    setIssuing(true)
+  }
 
   const choose = (kind: ProtocolKind, number: number, label: string) => {
     const signature = signatureOf(lines)
@@ -94,13 +112,14 @@ export function ProtocolDialog({ storeId, lines, skipped, open, onOpenChange }: 
       setRepeat({ kind, number, label, savedAt: earlier.savedAt })
       return
     }
-    void generate(kind, number, label)
+    start(kind, number, label)
   }
 
   const close = (next: boolean) => {
     if (!next) {
       setRepeat(null)
       setSaved(null)
+      setIssuing(false)
     }
     onOpenChange(next)
   }
@@ -151,6 +170,55 @@ export function ProtocolDialog({ storeId, lines, skipped, open, onOpenChange }: 
             computers={computers}
             onClose={() => close(false)}
           />
+        ) : issuing ? (
+          <>
+            <DialogHeader>
+              <DialogTitle>MM do innego sklepu</DialogTitle>
+              <DialogDescription>
+                {lines.length} {lines.length === 1 ? 'artykuł' : 'artykułów'} z ilością.
+                {skipped > 0 && ` Bez EAN-u albo ilości: ${skipped}, nie trafią na MM.`}
+              </DialogDescription>
+            </DialogHeader>
+            {negative && (
+              <p
+                role="alert"
+                className="flex gap-2 rounded-lg bg-amber-200 p-3 text-sm text-amber-950 dark:bg-amber-900/70 dark:text-amber-100"
+              >
+                <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
+                MM to wydanie towaru, a w tabeli są ilości ujemne. Przyjęcie, wycofanie i poprawki MM są w Zakupach, w
+                „MM między sklepami”.
+              </p>
+            )}
+            {existingDialog}
+            <IssueTransferForm
+              storeId={storeId}
+              pending={issue.isPending}
+              disabled={negative}
+              onCancel={() => setIssuing(false)}
+              onIssue={(target, copies) =>
+                issue.mutate(
+                  {
+                    storeId: target.id,
+                    copies,
+                    lines: lines.map(({ ean, quantity }) => ({ code: ean, quantity })),
+                  },
+                  {
+                    onSuccess: (note) => {
+                      rememberSaved(storeId, {
+                        kind: 'TRANSFER',
+                        signature: signatureOf(lines),
+                        savedAt: Date.now(),
+                      })
+                      issued(note)
+                      close(false)
+                    },
+                    onError: (error) =>
+                      toast.error(error instanceof ApiError ? error.message : 'Nie udało się utworzyć MM'),
+                  },
+                )
+              }
+            />
+          </>
         ) : (
           <>
             <DialogHeader>
@@ -178,7 +246,7 @@ export function ProtocolDialog({ storeId, lines, skipped, open, onOpenChange }: 
                   <Button variant="outline" size="sm" onClick={() => setRepeat(null)}>
                     Nie zapisuj
                   </Button>
-                  <Button size="sm" onClick={() => void generate(repeat.kind, repeat.number, repeat.label)}>
+                  <Button size="sm" onClick={() => start(repeat.kind, repeat.number, repeat.label)}>
                     Zapisz ponownie
                   </Button>
                 </div>
@@ -196,7 +264,7 @@ export function ProtocolDialog({ storeId, lines, skipped, open, onOpenChange }: 
                     size="xl"
                     className="h-auto justify-start gap-3 py-3"
                     loading={pending === protocol.kind}
-                    disabled={pending !== null || lines.length === 0}
+                    disabled={pending !== null || lines.length === 0 || (protocol.kind === 'TRANSFER' && !canIssue)}
                     onClick={() => choose(protocol.kind, protocol.number, protocol.label)}
                   >
                     <span className="flex items-center gap-2">
@@ -206,6 +274,10 @@ export function ProtocolDialog({ storeId, lines, skipped, open, onOpenChange }: 
                   </Button>
                 ))}
               </div>
+            )}
+
+            {!canIssue && visible.some(({ kind }) => kind === 'TRANSFER') && (
+              <p className="text-sm text-muted-foreground">MM tworzy osoba z edycją „MM między sklepami”.</p>
             )}
 
             <SavedFolder folder={folder} />

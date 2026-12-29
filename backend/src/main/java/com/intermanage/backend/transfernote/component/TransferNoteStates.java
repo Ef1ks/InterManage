@@ -31,8 +31,11 @@ public class TransferNoteStates {
         return of(note).equals(DONE);
     }
 
-    /** Dokument w raporcie rozstrzyga: MM jest w Mercalys, choćby plik wczytano ręcznie. */
+    /** „Wprowadzone ręcznie” i dokument w raporcie rozstrzygają: MM jest w Mercalys, choćby plik wczytano ręcznie. */
     public String of(TransferNote note, AgentMacroApi.Job job) {
+        if (note.getEnteredAt() != null) {
+            return note.getCancelledAt() == null ? DONE : "CANCELLED";
+        }
         if (note.getDocumentId() != null) {
             return DONE;
         }
@@ -47,6 +50,10 @@ public class TransferNoteStates {
         }
         if (note.getApprovedAt() == null) {
             return "DRAFT";
+        }
+        // Przyjęcie, na którym nic nie przyszło, nie ma czego wprowadzać: skończone bez pliku i makra.
+        if (note.getFileName() == null) {
+            return DONE;
         }
         return job == null && note.getFailure() == null ? "WAITING" : "FAILED";
     }

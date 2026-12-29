@@ -246,7 +246,8 @@ function DraftView({ note, flush }: { note: TransferNote; flush: RefObject<Flush
             line={item}
             receipt={receipt}
             text={edited[item.id]}
-            canEdit={canEdit && !approving}
+            reversal={reversal}
+            canEdit={canEdit && !approving && !note.withdrawal}
             onType={onType}
             onSave={onSave}
             onChange={onChange}
@@ -257,7 +258,7 @@ function DraftView({ note, flush }: { note: TransferNote; flush: RefObject<Flush
             {reversal || (receipt && linked) ? null : <TargetField note={note} />}
             {receipt && linked ? (
               <Muted style={{ fontSize: 14, lineHeight: 19 }}>
-                Wpisz, ile naprawdę przyszło. Pominięta pozycja zostanie do przyjęcia później.
+                Przyjęcie zatwierdza na komputerze inna osoba niż ta, która przeliczyła towar.
               </Muted>
             ) : null}
             {note.warnings.map((warning) => (
@@ -265,7 +266,9 @@ function DraftView({ note, flush }: { note: TransferNote; flush: RefObject<Flush
             ))}
             {reversal ? (
               <Muted style={{ fontSize: 14, lineHeight: 19 }}>
-                Ilość ze znakiem minus wraca na stan tego sklepu, z plusem dodatkowo z niego schodzi.
+                {note.withdrawal
+                  ? 'Cały towar wraca na stan tego sklepu, a MM znika z listy do przeliczenia w drugim sklepie. Pojedyncze ilości poprawisz dopiero po przyjęciu.'
+                  : 'Ilość ze znakiem minus wraca na stan tego sklepu, z plusem dodatkowo z niego schodzi.'}
               </Muted>
             ) : null}
           </NoteHeader>
@@ -298,7 +301,7 @@ function DraftView({ note, flush }: { note: TransferNote; flush: RefObject<Flush
             />
             <View style={{ flex: 1 }}>
               <Button
-                title={`${receipt ? 'Przyjmij MM' : 'Utwórz MM'} (${positions(ready.length)})`}
+                title={`${note.withdrawal ? 'Wycofaj MM' : 'Utwórz MM'} (${positions(ready.length)})`}
                 loading={approving}
                 disabled={
                   needsTarget(note) || unknown.length > 0 || (ready.length === 0 && Object.keys(edited).length === 0)
@@ -374,6 +377,7 @@ function TargetField({ note }: { note: TransferNote }) {
 const DraftLine = memo(function DraftLine({
   line,
   receipt,
+  reversal,
   text,
   canEdit,
   onType,
@@ -382,6 +386,7 @@ const DraftLine = memo(function DraftLine({
 }: {
   line: TransferNoteLine
   receipt: boolean
+  reversal: boolean
   /** Niezapisany wpis; brak = ilość z MM. */
   text: string | undefined
   canEdit: boolean
@@ -391,7 +396,7 @@ const DraftLine = memo(function DraftLine({
 }) {
   const t = useTheme()
   const [code, setCode] = useState('')
-  const signed = line.source === 'CORRECTION'
+  const signed = reversal || line.source === 'CORRECTION'
   const name = line.name ?? line.readName ?? line.ean ?? 'Pozycja'
 
   if (line.removed) {
@@ -653,7 +658,7 @@ function CreatedView({ note }: { note: TransferNote }) {
               </View>
               <Muted style={{ lineHeight: 18 }}>
                 {note.kind === 'ISSUE'
-                  ? 'Gdy komputer sklepu utworzy MM, drugi sklep zobaczy ją u siebie i naciśnie „Przyjmij MM”. '
+                  ? 'Drugi sklep już widzi tę MM i przeliczy towar. Stan i różnice są w „MM między sklepami”. '
                   : ''}
                 Protokół jest tylko do ręcznego wczytania: komputer sklepu wczytuje go sam.
               </Muted>

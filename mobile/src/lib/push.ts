@@ -47,10 +47,12 @@ Notifications.setNotificationHandler({
   },
 })
 
-const TRANSFERS_URL = '/transfers'
+/** MM między sklepami: różnice dla biura i towar do przeliczenia dla magazyniera; oba dotyczą konkretnego sklepu. */
+const TRANSFER_URLS = ['/transfers', '/transfer-count'] as const
+const isTransfer = (url: unknown) => TRANSFER_URLS.some((known) => known === url)
 
 /** Ekrany, które może otworzyć dotknięcie powiadomienia (`data.url` z serwera). */
-const OPENABLE: Href[] = ['/requests', '/delivery-intake', TRANSFERS_URL, '/']
+const OPENABLE: Href[] = ['/requests', '/delivery-intake', ...TRANSFER_URLS, '/']
 const CHAT_URL = /^\/chat\/[0-9a-f-]{36}$/
 
 function target(url: unknown): Href | null {
@@ -140,8 +142,8 @@ export function usePushNotifications(signedIn: boolean, stores: StoreSummary[], 
     const subscription = Notifications.addNotificationReceivedListener((notification) => {
       const data = notification.request.content.data
       if (data?.url === ASSISTANT_URL) return
-      if (data?.url === TRANSFERS_URL) {
-        void queryClient.invalidateQueries({ queryKey: ['stores', data.storeId, 'transfer-notes'] })
+      if (isTransfer(data?.url)) {
+        void queryClient.invalidateQueries({ queryKey: ['stores', data?.storeId, 'transfer-notes'] })
         return
       }
       const isChat = data?.conversationId != null
@@ -159,8 +161,7 @@ export function usePushNotifications(signedIn: boolean, stores: StoreSummary[], 
       openAssistant(data, stores, selectStore)
       return
     }
-    // Różnica na MM dotyczy konkretnego sklepu.
-    if (data?.url === TRANSFERS_URL && stores.some(({ id }) => id === data.storeId)) selectStore(String(data.storeId))
+    if (isTransfer(data?.url) && stores.some(({ id }) => id === data?.storeId)) selectStore(String(data?.storeId))
     const href = target(data?.url)
     if (href) router.push(href)
   }, [response, signedIn, stores, selectStore])

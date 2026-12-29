@@ -29,6 +29,7 @@ export type PermissionCategory =
   | 'DELIVERY_INTAKE'
   | 'SUPPLIER_OFFERS'
   | 'ASSISTANT'
+  | 'TRANSFERS'
 
 /**
  * Kategorie, które są narzędziem z własną stroną (DASHBOARD to tylko zawartość pulpitu, CHAT to zarządzanie czatem,
@@ -69,6 +70,8 @@ export type Me = {
   storePermissions: Record<string, Permissions>
   /** Ranga konta w sklepie (id sklepu → nazwa rangi). */
   storeRoles: Record<string, string>
+  /** Sklepy, w których konto jest Aderonem (właściciel wszystkie). */
+  adminStores?: string[]
   /** Sklepy, w których konto zleca zadania. */
   taskAssignStores: string[]
   /** Sklepy z włączoną mapą sklepu i datami ważności (włącza właściciel). */

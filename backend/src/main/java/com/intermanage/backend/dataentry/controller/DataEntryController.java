@@ -644,6 +644,7 @@ public class DataEntryController {
     @PreAuthorize(VIEW)
     public ResponseEntity<byte[]> protocol(@PathVariable UUID storeId, @PathVariable ProtocolKind kind,
             @Valid @RequestBody ProtocolRequest request, @AuthenticationPrincipal AppUserPrincipal principal) {
+        ProtocolKind.requireNotTransfer(kind);
         DataEntryProtocolService.ProtocolFile file =
                 protocolService.generate(storeId, kind, request, principal.getUsername());
         return ResponseEntity.ok()

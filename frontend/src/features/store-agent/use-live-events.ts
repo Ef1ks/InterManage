@@ -7,10 +7,11 @@ import { markLoadedByHand, resumeLabel, resumeMacro, retryMacro } from '@/featur
 import { flushOutbox, startOutbox } from '@/features/chat/outbox'
 import { hasPermission, useCurrentUser } from '@/features/auth/api'
 import { basePath, LOAD_PARAM } from '@/features/base-delivery/paths'
-import { documentPaths, formatDocumentDate } from '@/features/documents/format'
+import { formatDocumentDate } from '@/features/documents/format'
 import { REPORT_TITLES } from '@/features/imports/import-sources'
 import { leafletPath } from '@/features/leaflet/paths'
 import { useCurrentStore } from '@/features/stores/current-store'
+import { transferPaths } from '@/features/transfers/paths'
 import { api, ApiError } from '@/lib/api'
 import { emitDraftsChanged, productFilesToast } from '@/lib/draft-events'
 import { connectLive, onLiveMessage, type LiveMessage } from '@/lib/live-events'
@@ -83,6 +84,8 @@ export function useLiveEvents() {
   // Bony z bazy wprowadza ten, kto wprowadza faktury; faktury przy przyjęciach widzi ten, kto ma dokumenty.
   const hearsBaseDeliveries = hasPermission(me, 'DATA_ENTRY')
   const hearsDocuments = hasPermission(me, 'DOCUMENTS')
+  const hearsTransfers = hasPermission(me, 'TRANSFERS')
+  const entersTransfers = hasPermission(me, 'TRANSFERS', 'EDIT')
   // Wznowienie nieudanego makra od kroku, na którym stanęło, prosto z powiadomienia.
   const resumes = hasPermission(me, 'DATA_ENTRY', 'EDIT')
   const navigate = useNavigate()
@@ -126,17 +129,18 @@ export function useLiveEvents() {
             invalidate('assistant')
             break
           case 'transfer-notes':
-            // MM z asystenta: szkic zmieniony, makro ruszyło albo skończyło, dokument z raportu.
+            // MM między sklepami: nowa, przeliczona, przyjęta, z różnicą albo z dokumentem z raportu.
             invalidate('transfer-notes')
             invalidate('incoming-transfers')
             invalidate('assistant')
-            if (message.action === 'difference' && hearsDocuments) {
+            // Nowa MM i ponowne liczenie są dla magazyniera, przyjęcie na komputerze i różnice dla biura.
+            if (message.action === 'notice' && (message.audience === 'COUNTING' ? hearsTransfers : entersTransfers)) {
               announce(
-                text(message.title) ?? 'MM przyjęta z różnicą',
+                text(message.title) ?? 'MM między sklepami',
                 text(message.body),
-                `transfer-difference:${String(message.id)}`,
-                'warning',
-                { label: 'Raport MM', onClick: () => navigateRef.current(documentPaths.transferReport) },
+                `transfer-notes:${String(message.id)}`,
+                'message',
+                { label: 'Pokaż MM', onClick: () => navigateRef.current(transferPaths.panel) },
               )
             }
             break
@@ -346,7 +350,17 @@ export function useLiveEvents() {
             break
         }
       }),
-    [queryClient, userId, hearsAgent, hearsCollectors, hearsBaseDeliveries, hearsDocuments, resumes],
+    [
+      queryClient,
+      userId,
+      hearsAgent,
+      hearsCollectors,
+      hearsBaseDeliveries,
+      hearsDocuments,
+      hearsTransfers,
+      entersTransfers,
+      resumes,
+    ],
   )
 }
 

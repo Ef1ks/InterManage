@@ -45,6 +45,7 @@ import { ApiError } from '@/lib/api'
 import { formatLongDate, formatShortDate } from '@/lib/dates'
 import type { DeliOrder, DeliOrderItem } from '@/lib/types'
 import { LoadingPanel } from '@/components/LoadingPanel'
+import { useSameCompany } from '@/features/deli-order/use-same-company'
 
 const dateTime = new Intl.DateTimeFormat('pl-PL', { dateStyle: 'medium', timeStyle: 'short' })
 
@@ -87,6 +88,7 @@ function OrderView({ storeId, order }: { storeId: string; order: DeliOrder }) {
   const canAddItems = active && managesOwnSide
   const [adding, setAdding] = useState<{ section: string; category: string } | null>(null)
   const correct = useCorrectOrder(storeId, order.id)
+  const sameCompany = useSameCompany(storeId, order.store.id)
   const [fulfilling, setFulfilling] = useState(false)
   const [changingDate, setChangingDate] = useState(false)
   const { undo: split, undoPending: splitting } = useMergeWithUndo(storeId)
@@ -239,7 +241,7 @@ function OrderView({ storeId, order }: { storeId: string; order: DeliOrder }) {
           </dl>
         </div>
         <div className="flex flex-wrap gap-2">
-          <OrderDownloads storeId={storeId} orderId={order.id} />
+          <OrderDownloads storeId={storeId} order={order} />
           <OrderPrintMenu storeId={storeId} orderId={order.id} />
           {incoming && active && order.status === 'READ' && (
             <Button variant="outline" size="xl" loading={unread.isPending} onClick={markUnread}>
@@ -417,17 +419,18 @@ function OrderView({ storeId, order }: { storeId: string; order: DeliOrder }) {
               <strong className="font-semibold text-foreground">Zapisz poprawki</strong>.
             </>,
             <>
-              Gdy towar jest wydany,{' '}
-              <strong className="font-semibold text-foreground">przypnij dokument ruchu międzymagazynowego</strong>, na
-              którym jedzie, kliknij <strong className="font-semibold text-foreground">Potwierdź zrealizowanie</strong>{' '}
-              i wpisz wydane ilości (Enter przechodzi do następnego produktu). Protokół MM zapisze się w wybranym
-              folderze i program sklepu sam go wczyta.
+              Gdy towar jest wydany, kliknij{' '}
+              <strong className="font-semibold text-foreground">Potwierdź zrealizowanie</strong> i wpisz wydane ilości
+              (Enter przechodzi do następnego produktu).{' '}
+              {sameCompany !== false
+                ? 'Powstanie MM: drugi sklep od razu dostanie ją do przeliczenia, a komputer sklepu wprowadzi ją do Mercalys.'
+                : 'Sklep ma inny NIP, więc towar idzie na fakturę, a nie na MM.'}
             </>,
             <>
               Z garmażem jedzie inny towar? Kliknij{' '}
               <strong className="font-semibold text-foreground">Wstaw do tabeli</strong>, dopisz resztę we wprowadzaniu
-              danych i wygeneruj protokół MM. Pasek nad tabelą zakończy zamówienie ilościami z tabeli, a towary spoza
-              zamówienia pominie.
+              danych i utwórz stamtąd {sameCompany !== false ? 'MM' : 'plik'}. Pasek nad tabelą zakończy zamówienie
+              ilościami z tabeli, a towary spoza zamówienia pominie.
             </>,
           ]}
         />

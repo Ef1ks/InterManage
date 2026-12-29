@@ -38,8 +38,27 @@ public final class TransferNoteRequests {
     public record ChangeTarget(UUID orderId, UUID storeId) {
     }
 
-    /** MM drugiego sklepu: z aplikacji ({@code noteId}) albo z raportu dokumentów ({@code documentId}). */
+    /** MM między sklepami: z aplikacji ({@code noteId}) albo z raportu dokumentów ({@code documentId}). */
     public record Source(UUID noteId, UUID documentId) {
+    }
+
+    /** „Nie zgadzam się”: co trzeba przeliczyć jeszcze raz. */
+    public record Dispute(UUID noteId, UUID documentId,
+            @NotBlank(message = "Napisz, co się nie zgadza") @Size(max = 500) String description) {
+    }
+
+    /**
+     * Gotowa MM od razu: dla kogo ({@code storeId} albo zamówienie garmażu) i co. Ten sam artykuł w kilku wierszach
+     * sumuje się. {@code again}: kolejna MM do zamówienia, które już jedną ma. {@code documentId} i {@code separate} jak w
+     * {@link Approve}.
+     */
+    public record Issue(UUID storeId, UUID orderId, @Min(0) @Max(9) int copies,
+            @NotEmpty @Size(max = 2000) List<@Valid @NotNull IssueLine> lines, Boolean again, UUID documentId,
+            Boolean separate) {
+    }
+
+    public record IssueLine(@NotBlank @Size(max = 20) String code,
+            @NotNull @Digits(integer = 5, fraction = 3, message = QUANTITY) BigDecimal quantity) {
     }
 
     /** „Wyjaśnione”: czego dotyczy (jedno id) i dlaczego ilości się różnią. */
@@ -47,7 +66,26 @@ public final class TransferNoteRequests {
             @NotBlank(message = "Napisz, skąd jest różnica") @Size(max = 500) String description) {
     }
 
-    public record Approve(@Min(0) @Max(9) int copies) {
+    /**
+     * Gdy w Mercalys jest już dokument z tym samym towarem, osoba mówi, czy to ta sama MM ({@code documentId}, wtedy bez
+     * makra), czy nowa ({@code separate}).
+     */
+    public record Approve(@Min(0) @Max(9) int copies, UUID documentId, Boolean separate) {
+
+        public Approve(int copies) {
+            this(copies, null, null);
+        }
+    }
+
+    /**
+     * Przyjęcie bez liczenia: MM drugiego sklepu ({@code noteId} albo {@code documentId}) i dokument, którym weszła do
+     * Mercalys. Bez dokumentu tylko zaległa, z opisem.
+     */
+    public record Confirm(UUID noteId, UUID documentId, UUID receiptDocumentId, @Size(max = 500) String description) {
+    }
+
+    /** Sklep, dla którego była MM wystawiona prosto w Mercalys. */
+    public record AssignStore(@NotNull(message = "Wybierz sklep") UUID storeId) {
     }
 
     /** Wycofanie albo poprawa: ile ma zostać na MM ({@code quantity}, 0 = wycofane w całości). */

@@ -32,7 +32,68 @@ export type Release = {
 export const CHANGELOG: Release[] = [
   {
     date: '2026-12-29',
+    title: 'MM między sklepami pod kontrolą',
     changes: [
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'MM między sklepami',
+        text: 'Nowy panel w Zakupach pokazuje MM przychodzące i wydane razem z plikami do pobrania. Drugi sklep widzi MM od razu po utworzeniu. Najpierw magazynier przelicza towar, potem ktoś inny klika „Przyjmij MM” albo poprawia ilości ołówkiem, a komputer sklepu wprowadza przyjęcie do Mercalys.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'MM między sklepami',
+        text: 'Gdy przyszło mniej albo więcej, sklep wydający dostaje gotowe różnice i wprowadza je przyciskiem „Wprowadź poprawki”. Może też kliknąć „Nie zgadzam się” i poprosić o ponowne przeliczenie.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'MM między sklepami',
+        text: 'Aderon sklepu i właściciel mogą oznaczyć MM jako „Wprowadzone ręcznie”, gdy ktoś wpisał ją w Mercalys sam. MM przyjętą już wcześniej zamykają przyciskiem „Już w Mercalys” i wskazują dokument, bez liczenia towaru. MM sprzed kontroli ilości są w osobnej grupie „Zaległe”.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'MM między sklepami',
+        text: 'MM wystawione prosto w Mercalys czekają w „Wydanych” na wskazanie sklepu i dopiero wtedy trafiają do drugiego sklepu. Gdy tworzysz MM, a w Mercalys jest już taka sama, aplikacja pyta, czy to ta sama, żeby towar nie wszedł dwa razy.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja mobilna',
+        topic: 'MM między sklepami',
+        text: 'Gdy tworzysz MM, która wygląda na już wprowadzoną w Mercalys, telefon pyta, czy to ta sama.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja mobilna',
+        topic: 'Przyjęcie MM',
+        text: 'Magazynier wybiera MM, widzi wszystkie artykuły z marką i wyszukiwarką u góry i wpisuje, ile naprawdę przyszło. Puste pole znaczy, że towaru nie ma. Wpisane ilości nie giną po zamknięciu aplikacji.',
+      },
+      {
+        kind: 'added',
+        area: 'Kolektor',
+        topic: 'MM',
+        text: 'Przy MM kolektor pyta, na jaki sklep idzie towar. Po wysłaniu lista jest zamknięta, a dalszy towar skanujesz na nową.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'MM między sklepami',
+        text: 'Każda MM wymaga wyboru sklepu: z Wprowadzania danych, Danych z kolektorów, garmażu i od asystenta. Od razu powstaje komplet plików, a komputer sklepu tworzy MM w Mercalys.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Uprawnienia',
+        text: 'Doszło uprawnienie „MM między sklepami”: podgląd wystarcza do liczenia towaru, edycja do tworzenia, przyjmowania i poprawiania MM.',
+      },
+      {
+        kind: 'removed',
+        area: 'Aplikacja',
+        topic: 'Dokumenty',
+        text: 'MM z innego sklepu nie przyjmuje się już w Dokumentach ani u asystenta, tylko w panelu MM między sklepami. MM, które czekały, są już w tym panelu.',
+      },
       {
         kind: 'fixed',
         area: 'Aplikacja',

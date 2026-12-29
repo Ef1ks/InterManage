@@ -85,8 +85,23 @@ public class TransferNote {
     @Column(name = "difference_notified_at")
     private Instant differenceNotifiedAt;
 
+    /** Ponowne przeliczenie po sporze: ilości linii to zmiany ze znakiem wobec wcześniejszego przyjęcia. */
+    @Column(nullable = false, updatable = false)
+    private boolean recount;
+
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "created_by", nullable = false, updatable = false)
+    @JoinColumn(name = "counted_by")
+    private AppUser countedBy;
+
+    @Column(name = "counted_at")
+    private Instant countedAt;
+
+    /** Kolektor, z którego przyszła MM; wtedy bez osoby. */
+    @Column(name = "device_name", length = 100, updatable = false)
+    private String deviceName;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "created_by", updatable = false)
     private AppUser createdBy;
 
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -105,6 +120,21 @@ public class TransferNote {
 
     @Column(name = "cancelled_at")
     private Instant cancelledAt;
+
+    /** „Wprowadzone ręcznie”: MM jest w Mercalys bez makra. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "entered_by")
+    private AppUser enteredBy;
+
+    @Column(name = "entered_at")
+    private Instant enteredAt;
+
+    @Column(name = "entered_note", length = MESSAGE_LENGTH)
+    private String enteredNote;
+
+    /** Dokument z Mercalys wskazała osoba, a nie raport dokumentów. */
+    @Column(name = "document_chosen", nullable = false)
+    private boolean documentChosen;
 
     protected TransferNote() {
     }
@@ -126,10 +156,33 @@ public class TransferNote {
         return note;
     }
 
-    /** Przyjęcie towaru z innego sklepu; MM, której dotyczy, wskazuje {@link #source}. */
-    public static TransferNote receipt(UUID storeId, AppUser createdBy) {
-        TransferNote note = new TransferNote(storeId, createdBy);
+    /** MM wysłana z kolektora: nikt się na nim nie loguje, więc zostaje jego nazwa. */
+    public static TransferNote fromDevice(UUID storeId, String device) {
+        TransferNote note = new TransferNote(storeId, null);
+        note.deviceName = cut(device, 100);
+        return note;
+    }
+
+    /**
+     * Przyjęcie towaru z innego sklepu policzone przez magazyniera; MM, której dotyczy, wskazuje {@link #source}.
+     * {@code recount}: ponowne przeliczenie, linie to zmiany wobec wcześniejszego przyjęcia.
+     */
+    public static TransferNote receipt(UUID storeId, boolean recount, AppUser countedBy) {
+        TransferNote note = new TransferNote(storeId, countedBy);
         note.kind = TransferNoteKind.RECEIPT;
+        note.recount = recount;
+        note.countedBy = countedBy;
+        note.countedAt = note.createdAt;
+        return note;
+    }
+
+    /** Przyjęcie zrobione w Mercalys bez liczenia w aplikacji; {@code reason}: opis, gdy nie ma dokumentu. */
+    public static TransferNote confirmation(UUID storeId, String reason, AppUser by) {
+        TransferNote note = new TransferNote(storeId, by);
+        note.kind = TransferNoteKind.RECEIPT;
+        note.approve(null, 0, by);
+        note.enter(by);
+        note.enteredNote = cut(reason, MESSAGE_LENGTH);
         return note;
     }
 
@@ -179,6 +232,36 @@ public class TransferNote {
     public void differentDocument(UUID document, String number) {
         document(document, number);
         documentDiffers = true;
+    }
+
+    /** MM jest już w Mercalys bez makra. */
+    public void enter(AppUser by) {
+        enteredBy = by;
+        enteredAt = Instant.now();
+        failure = null;
+    }
+
+    /** Osoba wskazała dokument, którym ta MM weszła do Mercalys. */
+    public void choose(UUID document, String number, AppUser by) {
+        document(document, number);
+        documentChosen = true;
+        enter(by);
+    }
+
+    /** Cofnięcie „Wprowadzone ręcznie”. Przeliczona MM bez pliku wraca do „Przyjmij MM”. */
+    public void undoEntered() {
+        enteredBy = null;
+        enteredAt = null;
+        differenceNotifiedAt = null;
+        if (documentChosen) {
+            documentId = null;
+            documentNumber = null;
+            documentChosen = false;
+        }
+        if (fileName == null) {
+            approvedBy = null;
+            approvedAt = null;
+        }
     }
 
     public void differenceNotified() {
@@ -275,6 +358,38 @@ public class TransferNote {
         return differenceNotifiedAt;
     }
 
+    public boolean isRecount() {
+        return recount;
+    }
+
+    /** Ilości linii są zmianami ze znakiem, a nie całym stanem MM. */
+    public boolean hasSignedLines() {
+        return kind == TransferNoteKind.REVERSAL || recount;
+    }
+
+    public AppUser getCountedBy() {
+        return countedBy;
+    }
+
+    public Instant getCountedAt() {
+        return countedAt;
+    }
+
+    public String getDeviceName() {
+        return deviceName;
+    }
+
+    /** Kto utworzył albo zatwierdził MM: osoba albo kolektor. */
+    public String getAuthorName() {
+        AppUser author = approvedBy != null ? approvedBy : createdBy;
+        return author != null ? author.getDisplayName() : deviceName == null ? null : "Kolektor " + deviceName;
+    }
+
+    /** Osoba, na którą zapisują się powiązania MM; {@code null}, gdy zrobił ją kolektor. */
+    public UUID getApprovedById() {
+        return approvedBy == null ? null : approvedBy.getId();
+    }
+
     public AppUser getCreatedBy() {
         return createdBy;
     }
@@ -293,5 +408,22 @@ public class TransferNote {
 
     public Instant getCancelledAt() {
         return cancelledAt;
+    }
+
+    public Instant getEnteredAt() {
+        return enteredAt;
+    }
+
+    public String getEnteredNote() {
+        return enteredNote;
+    }
+
+    public boolean isDocumentChosen() {
+        return documentChosen;
+    }
+
+    /** Przyjęcie potwierdzone bez liczenia w aplikacji. */
+    public boolean isConfirmation() {
+        return kind == TransferNoteKind.RECEIPT && enteredAt != null && countedAt == null;
     }
 }

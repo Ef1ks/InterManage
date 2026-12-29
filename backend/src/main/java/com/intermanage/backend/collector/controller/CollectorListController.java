@@ -26,11 +26,14 @@ import com.intermanage.backend.collector.component.CollectorListPdf;
 import com.intermanage.backend.collector.dto.CollectorListDetails;
 import com.intermanage.backend.collector.dto.CollectorListResponse;
 import com.intermanage.backend.collector.dto.CollectorProtocolRequest;
+import com.intermanage.backend.collector.dto.CollectorTransferRequest;
 import com.intermanage.backend.collector.entity.CollectorListOutput;
 import com.intermanage.backend.collector.service.CollectorListService;
+import com.intermanage.backend.collector.service.CollectorTransferService;
 import com.intermanage.backend.common.component.ProtoFile;
 import com.intermanage.backend.dataentry.service.DataEntryProtocolService;
 import com.intermanage.backend.store.entity.ProtocolKind;
+import com.intermanage.backend.transfernote.dto.TransferNoteResponse;
 
 import jakarta.validation.Valid;
 
@@ -44,9 +47,11 @@ public class CollectorListController {
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
 
     private final CollectorListService service;
+    private final CollectorTransferService transfers;
 
-    public CollectorListController(CollectorListService service) {
+    public CollectorListController(CollectorListService service, CollectorTransferService transfers) {
         this.service = service;
+        this.transfers = transfers;
     }
 
     /** Listy z ostatnich 24 godzin, a z {@code archived=true} archiwum (starsze). */
@@ -72,9 +77,19 @@ public class CollectorListController {
     @PostMapping("/protocols/{kind}")
     public ResponseEntity<byte[]> protocol(@PathVariable UUID storeId, @PathVariable ProtocolKind kind,
             @Valid @RequestBody CollectorProtocolRequest request, @AuthenticationPrincipal AppUserPrincipal principal) {
+        ProtocolKind.requireNotTransfer(kind);
         DataEntryProtocolService.ProtocolFile file = service.protocol(storeId, kind, request.ids(),
                 principal.getUsername());
         return file(file.content(), file.fileName(), MediaType.parseMediaType(ProtoFile.CONTENT_TYPE), false);
+    }
+
+    /** MM z wybranych list dla innego sklepu: od razu pliki i makro, a towar czeka tam na przeliczenie. */
+    @PostMapping("/transfer")
+    @PreAuthorize("hasAuthority('DATA_ENTRY:VIEW') and hasAuthority('TRANSFERS:EDIT') and " + Access.STORE)
+    public TransferNoteResponse transfer(@PathVariable UUID storeId,
+            @Valid @RequestBody CollectorTransferRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return transfers.issue(storeId, request, principal);
     }
 
     @PostMapping("/protocols/{kind}/saved")

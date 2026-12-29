@@ -1,11 +1,10 @@
-import { type FormEvent, type ReactNode, useMemo, useState } from 'react'
+import { type ReactNode, useMemo, useState } from 'react'
 import {
   ArrowLeftIcon,
   ChevronRightIcon,
   CircleAlertIcon,
   DownloadIcon,
   PenLineIcon,
-  PlusIcon,
   Trash2Icon,
   Undo2Icon,
   XIcon,
@@ -17,12 +16,15 @@ import { TextField } from '@/components/form/text-field'
 import { LoadingPanel } from '@/components/LoadingPanel'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { ProductSearchField } from '@/features/deli-order/ProductSearchField'
 import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
 import { ApiError, downloadFile } from '@/lib/api'
 import { formatShortDate } from '@/lib/dates'
 import { matchesSearch } from '@/lib/search'
 import { cn } from '@/lib/utils'
+import { ReceiptDraft } from '@/features/transfers/ReceiptDraft'
+import { useAdministersStore } from '@/features/transfers/access'
+import { AddLine, ArticleSearch, QuantityInput } from '@/features/transfers/note-parts'
+import { parseQuantity, quantityText } from '@/features/transfers/quantity'
 
 import {
   CopiesField,
@@ -49,14 +51,6 @@ import {
   useTransferSources,
   useTransferTargets,
 } from './transfer-notes-api'
-
-const quantityText = (value: number) => value.toLocaleString('pl-PL', { maximumFractionDigits: 3, useGrouping: false })
-
-/** Ilość z pola: przecinek albo kropka, najwyżej 3 miejsca; `null` = nie liczba. */
-function parseQuantity(text: string, signed = false): number | null {
-  const plain = text.trim().replace('−', '-').replace(',', '.')
-  return (signed ? /^-?\d{1,5}(\.\d{1,3})?$/ : /^\d{1,5}(\.\d{1,3})?$/).test(plain) ? Number(plain) : null
-}
 
 const describeError = (error: Error) => (error instanceof ApiError ? error.message : 'Spróbuj jeszcze raz.')
 
@@ -100,15 +94,16 @@ function Message({ children }: { children: ReactNode }) {
 
 // --- MM ---
 
-/** Szkic do sprawdzenia i zatwierdzenia albo utworzona MM: w panelu asystenta i w oknie w Dokumentach. */
+/** Szkic do sprawdzenia i zatwierdzenia albo utworzona MM: u asystenta i w panelu „MM między sklepami”. */
 export function NoteView({ storeId, id }: { storeId: string; id: string }) {
   const note = useTransferNote(storeId, id)
   if (note.isPending) return <LoadingPanel className="m-4 h-64 rounded-xl" />
   if (note.isError) return <Message>Nie udało się wczytać MM. {describeError(note.error)}</Message>
-  return note.data.status === 'DRAFT' ? (
-    <DraftView storeId={storeId} note={note.data} />
+  if (note.data.status !== 'DRAFT') return <CreatedView storeId={storeId} note={note.data} />
+  return note.data.kind === 'RECEIPT' ? (
+    <ReceiptDraft storeId={storeId} note={note.data} />
   ) : (
-    <CreatedView storeId={storeId} note={note.data} />
+    <DraftView storeId={storeId} note={note.data} />
   )
 }
 
@@ -144,35 +139,30 @@ function Warning({ children }: { children: ReactNode }) {
 }
 
 function DraftView({ storeId, note }: { storeId: string; note: TransferNote }) {
-  const canEdit = useCanEditTransferNotes(note.kind)
-  const { approve, cancel } = useTransferNoteActions(storeId)
+  const canEdit = useCanEditTransferNotes()
+  const { approve, existingDialog, cancel } = useTransferNoteActions(storeId)
   const [copies, setCopies] = useTransferCopies()
   const { unknown, ready } = openIssues(note)
   const reversal = note.kind === 'REVERSAL'
-  const receipt = note.kind === 'RECEIPT'
-  const linked = note.sourceNoteId !== null || note.sourceDocumentId !== null
   return (
     <>
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 py-4 sm:px-5">
         <NoteHeader note={note}>
-          {!reversal && !(receipt && linked) && <TargetField storeId={storeId} note={note} disabled={!canEdit} />}
+          {!reversal && <TargetField storeId={storeId} note={note} disabled={!canEdit} />}
           {note.warnings.map((warning) => (
             <Warning key={warning}>{warning}</Warning>
           ))}
-          {receipt && linked && (
-            <p className="text-sm text-muted-foreground">
-              Wpisz, ile naprawdę przyszło. Pominięta pozycja zostanie do przyjęcia później.
-            </p>
-          )}
           {reversal && (
             <p className="text-sm text-muted-foreground">
-              Ilość ze znakiem minus wraca na stan tego sklepu, z plusem dodatkowo z niego schodzi.
+              {note.withdrawal
+                ? 'Cały towar wraca na stan tego sklepu, a MM znika z listy do przeliczenia w drugim sklepie. Pojedyncze ilości poprawisz dopiero po przyjęciu.'
+                : 'Ilość ze znakiem minus wraca na stan tego sklepu, z plusem dodatkowo z niego schodzi.'}
             </p>
           )}
         </NoteHeader>
         <ul className="divide-y rounded-lg border bg-background dark:bg-input/20">
           {note.lines.map((line) => (
-            <DraftLine key={line.id} storeId={storeId} note={note} line={line} canEdit={canEdit} />
+            <DraftLine key={line.id} storeId={storeId} note={note} line={line} canEdit={canEdit && !note.withdrawal} />
           ))}
           {note.lines.length === 0 && <li className="px-3 py-6 text-center text-sm">Szkic nie ma jeszcze pozycji.</li>}
         </ul>
@@ -181,13 +171,11 @@ function DraftView({ storeId, note }: { storeId: string; note: TransferNote }) {
       {canEdit && (
         <div className="grid gap-3 border-t bg-card px-4 py-3 max-md:pl-16 sm:px-5">
           {needsTarget(note) && (
-            <p className="text-sm font-medium text-red-800 dark:text-red-300">
-              {receipt ? 'Wybierz sklep, od którego przyszedł towar.' : 'Wybierz sklep, dla którego jest MM.'}
-            </p>
+            <p className="text-sm font-medium text-red-800 dark:text-red-300">Wybierz sklep, dla którego jest MM.</p>
           )}
           {unknown.length > 0 && (
             <p className="text-sm font-medium text-red-800 dark:text-red-300">
-              Wybierz artykuł albo {receipt ? 'pomiń' : 'usuń'}: {positions(unknown.length)}.
+              Wybierz artykuł albo usuń: {positions(unknown.length)}.
             </p>
           )}
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -206,8 +194,9 @@ function DraftView({ storeId, note }: { storeId: string; note: TransferNote }) {
                 disabled={needsTarget(note) || unknown.length > 0 || ready.length === 0}
                 onClick={() => approve.mutate({ id: note.id, copies: Number(copies) })}
               >
-                {receipt ? 'Przyjmij MM' : 'Utwórz MM'} ({positions(ready.length)})
+                {note.withdrawal ? 'Wycofaj MM' : 'Utwórz MM'} ({positions(ready.length)})
               </Button>
+              {existingDialog}
             </div>
           </div>
         </div>
@@ -220,9 +209,8 @@ function DraftView({ storeId, note }: { storeId: string; note: TransferNote }) {
 function TargetField({ storeId, note, disabled }: { storeId: string; note: TransferNote; disabled: boolean }) {
   const targets = useTransferTargets(storeId, !disabled)
   const { target } = useTransferNoteActions(storeId)
-  const receipt = note.kind === 'RECEIPT'
   const options = useMemo(() => {
-    const orders = receipt ? [] : (targets.data?.orders ?? [])
+    const orders = targets.data?.orders ?? []
     const known = note.order && !orders.some(({ id }) => id === note.order?.id) ? [note.order, ...orders] : orders
     return [
       ...known.map((order) => ({
@@ -231,27 +219,25 @@ function TargetField({ storeId, note, disabled }: { storeId: string; note: Trans
       })),
       ...(targets.data?.stores ?? []).map((store) => ({
         value: `store:${store.id}`,
-        label: `${store.number} ${store.name}${receipt ? '' : ', bez zamówienia'}`,
+        label: `${store.number} ${store.name}, bez zamówienia`,
       })),
     ]
-  }, [targets.data, note.order, receipt])
+  }, [targets.data, note.order])
   const value = note.order ? `order:${note.order.id}` : note.targetStoreId ? `store:${note.targetStoreId}` : ''
   if (disabled) {
     return note.order && <p className="text-sm">Zamówienie na {formatShortDate(note.order.deliveryDate)}</p>
   }
   return (
     <SearchableSelectField
-      label={receipt ? 'Od którego sklepu' : 'Dla kogo (zamówienie albo sklep)'}
+      label="Dla kogo (zamówienie albo sklep)"
       options={options}
       value={value}
       hint={
-        receipt
-          ? 'Tylko sklepy z tym samym NIP-em. Z innym NIP-em potrzebna jest faktura.'
-          : !note.order
-            ? note.targetName && !note.targetStoreId
-              ? `Na kartce: ${note.targetName}. Nie znaleziono pasującego zamówienia.`
-              : 'Bez wybranego zamówienia żadne nie zostanie oznaczone jako zrealizowane.'
-            : undefined
+        !note.order
+          ? note.targetName && !note.targetStoreId
+            ? `Na kartce: ${note.targetName}. Nie znaleziono pasującego zamówienia.`
+            : 'Tylko sklepy z tym samym NIP-em: z innym potrzebna jest faktura. Bez zamówienia żadne nie zostanie zrealizowane.'
+          : undefined
       }
       onChange={(next) => {
         if (next === value) return
@@ -278,9 +264,8 @@ function DraftLine({
   canEdit: boolean
 }) {
   const { change } = useTransferNoteActions(storeId)
-  const reversal = line.source === 'CORRECTION'
-  const receipt = note.kind === 'RECEIPT'
-  const remove = receipt ? 'Pomiń' : 'Usuń z MM'
+  const reversal = note.kind === 'REVERSAL' || line.source === 'CORRECTION'
+  const remove = 'Usuń z MM'
   const name = line.name ?? line.readName ?? line.ean ?? 'Pozycja'
   const update = (json: { code?: string; quantity?: number; removed?: boolean }) =>
     change.mutate({ id: note.id, lineId: line.id, ...json })
@@ -311,7 +296,7 @@ function DraftLine({
             {line.sourceEan && line.sourceEan !== line.ean && <span>w tamtym sklepie EAN {line.sourceEan}</span>}
             {line.orderedQuantity !== null && (
               <span>
-                {reversal ? 'Na MM' : receipt ? 'Do przyjęcia' : 'Zamówiono'}: {quantityText(line.orderedQuantity)}
+                {reversal ? 'Na MM' : 'Zamówiono'}: {quantityText(line.orderedQuantity)}
               </span>
             )}
             {line.source === 'HANDWRITTEN' && (
@@ -385,143 +370,9 @@ function DraftLine({
             ))}
           </div>
           <ArticleSearch storeId={storeId} disabled={change.isPending} onPick={({ code }) => update({ code })} />
-          {receipt && (
-            <Button
-              variant="outline"
-              className="w-fit"
-              disabled={change.isPending}
-              onClick={() => update({ removed: true })}
-            >
-              Pomiń{line.sourceItm8 && ', przyjmę później'}
-            </Button>
-          )}
         </div>
       )}
     </li>
-  )
-}
-
-/** Ilość zapisuje się po wyjściu z pola albo Enterze; zły wpis wraca do poprzedniej wartości. */
-function QuantityInput({
-  label,
-  value,
-  signed,
-  disabled,
-  onSave,
-}: {
-  label: string
-  value: number | null
-  signed: boolean
-  disabled: boolean
-  onSave: (value: number) => void
-}) {
-  const initial = value === null ? '' : quantityText(value)
-  const [text, setText] = useState(initial)
-  const save = () => {
-    if (text === initial) return
-    const next = parseQuantity(text, signed)
-    if (next === null) {
-      if (text.trim()) toast.error('Wpisz ilość, np. 2 albo 1,25')
-      setText(initial)
-      return
-    }
-    if (next === value) setText(initial)
-    else onSave(next)
-  }
-  return (
-    <div className="flex shrink-0 items-center gap-1.5">
-      <Input
-        aria-label={label}
-        inputMode={signed ? 'text' : 'decimal'}
-        autoComplete="off"
-        placeholder="brak"
-        value={text}
-        disabled={disabled}
-        onChange={(event) => setText(event.target.value)}
-        onBlur={save}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') event.currentTarget.blur()
-        }}
-        className={cn(
-          'h-9 w-20 bg-background text-right tabular-nums',
-          value === null && 'border-amber-500 dark:border-amber-600',
-        )}
-      />
-    </div>
-  )
-}
-
-type PickedArticle = { code: string; name: string }
-
-const NO_PRODUCTS = new Set<string>()
-
-/** Artykuł z kartoteki po nazwie, marce albo kodzie; zeskanowany EAN działa od razu, bez wybierania z listy. */
-function ArticleSearch({
-  storeId,
-  onPick,
-  disabled,
-}: {
-  storeId: string
-  onPick: (article: PickedArticle) => void
-  disabled?: boolean
-}) {
-  return (
-    <ProductSearchField
-      source={{ storeId }}
-      addedProductIds={NO_PRODUCTS}
-      disabled={disabled}
-      placeholder="Szukaj w kartotece: nazwa, marka, EAN"
-      onAdd={({ itm8, name, ean }) => onPick({ code: itm8, name: name ?? ean })}
-      onCode={(code) => onPick({ code, name: `EAN ${code}` })}
-    />
-  )
-}
-
-function AddLine({ storeId, noteId }: { storeId: string; noteId: string }) {
-  const { add } = useTransferNoteActions(storeId)
-  const [article, setArticle] = useState<PickedArticle | null>(null)
-  const [quantity, setQuantity] = useState('')
-  const parsed = parseQuantity(quantity)
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    if (!article || !parsed) return
-    add.mutate(
-      { id: noteId, items: [{ code: article.code, quantity: parsed }] },
-      {
-        onSuccess: () => {
-          setArticle(null)
-          setQuantity('')
-        },
-      },
-    )
-  }
-  return (
-    <section className="grid gap-2">
-      <h3 className="font-medium">Dodaj artykuł</h3>
-      {article ? (
-        <form className="flex flex-wrap items-center gap-2" onSubmit={submit}>
-          <p className="min-w-48 flex-1 font-medium wrap-anywhere">{article.name}</p>
-          <TextField
-            label="Ilość"
-            inputMode="decimal"
-            autoComplete="off"
-            autoFocus
-            className="w-28"
-            value={quantity}
-            onChange={(event) => setQuantity(event.target.value)}
-          />
-          <Button type="submit" variant="outline" size="lg" loading={add.isPending} disabled={!parsed}>
-            <PlusIcon data-icon="inline-start" />
-            Dodaj
-          </Button>
-          <Button variant="ghost" size="lg" disabled={add.isPending} onClick={() => setArticle(null)}>
-            Zmień
-          </Button>
-        </form>
-      ) : (
-        <ArticleSearch storeId={storeId} onPick={setArticle} />
-      )}
-    </section>
   )
 }
 
@@ -532,12 +383,15 @@ const FILES = [
 ] as const
 
 function CreatedView({ storeId, note }: { storeId: string; note: TransferNote }) {
-  const canEdit = useCanEditTransferNotes(note.kind)
+  const canEdit = useCanEditTransferNotes()
   const receipt = note.kind === 'RECEIPT'
-  const { retry, restore, cancel } = useTransferNoteActions(storeId)
-  const busy = retry.isPending || restore.isPending || cancel.isPending
+  const administers = useAdministersStore()
+  const { retry, restore, cancel, enter, undoEntered } = useTransferNoteActions(storeId)
+  const busy = [retry, restore, cancel, enter, undoEntered].some(({ isPending }) => isPending)
   const { status } = note
   const lines = openIssues(note).ready
+  // Wprowadzona ręcznie: protokół kusiłby, żeby wczytać ją drugi raz.
+  const canLoad = note.fileName && !note.enteredAt
   const download = (format: (typeof FILES)[number]['format']) =>
     downloadFile(transferFilePath(storeId, note.id, format)).catch((error: Error) =>
       toast.error('Nie udało się pobrać pliku', { description: describeError(error) }),
@@ -562,6 +416,21 @@ function CreatedView({ storeId, note }: { storeId: string; note: TransferNote })
             </p>
           </div>
         )}
+        {note.enteredAt && status === 'DONE' && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+            <span>Wprowadzona ręcznie, bez komputera sklepu.</span>
+            {canEdit && administers && (
+              <Button
+                variant="ghost"
+                loading={undoEntered.isPending}
+                disabled={busy}
+                onClick={() => undoEntered.mutate(note.id)}
+              >
+                Cofnij
+              </Button>
+            )}
+          </div>
+        )}
         {canEdit && (status === 'FAILED' || status === 'WAITING' || status === 'CANCELLED') && (
           <div className="flex flex-wrap gap-2">
             {status === 'FAILED' && (
@@ -583,25 +452,32 @@ function CreatedView({ storeId, note }: { storeId: string; note: TransferNote })
                 {receipt ? 'Anuluj przyjęcie' : 'Anuluj MM'}
               </Button>
             )}
+            {administers && status !== 'CANCELLED' && (
+              <Button variant="outline" loading={enter.isPending} disabled={busy} onClick={() => enter.mutate(note.id)}>
+                Wprowadzone ręcznie
+              </Button>
+            )}
           </div>
         )}
       </NoteHeader>
-      {note.approvedAt && (
+      {note.approvedAt && (note.fileName || (note.enteredAt && lines.length > 0)) && (
         <section className="grid gap-2">
           <h3 className="font-medium">Wydruk i pliki</h3>
           <div className="flex flex-wrap gap-2">
             <TransferPrintButtons storeId={storeId} note={note} />
-            {FILES.filter(({ format }) => !receipt || format !== 'xml').map(({ format, label }) => (
-              <Button key={format} variant="outline" onClick={() => void download(format)}>
-                <DownloadIcon data-icon="inline-start" />
-                {label}
-              </Button>
-            ))}
+            {FILES.filter(({ format }) => (!receipt || format !== 'xml') && (canLoad || format !== 'proto')).map(
+              ({ format, label }) => (
+                <Button key={format} variant="outline" onClick={() => void download(format)}>
+                  <DownloadIcon data-icon="inline-start" />
+                  {label}
+                </Button>
+              ),
+            )}
           </div>
           <p className="text-sm text-muted-foreground">
             {note.kind === 'ISSUE' &&
-              'Gdy komputer sklepu utworzy MM, drugi sklep zobaczy ją w Dokumentach i kliknie „Przyjmij MM”. '}
-            Protokół pobieraj tylko do ręcznego wczytania: komputer sklepu wczytuje go sam.
+              'Drugi sklep już widzi tę MM i przeliczy towar. Stan i różnice są w Zakupach, w „MM między sklepami”. '}
+            {canLoad && 'Protokół pobieraj tylko do ręcznego wczytania: komputer sklepu wczytuje go sam.'}
           </p>
         </section>
       )}

@@ -20,10 +20,8 @@ export const TRANSFER_LIST = 'lista'
 /** Co kafelki i okno MM biorą z ekranu rozmowy. */
 export type TransferContext = {
   storeId: string
-  /** Edycja Wprowadzania danych albo Zamówienia garmażu. */
+  /** Edycja kategorii MM między sklepami. */
   canEdit: boolean
-  /** Przyjęcie MM: to samo albo edycja Dokumentów. */
-  canReceive: boolean
   /** Kopie wydruku: wspólne dla kafelka i okna. */
   copies: number
   setCopies: (copies: number) => void
@@ -43,10 +41,10 @@ export function useTransferContext() {
   return context
 }
 
-/** Czy osoba może zmieniać i zatwierdzić tę MM. */
+/** Czy osoba może zmieniać i zatwierdzić tę MM. Przyjęcie robi się w „Przyjęciu MM” i na komputerze. */
 export function useCanEditNote(note: TransferNote) {
-  const { canEdit, canReceive } = useTransferContext()
-  return note.kind === 'RECEIPT' ? canReceive : canEdit
+  const { canEdit } = useTransferContext()
+  return note.kind !== 'RECEIPT' && canEdit
 }
 
 /** Kierunek dużymi literami: pomyłka zmieniłaby stan w złą stronę. */
@@ -245,7 +243,7 @@ function DraftQuestion({ note }: { note: TransferNote }) {
           : reversal
             ? ''
             : receipt
-              ? ' Czy przyszło coś jeszcze?'
+              ? ''
               : ' Czy ma zawierać coś jeszcze?'}
       </Text>
       {receipt && note.sourceNumber ? <Muted>Numer w sklepie, który wydał towar: {note.sourceNumber}</Muted> : null}
@@ -265,7 +263,7 @@ function DraftQuestion({ note }: { note: TransferNote }) {
         <>
           <CopiesField />
           <Button
-            title={reversal ? 'Tak, utwórz MM' : receipt ? 'Nic więcej, przyjmij MM' : 'Nic więcej, utwórz MM'}
+            title={note.withdrawal ? 'Tak, wycofaj MM' : reversal ? 'Tak, utwórz MM' : 'Nic więcej, utwórz MM'}
             loading={isPending}
             onPress={() => void run(() => transferApi.approve(storeId, note.id, copies))}
           />
@@ -273,8 +271,9 @@ function DraftQuestion({ note }: { note: TransferNote }) {
       ) : null}
       {canEdit ? null : (
         <Muted>
-          {receipt ? 'MM przyjmuje osoba z edycją Dokumentów,' : 'MM tworzy osoba z edycją'} Wprowadzania danych albo
-          Zamówienia garmażu.
+          {receipt
+            ? 'Towar przelicza magazynier w „Przyjęciu MM”, a przyjęcie zatwierdza inna osoba na komputerze.'
+            : 'MM tworzy osoba z edycją „MM między sklepami”.'}
         </Muted>
       )}
     </>

@@ -158,6 +158,8 @@ function Navigator() {
             <Stack.Screen name="delivery-intake/index" options={{ title: 'Przyjęcie dostaw' }} />
             <Stack.Screen name="delivery-intake/new" options={{ title: 'Nowa dostawa' }} />
             <Stack.Screen name="transfers" options={{ title: 'MM między sklepami' }} />
+            <Stack.Screen name="transfer-count/index" options={{ title: 'Przyjęcie MM' }} />
+            <Stack.Screen name="transfer-count/sheet" options={{ title: 'Przelicz towar' }} />
             <Stack.Screen name="assistant" options={{ title: 'Asystent AI' }} />
             <Stack.Screen name="assistant-report" options={{ title: 'Raport' }} />
             <Stack.Screen name="meat/index" options={{ title: 'Zakup mięsa' }} />

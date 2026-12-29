@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
 import { useCan } from '@/features/auth/api'
+import { useExistingNote } from '@/features/transfers/use-existing-note'
 import { ApiError, api } from '@/lib/api'
 
 export type TransferCandidate = {
@@ -19,8 +20,9 @@ export type TransferNoteLine = {
   itm8: string | null
   ean: string | null
   name: string | null
+  brand: string | null
   unit: string | null
-  /** Zamówiono, przy wycofaniu ilość na MM przed zmianą, a przy przyjęciu ile z MM zostało do przyjęcia. */
+  /** Zamówiono, przy wycofaniu ilość na MM przed zmianą, a przy przyjęciu ile wydał drugi sklep. */
   orderedQuantity: number | null
   quantity: number | null
   unitNet: number | null
@@ -29,6 +31,11 @@ export type TransferNoteLine = {
   /** Przyjęcie: artykuł sklepu, który wydał towar. */
   sourceItm8: string | null
   sourceEan: string | null
+  /** Ile policzył magazynier i jego uwaga; `changedBy…`: kto to potem poprawił na komputerze. */
+  countedQuantity: number | null
+  countNote: string | null
+  changedByName: string | null
+  changedAt: string | null
   removed: boolean
   candidates: TransferCandidate[]
 }
@@ -42,7 +49,7 @@ export type TransferOrder = {
 }
 
 /**
- * MM z asystenta. `ISSUE`: wydanie do sklepu `target…`; `RECEIPT`: przyjęcie od sklepu `target…`, `source…` to jego
+ * MM z aplikacji. `ISSUE`: wydanie do sklepu `target…`; `RECEIPT`: przyjęcie od sklepu `target…`, `source…` to jego
  * MM; `REVERSAL`: wycofanie albo poprawa wcześniejszej (`sourceNumber`).
  */
 export type TransferNote = {
@@ -59,14 +66,29 @@ export type TransferNote = {
   sourceDocumentId: string | null
   sourceNumber: string | null
   copies: number | null
+  /** Puste = nie ma plików do pobrania (szkic albo przyjęcie, na którym nic nie przyszło). */
+  fileName: string | null
   documentId: string | null
   documentNumber: string | null
+  /** Przyjęcie po ponownym liczeniu: ilości linii to zmiany wobec `orderedQuantity`. */
+  recount: boolean
+  /** Osoba albo kolektor. */
+  authorName: string | null
+  /** Szkic wycofania MM, której drugi sklep jeszcze nie przeliczył: tylko w całości. */
+  withdrawal: boolean
+  countedById: string | null
+  countedByName: string | null
+  countedAt: string | null
   warnings: string[]
   lines: TransferNoteLine[]
   computer: string | null
   queuePosition: number | null
   createdAt: string
   approvedAt: string | null
+  /** „Wprowadzone ręcznie”: jest w Mercalys bez makra. */
+  enteredAt: string | null
+  /** Dokument z Mercalys wskazała osoba. */
+  documentChosen: boolean
 }
 
 export type AssistantTransferNotes = { notes: TransferNote[]; list: boolean }
@@ -89,20 +111,9 @@ export const transferNotesKey = (storeId: string) => ['stores', storeId, 'transf
 const showError = (error: Error) =>
   toast.error(error instanceof ApiError ? error.message : 'Nie udało się zapisać zmiany')
 
-/** Wydać i poprawić MM może edycja Wprowadzania danych albo Zamówienia garmażu, przyjąć też edycja Dokumentów. */
-export function useCanEditTransferNotes(kind: TransferNote['kind'] = 'ISSUE') {
-  const dataEntry = useCan('DATA_ENTRY', 'EDIT')
-  const deliOrders = useCan('DELI_ORDERS', 'EDIT')
-  const documents = useCan('DOCUMENTS', 'EDIT')
-  return dataEntry || deliOrders || (kind === 'RECEIPT' && documents)
-}
-
-export function useCanSeeTransferNotes() {
-  const dataEntry = useCan('DATA_ENTRY')
-  const deliOrders = useCan('DELI_ORDERS')
-  const documents = useCan('DOCUMENTS')
-  return dataEntry || deliOrders || documents
-}
+/** Wydać, przyjąć na komputerze i poprawić MM może edycja „MM między sklepami”. */
+export const useCanEditTransferNotes = () => useCan('TRANSFERS', 'EDIT')
+export const useCanSeeTransferNotes = () => useCan('TRANSFERS')
 
 export function useTransferNote(storeId: string, id: string) {
   return useQuery({
@@ -142,6 +153,7 @@ type LineChange = { code?: string; quantity?: number; removed?: boolean }
 /** Zmiany MM. Odpowiedź od razu trafia do panelu; rozmowa odświeża się ze zdarzenia z serwera. */
 export function useTransferNoteActions(storeId: string) {
   const queryClient = useQueryClient()
+  const existing = useExistingNote()
   const save = (note: TransferNote) => {
     queryClient.setQueryData([...transferNotesKey(storeId), 'note', note.id], note)
     void queryClient.invalidateQueries({ queryKey: ['stores', storeId, 'assistant', 'conversations'] })
@@ -166,12 +178,19 @@ export function useTransferNoteActions(storeId: string) {
     ...options,
   })
   const approve = useMutation({
-    mutationFn: ({ id, copies }: { id: string; copies: number }) => post(id, 'approve', { copies }),
+    mutationFn: ({ id, copies }: { id: string; copies: number }) =>
+      existing.send((decision) => post(id, 'approve', { copies, ...decision })),
     onSuccess: (note) => {
       save(note)
       // Przyjęta MM znika z listy czekających razem z oknem, więc wynik mówi powiadomienie.
       if (note.kind === 'RECEIPT') {
-        toast.success('MM przyjęta', { description: 'Komputer sklepu wprowadzi ją do Mercalys.' })
+        toast.success('MM przyjęta', {
+          description: note.enteredAt
+            ? 'Jest już w Mercalys, więc komputer sklepu niczego nie wprowadzi.'
+            : note.fileName
+              ? 'Komputer sklepu wprowadzi ją do Mercalys.'
+              : 'Nic nie przyszło, więc do Mercalys nic nie wchodzi.',
+        })
       }
     },
     onError: showError,
@@ -182,9 +201,13 @@ export function useTransferNoteActions(storeId: string) {
     mutationFn: (id: string) => post(id, 'cancel'),
     onSuccess: (note) => {
       save(note)
-      toast.success(note.approvedAt ? 'Anulowano MM' : 'Odrzucono szkic MM', {
-        action: { label: 'Przywróć', onClick: () => restore.mutate(note.id) },
-      })
+      const recounted = note.kind === 'RECEIPT' && !note.approvedAt
+      toast.success(
+        recounted ? 'MM wróciła do przeliczenia' : note.approvedAt ? 'Anulowano MM' : 'Odrzucono szkic MM',
+        {
+          action: { label: 'Przywróć', onClick: () => restore.mutate(note.id) },
+        },
+      )
     },
     onError: showError,
   })
@@ -196,7 +219,44 @@ export function useTransferNoteActions(storeId: string) {
     }) => api<TransferNote>(`${transferNotesPath(storeId)}/corrections`, { method: 'POST', json }),
     ...options,
   })
-  return { add, change, target, approve, retry, restore, cancel, correct }
+  /** Cofnięte „Wprowadzone ręcznie”: MM wraca do poprzedniego stanu albo zostaje anulowana (wtedy „Przywróć”). */
+  const undoEntered = useMutation({
+    mutationFn: (id: string) => api<TransferNote>(`${transferNotesPath(storeId)}/${id}/entered`, { method: 'DELETE' }),
+    onSuccess: (note) => {
+      save(note)
+      void queryClient.invalidateQueries({ queryKey: transferNotesKey(storeId) })
+      toast.success('Cofnięto „Wprowadzone ręcznie”', {
+        action: note.status === 'CANCELLED' ? { label: 'Przywróć', onClick: () => restore.mutate(note.id) } : undefined,
+      })
+    },
+    onError: showError,
+  })
+  const enter = useMutation({
+    mutationFn: (id: string) => post(id, 'entered'),
+    onSuccess: (note) => {
+      save(note)
+      void queryClient.invalidateQueries({ queryKey: transferNotesKey(storeId) })
+      toast.success('Oznaczono jako wprowadzoną ręcznie', {
+        description: 'Komputer sklepu nie wprowadzi tej MM.',
+        action: { label: 'Cofnij', onClick: () => undoEntered.mutate(note.id) },
+      })
+    },
+    onError: showError,
+  })
+  return {
+    add,
+    change,
+    target,
+    approve,
+    /** Pytanie „To ta sama MM?”; renderuje je ten, kto wywołuje `approve`. */
+    existingDialog: existing.dialog,
+    retry,
+    restore,
+    cancel,
+    correct,
+    enter,
+    undoEntered,
+  }
 }
 
 export const transferFilePath = (storeId: string, id: string, format: 'pdf' | 'proto' | 'xlsx' | 'xml') =>

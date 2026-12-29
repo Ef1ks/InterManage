@@ -13,9 +13,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -41,13 +44,17 @@ import com.intermanage.backend.agent.service.AgentMacroService;
 import com.intermanage.backend.assistant.component.AssistantModel;
 import com.intermanage.backend.auth.security.JwtService;
 import com.intermanage.backend.document.service.DocumentService;
+import com.intermanage.backend.transfernote.service.TransferReminderService;
 import com.jayway.jsonpath.JsonPath;
 
 import jakarta.servlet.http.Cookie;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-/** MM między sklepami: wydanie widać od razu w drugim sklepie, przyjęcie idzie na minus, raport pokazuje różnice. */
+/**
+ * MM między sklepami: magazynier liczy towar bez podglądu wydanych ilości, inna osoba przyjmuje go na minus, a sklep
+ * wydający wprowadza same różnice.
+ */
 @SpringBootTest(properties = {
         "app.bootstrap.owner-username=wlasciciel",
         "app.bootstrap.owner-password=haslo-wlasciciela",
@@ -75,6 +82,9 @@ class TransferReceiptIntegrationTests {
     @Autowired
     TransactionTemplate transaction;
 
+    @Autowired
+    TransferReminderService reminders;
+
     @MockitoBean
     AssistantModel model;
 
@@ -90,6 +100,9 @@ class TransferReceiptIntegrationTests {
     private Item kawaTo;
     /** Tylko w sklepie wydającym. */
     private Item ser;
+    /** Nie ma jej na żadnej MM. */
+    private Item herbata;
+    private Item herbataTo;
 
     private record Item(String itm8, String ean) {
     }
@@ -107,86 +120,242 @@ class TransferReceiptIntegrationTests {
         kawa = product(from, ean(), "KAWA MIELONA 500G");
         kawaTo = product(to, kawa.ean(), "KAWA MIEL 500");
         ser = product(from, ean(), "SER GOUDA PLASTRY");
+        herbata = product(from, ean(), "HERBATA CZARNA 100T");
+        herbataTo = product(to, herbata.ean(), "Herbata czarna 100");
+        jdbc.update("update products set brand = 'KRUSZWICA' where store_id = ?::uuid and itm8 = ?", from, olej.itm8());
+        // Kontrola ilości działa od 10 dni, a starsze MM są zaległe.
+        jdbc.update("update transfer_control_start set started_on = ?", today.minusDays(10));
         when(model.configured()).thenReturn(true);
     }
 
     @Test
-    void issuedNoteWaitsInOtherStoreAndReceiptGoesWithMinus() throws Exception {
+    void countedGoodsAreAcceptedByAnotherPersonAndIssuerEntersOnlyDifferences() throws Exception {
         String issue = issue("10", "4", "3");
-        // Dopóki makro nie skończy, drugi sklep jeszcze jej nie widzi.
-        incoming().andExpect(jsonPath("$.waiting", hasSize(0)));
-        macroDone(from, issue);
-        incoming().andExpect(jsonPath("$.waiting", hasSize(1))).andExpect(jsonPath("$.waiting[0].noteId").value(issue))
-                .andExpect(jsonPath("$.waiting[0].status").value("WAITING"))
-                .andExpect(jsonPath("$.waiting[0].lines", hasSize(3)));
-        read(to, "/incoming/count").andExpect(jsonPath("$").value(1));
-        read(from, "/incoming/count").andExpect(jsonPath("$").value(0));
+        // Od razu po utworzeniu, zanim makro skończy; ilości z wydania są ukryte także przed biurem.
+        board(to).andExpect(jsonPath("$.incoming", hasSize(1)))
+                .andExpect(jsonPath("$.incoming[0].noteId").value(issue))
+                .andExpect(jsonPath("$.incoming[0].status").value("WAITING"))
+                .andExpect(jsonPath("$.incoming[0].lines", hasSize(3)))
+                .andExpect(jsonPath("$.incoming[0].lines[0].issued").isEmpty())
+                .andExpect(jsonPath("$.incoming[0].lines[0].difference").isEmpty());
+        board(from).andExpect(jsonPath("$.outgoing[0].lines[0].issued").value(10))
+                .andExpect(jsonPath("$.outgoing[0].issue.status").value("WAITING"));
+        read(to, "/board/counts").andExpect(jsonPath("$.toCount").value(1));
+        read(from, "/board/counts").andExpect(jsonPath("$.toCount").value(0));
+        // Starsza aplikacja: nagłówki bez towaru, a „Przyjmij MM” bez liczenia już nie działa.
+        read(to, "/incoming").andExpect(jsonPath("$.waiting[0].noteId").value(issue))
+                .andExpect(jsonPath("$.waiting[0].lines", hasSize(0)));
+        send(owner, post(url(to, "/receipts")), "{\"noteId\":\"" + issue + "\"}").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(containsString("Zaktualizuj")));
 
-        String opened = send(owner, post(url(to, "/receipts")), "{\"noteId\":\"" + issue + "\"}")
-                .andExpect(status().isOk()).andExpect(jsonPath("$.kind").value("RECEIPT"))
-                .andExpect(jsonPath("$.targetStoreId").value(from))
-                .andExpect(jsonPath("$.lines[0].itm8").value(olejTo.itm8()))
-                .andExpect(jsonPath("$.lines[0].quantity").value(10))
-                .andExpect(jsonPath("$.lines[2].itm8").isEmpty())
-                .andExpect(jsonPath("$.lines[2].sourceEan").value(ser.ean()))
-                .andReturn().getResponse().getContentAsString();
-        String receipt = JsonPath.read(opened, "$.id");
-        // Drugie kliknięcie otwiera ten sam szkic.
-        send(owner, post(url(to, "/receipts")), "{\"noteId\":\"" + issue + "\"}")
-                .andExpect(jsonPath("$.id").value(receipt));
-        // Tylko sklep, dla którego jest MM.
-        send(owner, post(url(from, "/receipts")), "{\"noteId\":\"" + issue + "\"}").andExpect(status().isConflict());
-        send(owner, post(url(store(), "/receipts")), "{\"noteId\":\"" + issue + "\"}")
-                .andExpect(status().isNotFound());
+        Cookie counter = worker("{\"TRANSFERS\":\"VIEW\"}");
+        Cookie office = worker("{\"TRANSFERS\":\"EDIT\"}");
+        as(counter, get(url(to, "/counts"))).andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].lineCount").value(3)).andExpect(jsonPath("$[0].recount").value(false));
+        String sheet = body(as(counter, get(url(to, "/counts/sheet") + "?noteId=" + issue)));
+        assertThat(JsonPath.<String>read(sheet, "$.items[0].name")).isEqualTo("OLEJ RZEPAKOWY 1L");
+        assertThat(JsonPath.<String>read(sheet, "$.items[0].brand")).isEqualTo("KRUSZWICA");
+        assertThat(JsonPath.<String>read(sheet, "$.items[0].ean")).isEqualTo(olej.ean());
+        assertThat(sheet).doesNotContain("issued", "quantity", "counted");
 
-        // Nieznany towar blokuje, dopóki osoba go nie wskaże albo nie pominie.
-        act(to, receipt, "approve", "{\"copies\":1}").andExpect(status().isConflict());
-        line(to, receipt, opened, 2, "{\"removed\":true}");
-        line(to, receipt, opened, 1, "{\"quantity\":3}");
-        act(to, receipt, "approve", "{\"copies\":1}").andExpect(status().isOk());
+        // Ser nie przyszedł (puste = 0), kawy o jedną mniej, a spoza listy jest herbata.
+        String counted = count(issue, "[" + typed(olej, "10") + "," + typed(kawa, "3") + "," + typed(ser, null) + "]",
+                "[{\"code\":\"" + herbataTo.ean() + "\",\"quantity\":2,\"note\":\"w kartonie z kawą\"}]");
+        String receipt = JsonPath.read(body(send(counter, post(url(to, "/counts")), counted)), "$.receiptId");
+        // Słaby zasięg: to samo drugi raz nie robi drugiego przyjęcia, a inne ilości są odrzucane.
+        assertThat(JsonPath.<String>read(body(send(counter, post(url(to, "/counts")), counted)), "$.receiptId"))
+                .isEqualTo(receipt);
+        send(counter, post(url(to, "/counts")), count(issue, "[" + typed(olej, "9") + "]", "[]"))
+                .andExpect(status().isConflict());
+        board(to).andExpect(jsonPath("$.incoming[0].status").value("COUNTED"))
+                .andExpect(jsonPath("$.incoming[0].count.receiptId").value(receipt))
+                .andExpect(jsonPath("$.incoming[0].lines[1].issued").value(4))
+                .andExpect(jsonPath("$.incoming[0].lines[1].counted").value(3));
+        read(to, "/board/counts").andExpect(jsonPath("$.toCount").value(0)).andExpect(jsonPath("$.toEnter").value(1));
+        // Przeliczonej MM nie da się już wycofać, a poprawki czekają na wejście przyjęcia do Mercalys.
+        act(from, issue, "cancel", "{}").andExpect(status().isConflict());
+        differences(issue).andExpect(status().isConflict());
+
+        send(counter, post(url(to, "/" + receipt + "/approve")), "{\"copies\":0}").andExpect(status().isForbidden());
+        // Brakującej pozycji nie trzeba wskazywać w kartotece (sera ten sklep nie zna): ma ilość 0.
+        send(office, post(url(to, "/" + receipt + "/approve")), "{\"copies\":1}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.countedByName").value("Pracownik"));
         assertThat(export(to, receipt, "proto")).isEqualTo(olej.ean() + "-00010000\r\n" + kawa.ean()
-                + "-00003000\r\n");
-        incoming().andExpect(jsonPath("$.waiting", hasSize(0))).andExpect(jsonPath("$.underway", hasSize(1)));
+                + "-00003000\r\n" + herbataTo.ean() + "-00002000\r\n");
+        assertThat(export(to, receipt, "xlsx")).startsWith("PK");
+        board(from).andExpect(jsonPath("$.outgoing[0].status").value("UNDERWAY"));
+        differences(issue).andExpect(status().isConflict());
 
         macroDone(to, receipt);
-        incoming().andExpect(jsonPath("$.underway", hasSize(0))).andExpect(jsonPath("$.received", hasSize(1)));
+        waitUntil("select count(*) from transfer_notes where id = ?::uuid and difference_notified_at is not null",
+                receipt);
         report(from).andExpect(jsonPath("$[0].status").value("DIFFERENCE"))
                 .andExpect(jsonPath("$[0].lines[0].status").value("RECEIVED"))
                 .andExpect(jsonPath("$[0].lines[1].status").value("PARTIAL"))
                 .andExpect(jsonPath("$[0].lines[1].difference").value(-1))
-                .andExpect(jsonPath("$[0].lines[2].status").value("MISSING"));
-        read(from, "/report/unresolved-count").andExpect(jsonPath("$").value(1));
-        waitUntil("select count(*) from transfer_notes where id = ?::uuid and difference_notified_at is not null",
-                receipt);
+                .andExpect(jsonPath("$[0].lines[2].status").value("MISSING"))
+                .andExpect(jsonPath("$[0].lines[3].status").value("UNISSUED"));
+        read(from, "/board/counts").andExpect(jsonPath("$.differences").value(1));
+        read(to, "/board/counts").andExpect(jsonPath("$.differences").value(0));
 
-        // Reszta: zostało to, czego jeszcze nie przyjęto.
-        String rest = send(owner, post(url(to, "/receipts")), "{\"noteId\":\"" + issue + "\"}")
-                .andExpect(jsonPath("$.lines", hasSize(2))).andExpect(jsonPath("$.lines[0].quantity").value(1))
-                .andReturn().getResponse().getContentAsString();
-        // Wydający poprawia MM na to, co naprawdę przyjechało: różnica znika, a otwarty szkic jest nieaktualny.
-        String fix = JsonPath.read(send(owner, post(url(from, "/corrections")), "{\"noteId\":\"" + issue
-                + "\",\"lines\":[{\"itm8\":\"" + kawa.itm8() + "\",\"quantity\":3},{\"itm8\":\"" + ser.itm8()
-                + "\",\"quantity\":0}]}").andExpect(status().isOk()).andReturn().getResponse().getContentAsString(),
-                "$.id");
-        act(from, fix, "approve", "{\"copies\":0}").andExpect(status().isOk());
-        report(from).andExpect(jsonPath("$[0].status").value("DIFFERENCE"));
-        macroDone(from, fix);
-        report(to).andExpect(jsonPath("$[0].status").value("RECEIVED")).andExpect(jsonPath("$[0].lines", hasSize(2)));
-        String stale = JsonPath.read(rest, "$.id");
-        line(to, stale, rest, 1, "{\"removed\":true}");
-        act(to, stale, "approve", "{\"copies\":0}").andExpect(status().isConflict())
-                .andExpect(jsonPath("$.detail").value(containsString("zmieniła się")));
-        send(owner, post(url(to, "/receipts")), "{\"noteId\":\"" + issue + "\"}").andExpect(status().isConflict());
+        // Sam szkic różnic: brak na minus, nadwyżka na plus. Drugie kliknięcie otwiera ten sam.
+        String fix = body(differences(issue).andExpect(status().isOk()).andExpect(jsonPath("$.lines", hasSize(3)))
+                .andExpect(jsonPath("$.lines[0].quantity").value(-1))
+                .andExpect(jsonPath("$.lines[1].quantity").value(-3))
+                .andExpect(jsonPath("$.lines[2].itm8").value(herbata.itm8()))
+                .andExpect(jsonPath("$.lines[2].quantity").value(2)));
+        String fixId = JsonPath.read(fix, "$.id");
+        differences(issue).andExpect(jsonPath("$.id").value(fixId))
+                .andExpect(jsonPath("$.withdrawal").value(false));
+        send(owner, post(url(to, "/differences")), "{\"noteId\":\"" + issue + "\"}").andExpect(status().isConflict());
+        act(from, fixId, "approve", "{\"copies\":0}").andExpect(status().isOk());
+        assertThat(export(from, fixId, "proto")).isEqualTo(kawa.ean() + "-00001000\r\n" + ser.ean()
+                + "-00003000\r\n" + herbata.ean() + "000002000\r\n");
+        differences(issue).andExpect(status().isConflict());
+        macroDone(from, fixId);
+        report(to).andExpect(jsonPath("$[0].status").value("RECEIVED")).andExpect(jsonPath("$[0].lines", hasSize(3)));
+        // W szczegółach MM zostaje ślad: kto i o ile poprawił wydanie.
+        read(to, "/movement?noteId=" + issue).andExpect(jsonPath("$.corrections", hasSize(1)))
+                .andExpect(jsonPath("$.corrections[0].entered").value(true))
+                .andExpect(jsonPath("$.corrections[0].by").isNotEmpty())
+                .andExpect(jsonPath("$.corrections[0].lines", hasSize(3)))
+                .andExpect(jsonPath("$.corrections[0].lines[1].quantity").value(-3));
+        read(from, "/board/counts").andExpect(jsonPath("$.differences").value(0));
         assertThat(pdf(from, "/movement/pdf?noteId=" + issue)).contains("Wydano", "KAWA MIELONA 500G");
         assertThat(pdf(to, "/report/pdf?from=" + today + "&to=" + today)).contains(fromNumber);
+    }
+
+    @Test
+    void officeCorrectsCountedQuantityAndCannotAcceptOwnCount() throws Exception {
+        String issue = issue("10", "4", null);
+        Cookie office = worker("{\"TRANSFERS\":\"EDIT\"}");
+        String receipt = countAll(office, issue, "10", "2");
+        send(office, post(url(to, "/" + receipt + "/approve")), "{\"copies\":0}").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(containsString("nie może sama przyjąć")));
+        String opened = body(read(to, "/" + receipt).andExpect(jsonPath("$.lines[1].countedQuantity").value(2))
+                .andExpect(jsonPath("$.lines[1].orderedQuantity").value(4))
+                .andExpect(jsonPath("$.lines[1].changedByName").isEmpty()));
+        // Ołówek: ilość magazyniera zostaje obok zmienionej.
+        line(to, receipt, opened, 1, "{\"quantity\":4}");
+        read(to, "/" + receipt).andExpect(jsonPath("$.lines[1].quantity").value(4))
+                .andExpect(jsonPath("$.lines[1].countedQuantity").value(2))
+                .andExpect(jsonPath("$.lines[1].changedByName").isNotEmpty());
+        act(to, receipt, "approve", "{\"copies\":0}").andExpect(status().isOk());
+        macroDone(to, receipt);
+        report(from).andExpect(jsonPath("$[0].status").value("RECEIVED"));
+        differences(issue).andExpect(status().isConflict());
+    }
+
+    @Test
+    void personWhoIssuedGoodsCannotCountThem() throws Exception {
+        String issue = issue("10", null, null);
+        Cookie both = worker("{\"TRANSFERS\":\"EDIT\"}");
+        jdbc.update("update transfer_notes set approved_by = (select id from users order by created_at desc limit 1) "
+                + "where id = ?::uuid", issue);
+        send(both, post(url(to, "/counts")), count(issue, "[" + typed(olej, "10") + "]", "[]"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.detail").value(containsString("ta sama osoba")));
+    }
+
+    @Test
+    void disputeSendsGoodsToRecountWhichConfirmsOrCorrects() throws Exception {
+        String issue = issue("10", "4", null);
+        Cookie counter = worker("{\"TRANSFERS\":\"VIEW\"}");
+        String receipt = countAll(counter, issue, "8", "4");
+        act(to, receipt, "approve", "{\"copies\":0}").andExpect(status().isOk());
+        // Przed końcem makra nie ma jeszcze czego kwestionować.
+        dispute(issue, "Było 10").andExpect(status().isConflict());
+        macroDone(to, receipt);
+        dispute(issue, " ").andExpect(status().isBadRequest());
+        dispute(issue, "Pakowaliśmy 10 butelek").andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("RECOUNT"));
+        differences(issue).andExpect(status().isConflict());
+        // Magazynier znów nie widzi ilości, biuro już tak.
+        as(counter, get(url(to, "/board"))).andExpect(jsonPath("$.incoming[0].status").value("RECOUNT"))
+                .andExpect(jsonPath("$.incoming[0].lines[0].received").isEmpty());
+        board(to).andExpect(jsonPath("$.incoming[0].lines[0].received").value(8));
+        as(counter, get(url(to, "/counts"))).andExpect(jsonPath("$[0].recount").value(true))
+                .andExpect(jsonPath("$[0].reason").value("Pakowaliśmy 10 butelek"));
+
+        // Znalazły się dwie: do Mercalys idzie sama zmiana.
+        String recount = countAll(counter, issue, "10", "4");
+        read(to, "/" + recount).andExpect(jsonPath("$.recount").value(true))
+                .andExpect(jsonPath("$.lines[0].countedQuantity").value(10))
+                .andExpect(jsonPath("$.lines[0].quantity").value(2));
+        // Odrzucone na komputerze wraca do liczenia, a przywrócone czeka dalej.
+        act(to, recount, "cancel", "{}").andExpect(status().isOk());
+        board(from).andExpect(jsonPath("$.outgoing[0].status").value("RECOUNT"));
+        act(to, recount, "restore", "{}").andExpect(status().isOk());
+        act(to, recount, "approve", "{\"copies\":0}").andExpect(status().isOk());
+        assertThat(export(to, recount, "proto")).isEqualTo(olej.ean() + "-00002000\r\n");
+        macroDone(to, recount);
+        report(from).andExpect(jsonPath("$[0].status").value("RECEIVED"))
+                .andExpect(jsonPath("$[0].dispute.outcome").value("CORRECTED"));
+
+        // Druga MM: ponowne liczenie daje to samo, więc zostają poprawki u wydającego.
+        String second = issue("5", null, null);
+        String short_ = JsonPath.read(body(send(counter, post(url(to, "/counts")),
+                count(second, "[" + typed(olej, "4") + "]", "[]"))), "$.receiptId");
+        act(to, short_, "approve", "{\"copies\":0}").andExpect(status().isOk());
+        macroDone(to, short_);
+        dispute(second, "Było 5").andExpect(status().isOk());
+        send(counter, post(url(to, "/counts")), count(second, "[" + typed(olej, "4") + "]", "[]"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.confirmed").value(true))
+                .andExpect(jsonPath("$.receiptId").isEmpty());
+        dispute(second, "Nadal 5").andExpect(status().isConflict());
+        differences(second).andExpect(status().isOk()).andExpect(jsonPath("$.lines[0].quantity").value(-1));
+    }
+
+    @Test
+    void nothingArrivedEndsWithoutFileAndIssuerTakesGoodsBack() throws Exception {
+        String issue = issue("10", null, null);
+        String receipt = JsonPath.read(body(send(owner, post(url(to, "/counts")), count(issue, "[]", "[]"))),
+                "$.receiptId");
+        act(to, receipt, "approve", "{\"copies\":1}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("DONE"));
+        mvc.perform(get(url(to, "/" + receipt + "/export/proto")).cookie(owner)).andExpect(status().isConflict());
+        assertThat(jdbc.queryForObject("select count(*) from agent_macro_jobs where store_id = ?::uuid", Integer.class,
+                to)).isZero();
+        differences(issue).andExpect(status().isOk()).andExpect(jsonPath("$.lines[0].quantity").value(-10));
+    }
+
+    @Test
+    void issuerWithdrawsOnlyWholeNoteBeforeCount() throws Exception {
+        String issue = issue("10", "4", null);
+        macroDone(from, issue);
+        correct(issue, "{\"itm8\":\"" + kawa.itm8() + "\",\"quantity\":3}").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(containsString("można ją tylko")));
+        String all = JsonPath.read(body(correct(issue, "{\"itm8\":\"" + olej.itm8()
+                + "\",\"quantity\":0},{\"itm8\":\"" + kawa.itm8() + "\",\"quantity\":0}")), "$.id");
+        read(from, "/" + all).andExpect(jsonPath("$.withdrawal").value(true));
+        // Drugie „Wycofaj” otwiera ten sam szkic.
+        correct(issue, "{\"itm8\":\"" + olej.itm8() + "\",\"quantity\":0},{\"itm8\":\"" + kawa.itm8()
+                + "\",\"quantity\":0}").andExpect(status().isOk()).andExpect(jsonPath("$.id").value(all));
+        // Szkic wycofania niczego jeszcze nie zmienia; zatwierdzony zabiera MM z listy do przeliczenia.
+        read(to, "/counts").andExpect(jsonPath("$", hasSize(1)));
+        act(from, all, "approve", "{\"copies\":0}").andExpect(status().isOk());
+        read(to, "/counts").andExpect(jsonPath("$", hasSize(0)));
+        board(to).andExpect(jsonPath("$.incoming[0].status").value("WITHDRAWN"));
+        send(owner, post(url(to, "/counts")), count(issue, "[]", "[]")).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(containsString("wycofał")));
+
+        // MM, której makro jeszcze nie ruszyło, można po prostu anulować; po przeliczeniu już nie.
+        String waiting = issue("1", null, null);
+        act(from, waiting, "cancel", "{}").andExpect(status().isOk());
+        read(to, "/counts").andExpect(jsonPath("$", hasSize(0)));
+        act(from, waiting, "restore", "{}").andExpect(status().isOk());
+        read(to, "/counts").andExpect(jsonPath("$", hasSize(1)));
+        // Odrzucone przeliczenie wraca do magazyniera.
+        String receipt = JsonPath.read(body(send(owner, post(url(to, "/counts")),
+                count(waiting, "[" + typed(olej, "1") + "]", "[]"))), "$.receiptId");
+        act(to, receipt, "cancel", "{}").andExpect(status().isOk());
+        read(to, "/counts").andExpect(jsonPath("$", hasSize(1)));
     }
 
     @Test
     void documentsFromReportsConfirmBothSidesWithoutSecondEntry() throws Exception {
         String issue = issue("10", "4", null);
         macroDone(from, issue);
-        String receipt = JsonPath.read(body(send(owner, post(url(to, "/receipts")), "{\"noteId\":\"" + issue
-                + "\"}")), "$.id");
+        String receipt = countAll(owner, issue, "10", "4");
         act(to, receipt, "approve", "{\"copies\":0}").andExpect(status().isOk());
         macroDone(to, receipt);
         report(from).andExpect(jsonPath("$[0].status").value("RECEIVED"));
@@ -194,8 +363,9 @@ class TransferReceiptIntegrationTests {
         // Raport wydającego: dokument wskazany dla drugiego sklepu nie wraca tam jako druga czekająca MM.
         document(from, "MM0000120261227", "-50", olej, "10", kawa, "4");
         events.publishEvent(new DocumentService.DocumentsImported(UUID.fromString(from)));
-        incoming().andExpect(jsonPath("$.waiting", hasSize(0))).andExpect(jsonPath("$.received", hasSize(1)))
-                .andExpect(jsonPath("$.received[0].number").value("MM0000120261227"));
+        board(to).andExpect(jsonPath("$.incoming", hasSize(1)))
+                .andExpect(jsonPath("$.incoming[0].status").value("RECEIVED"))
+                .andExpect(jsonPath("$.incoming[0].number").value("MM0000120261227"));
         // W Mercalys przyjmującego weszło mniej kawy: liczy się dokument.
         document(to, "MM0000220261227", "45", olejTo, "-10", kawaTo, "-3");
         events.publishEvent(new DocumentService.DocumentsImported(UUID.fromString(to)));
@@ -207,6 +377,9 @@ class TransferReceiptIntegrationTests {
                 select count(*) from document_transfer_receipts r join document_transfer_targets t on t.id = r.target_id
                 where t.target_store_id = ?::uuid and r.unlinked_at is null""", Integer.class, to)).isEqualTo(1);
 
+        // „Wyjaśnione” zamyka różnicę bez poprawki, więc tylko Aderon i właściciel.
+        send(worker("{\"TRANSFERS\":\"EDIT\"}"), post(url(to, "/explanations")), "{\"noteId\":\"" + issue
+                + "\",\"description\":\"Nieważne\"}").andExpect(status().isForbidden());
         send(owner, post(url(from, "/explanations")), "{\"noteId\":\"" + issue + "\",\"description\":\" \"}")
                 .andExpect(status().isBadRequest());
         send(owner, post(url(from, "/explanations")), "{\"noteId\":\"" + issue
@@ -219,75 +392,328 @@ class TransferReceiptIntegrationTests {
     }
 
     @Test
-    void transferPointedInDocumentsIsReceivedTheSameWay() throws Exception {
+    void transferPointedInDocumentsIsCountedTheSameWay() throws Exception {
         String document = document(from, "MM0000120261227", "-50", olej, "10", kawa, "4");
         send(owner, put("/api/stores/" + from + "/documents/mm/" + document + "/transfer-target"),
                 "{\"storeId\":\"" + to + "\"}").andExpect(status().isOk());
-        incoming().andExpect(jsonPath("$.waiting", hasSize(1)))
-                .andExpect(jsonPath("$.waiting[0].documentId").value(document))
-                .andExpect(jsonPath("$.waiting[0].transferId").isNotEmpty());
-        String receipt = JsonPath.read(body(send(owner, post(url(to, "/receipts")), "{\"documentId\":\"" + document
-                + "\"}")), "$.id");
+        board(to).andExpect(jsonPath("$.incoming", hasSize(1)))
+                .andExpect(jsonPath("$.incoming[0].documentId").value(document))
+                .andExpect(jsonPath("$.incoming[0].transferId").isNotEmpty())
+                .andExpect(jsonPath("$.incoming[0].lines[0].issued").isEmpty());
+        read(to, "/counts").andExpect(jsonPath("$[0].documentId").value(document));
+        String receipt = JsonPath.read(body(send(owner, post(url(to, "/counts")), count(null, "["
+                + typed(olej, "10") + "," + typed(kawa, "5") + "]", "[]").replace("\"documentId\":null",
+                        "\"documentId\":\"" + document + "\""))), "$.receiptId");
         act(to, receipt, "approve", "{\"copies\":0}").andExpect(status().isOk());
         assertThat(export(to, receipt, "proto")).contains(olej.ean() + "-00010000");
         macroDone(to, receipt);
-        report(to).andExpect(jsonPath("$", hasSize(1))).andExpect(jsonPath("$[0].status").value("RECEIVED"));
+        report(to).andExpect(jsonPath("$", hasSize(1))).andExpect(jsonPath("$[0].status").value("DIFFERENCE"));
         waitUntil("select count(*) from document_transfer_targets where target_store_id = ?::uuid and entered_at is "
                 + "not null", to);
+        send(owner, post(url(from, "/differences")), "{\"documentId\":\"" + document + "\"}")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.lines", hasSize(1)))
+                .andExpect(jsonPath("$.lines[0].quantity").value(1));
     }
 
     @Test
-    void assistantReceivesGoodsWithoutNoteAndLinksItAfterConfirmation() throws Exception {
-        String issue = issue("10", "4", null);
-        macroDone(from, issue);
-        // Bez kierunku nie powstaje nic.
-        ask("{\"note\":\"\",\"items\":[{\"code\":\"" + olej.ean() + "\",\"quantity\":2}]}")
-                .andExpect(jsonPath("$.answer.transferNotes").isEmpty());
-        String reply = body(ask("{\"note\":\"\",\"direction\":\"receive\",\"store\":\"" + fromNumber
-                + "\",\"items\":[{\"code\":\"" + olej.ean() + "\",\"quantity\":2}]}"));
-        assertThat(JsonPath.<String>read(reply, "$.answer.transferNotes.notes[0].kind")).isEqualTo("RECEIPT");
-        String receipt = JsonPath.read(reply, "$.answer.transferNotes.notes[0].id");
+    void readyNoteIsMadeAtOnceOnlyForStoreOfSameCompany() throws Exception {
+        // Ten sam towar po EAN-ie i ITM8 sumuje się.
+        String lines = "\"copies\":0,\"lines\":[{\"code\":\"" + olej.ean() + "\",\"quantity\":2},{\"code\":\""
+                + olej.itm8() + "\",\"quantity\":1}]}";
+        send(owner, post(url(from, "/issue")), "{" + lines).andExpect(status().isBadRequest());
+        String note = JsonPath.read(body(send(owner, post(url(from, "/issue")), "{\"storeId\":\"" + to + "\","
+                + lines).andExpect(jsonPath("$.status").value("WAITING"))
+                .andExpect(jsonPath("$.fileName").value(containsString("PROTO6_")))), "$.id");
+        assertThat(export(from, note, "proto")).isEqualTo(olej.ean() + "000003000\r\n");
+        for (String format : new String[] {"pdf", "xlsx", "xml"}) {
+            assertThat(export(from, note, format)).isNotBlank();
+        }
+        read(to, "/counts").andExpect(jsonPath("$", hasSize(1)));
 
-        // Bez połączenia to „przyjęte bez wydania”.
-        String unissued = JsonPath.read(body(ask("{\"note\":\"\",\"direction\":\"receive\",\"store\":\"" + fromNumber
-                + "\",\"items\":[{\"code\":\"" + kawa.ean() + "\",\"quantity\":1}]}")),
-                "$.answer.transferNotes.notes[0].id");
-        act(to, unissued, "approve", "{\"copies\":0}").andExpect(status().isOk());
-        assertThat(export(to, unissued, "proto")).isEqualTo(kawa.ean() + "-00001000\r\n");
-        macroDone(to, unissued);
-        report(from).andExpect(jsonPath("$[?(@.receiptId == '" + unissued + "')].status").value("UNISSUED"));
+        // Nieznany kod albo inny NIP: nie powstaje nic, także szkic.
+        send(owner, post(url(from, "/issue")), "{\"storeId\":\"" + to + "\",\"copies\":0,\"lines\":[{\"code\":\"123\""
+                + ",\"quantity\":2}]}").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value(containsString("123")));
+        jdbc.update("update stores set nip = '0000000001' where id = ?::uuid", to);
+        send(owner, post(url(from, "/issue")), "{\"storeId\":\"" + to + "\"," + lines)
+                .andExpect(status().isBadRequest());
+        board(from).andExpect(jsonPath("$.drafts", hasSize(0))).andExpect(jsonPath("$.outgoing", hasSize(1)));
+        read(from, "/targets").andExpect(jsonPath("$.stores", hasSize(0)));
+        // MM, która już czeka, da się przyjąć mimo zmiany NIP-u.
+        String receipt = JsonPath.read(body(send(owner, post(url(to, "/counts")),
+                count(note, "[" + typed(olej, "3") + "]", "[]"))), "$.receiptId");
+        act(to, receipt, "approve", "{\"copies\":0}").andExpect(status().isOk());
+    }
 
-        ask("{\"note\":\"" + receipt + "\",\"waiting\":\"note:" + issue + "\",\"items\":[]}")
-                .andExpect(jsonPath("$.answer.transferNotes.notes[0].sourceNoteId").value(issue))
-                .andExpect(jsonPath("$.answer.transferNotes.notes[0].lines[0].orderedQuantity").value(10))
-                .andExpect(jsonPath("$.answer.transferNotes.notes[0].lines[0].quantity").value(2));
+    @Test
+    void viewPermissionCountsButDoesNotIssueOrCorrect() throws Exception {
+        String issue = issue("10", null, null);
+        Cookie counter = worker("{\"TRANSFERS\":\"VIEW\"}");
+        send(counter, post(url(to, "/issue")), "{\"storeId\":\"" + from + "\",\"copies\":0,\"lines\":[{\"code\":\""
+                + olejTo.itm8() + "\",\"quantity\":1}]}").andExpect(status().isForbidden());
+        send(counter, post(url(to, "/disputes")), "{\"noteId\":\"" + issue + "\",\"description\":\"x\"}")
+                .andExpect(status().isForbidden());
+        for (String category : new String[] {"DOCUMENTS", "DATA_ENTRY", "DELIVERY_INTAKE"}) {
+            as(worker("{\"" + category + "\":\"EDIT\"}"), get(url(to, "/board"))).andExpect(status().isForbidden());
+        }
+        // Cudzy sklep nie widzi MM.
+        send(owner, post(url(store(), "/counts")), count(issue, "[]", "[]")).andExpect(status().isNotFound());
+        send(owner, post(url(from, "/counts")), count(issue, "[]", "[]")).andExpect(status().isConflict());
+    }
+
+    @Test
+    void assistantDoesNotReceiveGoods() throws Exception {
+        issue("10", null, null);
+        ask("{\"note\":\"\",\"direction\":\"receive\",\"store\":\"" + fromNumber + "\",\"items\":[{\"code\":\""
+                + olej.ean() + "\",\"quantity\":2}]}").andExpect(jsonPath("$.answer.transferNotes").isEmpty());
+        assertThat(jdbc.queryForObject("select count(*) from transfer_notes where store_id = ?::uuid", Integer.class,
+                to)).isZero();
+    }
+
+    @Test
+    void remindersGoOnceAfterDayAndThenToManagers() throws Exception {
+        String issue = issue("10", null, null);
+        jdbc.update("update transfer_notes set approved_at = now() - interval '25 hours' where id = ?::uuid", issue);
+        reminders.remind(Instant.now());
+        reminders.remind(Instant.now());
+        assertThat(reminded(issue)).containsExactly("COUNT 24");
+        reminders.remind(Instant.now().plus(Duration.ofHours(24)));
+        assertThat(reminded(issue)).containsExactly("COUNT 24", "COUNT 48");
+
+        // Następny etap liczy się od przeliczenia.
+        String receipt = countAll(owner, issue, "9", null);
+        reminders.remind(Instant.now());
+        assertThat(reminded(issue)).hasSize(2);
+        reminders.remind(Instant.now().plus(Duration.ofHours(25)));
+        assertThat(reminded(issue)).containsExactly("COUNT 24", "COUNT 48", "ENTER 24");
         act(to, receipt, "approve", "{\"copies\":0}").andExpect(status().isOk());
         macroDone(to, receipt);
-        report(from).andExpect(jsonPath("$[?(@.noteId == '" + issue + "')].status").value("DIFFERENCE"));
+        waitUntil("select count(*) from transfer_notes where id = ?::uuid and difference_notified_at is not null",
+                receipt);
+        reminders.remind(Instant.now().plus(Duration.ofHours(25)));
+        assertThat(reminded(issue)).contains("DIFFERENCE 24");
+    }
+
+    /** „Wprowadzone ręcznie”: przeliczone przyjęcie i MM z makrem, które nie ruszyło. */
+    @Test
+    void managerMarksNoteEnteredByHandInsteadOfMacro() throws Exception {
+        String issue = issue("10", "4", null);
+        Cookie office = worker("{\"TRANSFERS\":\"EDIT\"}");
+        act(from, issue, "entered", "{}").andExpect(status().isOk()).andExpect(jsonPath("$.status").value("DONE"))
+                .andExpect(jsonPath("$.enteredAt").isNotEmpty());
+        // Czekające makro jest anulowane, więc towar nie wejdzie drugi raz; pliki zostają.
+        assertThat(jobs(from, "CANCELLED")).isEqualTo(1);
+        assertThat(jobs(from, "QUEUED") + jobs(from, "OFFERED")).isZero();
+        assertThat(waitingFiles(from)).isZero();
+        board(from).andExpect(jsonPath("$.outgoing[0].issue.manual").value(true));
+        act(from, issue, "entered", "{}").andExpect(status().isConflict());
+        send(owner, delete(url(from, "/" + issue + "/entered")), "{}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("FAILED"));
+        assertThat(waitingFiles(from)).isEqualTo(1);
+        act(from, issue, "retry", "{}").andExpect(status().isOk()).andExpect(jsonPath("$.status").value("WAITING"));
+
+        // Bez przeliczenia i bez dokumentu przyjęcia nic się nie da potwierdzić.
+        send(owner, post(url(to, "/confirmations")), "{\"noteId\":\"" + issue + "\",\"description\":\"Było\"}")
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.detail").value(containsString("przeliczyć")));
+        String receipt = countAll(owner, issue, "10", "3");
+        send(office, post(url(to, "/" + receipt + "/entered")), "{}").andExpect(status().isForbidden());
+        act(to, receipt, "entered", "{}").andExpect(status().isOk()).andExpect(jsonPath("$.status").value("DONE"));
+        assertThat(jobs(to, "QUEUED") + jobs(to, "OFFERED")).isZero();
+        report(from).andExpect(jsonPath("$[0].status").value("DIFFERENCE"))
+                .andExpect(jsonPath("$[0].receipts[0].manual").value(true));
+        mvc.perform(get(url(to, "/" + receipt + "/export/proto")).cookie(owner)).andExpect(status().isConflict());
+        assertThat(export(to, receipt, "xlsx")).startsWith("PK");
+        // Cofnięte wraca do „Przyjmij MM” z tymi samymi ilościami.
+        send(owner, delete(url(to, "/" + receipt + "/entered")), "{}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("DRAFT")).andExpect(jsonPath("$.lines[1].quantity").value(3));
+        board(to).andExpect(jsonPath("$.incoming[0].status").value("COUNTED"));
+        act(to, receipt, "entered", "{}").andExpect(status().isOk());
+
+        // Raport dopina swój dokument, a wtedy cofnąć już nie można.
+        String document = document(to, "MM0000920261229", "45", olejTo, "-10", kawaTo, "-3");
+        events.publishEvent(new DocumentService.DocumentsImported(UUID.fromString(to)));
+        read(to, "/" + receipt).andExpect(jsonPath("$.documentId").value(document));
+        send(owner, delete(url(to, "/" + receipt + "/entered")), "{}").andExpect(status().isConflict());
     }
 
     @Test
-    void documentsPersonReceivesButDoesNotIssue() throws Exception {
+    void undoIsRefusedAfterIssuerCorrectedDifference() throws Exception {
         String issue = issue("10", null, null);
-        macroDone(from, issue);
-        Cookie clerk = worker("{\"DOCUMENTS\":\"EDIT\"}");
-        String receipt = JsonPath.read(body(send(clerk, post(url(to, "/receipts")), "{\"noteId\":\"" + issue
-                + "\"}")), "$.id");
-        send(clerk, post(url(to, "/" + receipt + "/approve")), "{\"copies\":0}").andExpect(status().isOk());
-        send(clerk, post(url(to, "/corrections")), "{\"noteId\":\"" + issue + "\",\"lines\":[{\"itm8\":\"1\","
-                + "\"quantity\":0}]}").andExpect(status().isForbidden());
-        Cookie viewer = worker("{\"DOCUMENTS\":\"VIEW\"}");
-        mvc.perform(get(url(to, "/incoming")).cookie(viewer)).andExpect(status().isOk());
-        send(viewer, post(url(to, "/receipts")), "{\"noteId\":\"" + issue + "\"}").andExpect(status().isForbidden());
-        mvc.perform(get(url(to, "/report")).param("from", today.toString()).param("to", today.toString())
-                .cookie(worker("{\"DATA_ENTRY\":\"EDIT\"}"))).andExpect(status().isForbidden());
+        String receipt = countAll(owner, issue, "8", null);
+        act(to, receipt, "entered", "{}").andExpect(status().isOk());
+        String fix = JsonPath.read(body(differences(issue)), "$.id");
+        send(owner, delete(url(to, "/" + receipt + "/entered")), "{}").andExpect(status().isConflict());
+        act(from, fix, "approve", "{\"copies\":0}").andExpect(status().isOk());
+        act(from, fix, "entered", "{}").andExpect(status().isOk()).andExpect(jsonPath("$.status").value("DONE"));
+        report(from).andExpect(jsonPath("$[0].status").value("RECEIVED"));
+        send(owner, delete(url(to, "/" + receipt + "/entered")), "{}").andExpect(status().isConflict());
+    }
 
-        // Inny NIP: MM nie da się wystawić.
-        jdbc.update("update stores set nip = '0000000001' where id = ?::uuid", to);
-        String other = JsonPath.read(body(send(owner, post(url(from, "/corrections")), "{\"noteId\":\"" + issue
-                + "\",\"lines\":[{\"itm8\":\"" + olej.itm8() + "\",\"quantity\":1}]}")), "$.id");
-        assertThat(other).isNotBlank();
-        read(from, "/targets").andExpect(jsonPath("$.stores", hasSize(0)));
+    /** MM przyjęta w Mercalys, zanim ktoś ją wystawił w aplikacji. */
+    @Test
+    void waitingNoteIsClosedWithReceiptDocumentWithoutCount() throws Exception {
+        String issue = issue("10", "4", "3");
+        String other = document(to, "MM0000120261220", "5", herbataTo, "-1");
+        String receipt = document(to, "MM0000220261220", "45", olejTo, "-10", kawaTo, "-3", herbataTo, "-2");
+        String found = body(read(to, "/confirmations/documents?noteId=" + issue).andExpect(jsonPath("$", hasSize(2)))
+                .andExpect(jsonPath("$[0].id").value(receipt)).andExpect(jsonPath("$[0].common").value(2))
+                .andExpect(jsonPath("$[0].same").value(false)));
+        assertThat(found).contains(other);
+        String request = "{\"noteId\":\"" + issue + "\",\"receiptDocumentId\":\"" + receipt + "\"}";
+        send(worker("{\"TRANSFERS\":\"EDIT\"}"), post(url(to, "/confirmations")), request)
+                .andExpect(status().isForbidden());
+        String movement = body(send(owner, post(url(to, "/confirmations")), request).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("DIFFERENCE"))
+                .andExpect(jsonPath("$.receipts[0].number").value("MM0000220261220"))
+                .andExpect(jsonPath("$.receipts[0].manual").value(true))
+                .andExpect(jsonPath("$.receipts[0].countedBy").isEmpty())
+                .andExpect(jsonPath("$.lines[0].received").value(10))
+                .andExpect(jsonPath("$.lines[1].received").value(3))
+                .andExpect(jsonPath("$.lines[2].received").value(0))
+                .andExpect(jsonPath("$.lines[3].received").value(2)));
+        assertThat(jobs(to, "QUEUED") + jobs(to, "OFFERED")).isZero();
+        read(to, "/counts").andExpect(jsonPath("$", hasSize(0)));
+        send(owner, post(url(to, "/confirmations")), request).andExpect(status().isConflict());
+
+        // Cofnięcie oddaje MM do liczenia, a przywrócenie znów ją zamyka tym samym dokumentem.
+        String confirmation = JsonPath.read(movement, "$.receipts[0].id");
+        send(owner, delete(url(to, "/" + confirmation + "/entered")), "{}").andExpect(status().isOk());
+        read(to, "/counts").andExpect(jsonPath("$", hasSize(1)));
+        act(to, confirmation, "restore", "{}").andExpect(status().isOk());
+        report(to).andExpect(jsonPath("$[0].status").value("DIFFERENCE"));
+    }
+
+    @Test
+    void sameDocumentStopsSecondEntryUntilPersonDecides() throws Exception {
+        String old = document(from, "MM0000120261201", "-50", olej, "10", kawa, "4");
+        String request = "{\"storeId\":\"" + to + "\",\"copies\":0,\"lines\":[{\"code\":\"" + olej.ean()
+                + "\",\"quantity\":10},{\"code\":\"" + kawa.ean() + "\",\"quantity\":4}]";
+        send(owner, post(url(from, "/issue")), request + "}").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.existing", hasSize(1))).andExpect(jsonPath("$.existing[0].id").value(old))
+                .andExpect(jsonPath("$.existing[0].number").value("MM0000120261201"));
+        board(from).andExpect(jsonPath("$.outgoing", hasSize(0)));
+
+        // „To ta sama”: bez pliku i makra, a drugi sklep ma ją do przeliczenia.
+        String note = JsonPath.read(body(send(owner, post(url(from, "/issue")), request + ",\"documentId\":\"" + old
+                + "\"}").andExpect(jsonPath("$.status").value("DONE"))
+                .andExpect(jsonPath("$.documentNumber").value("MM0000120261201"))
+                .andExpect(jsonPath("$.documentChosen").value(true))), "$.id");
+        assertThat(jobs(from, "QUEUED") + jobs(from, "OFFERED")).isZero();
+        read(to, "/counts").andExpect(jsonPath("$", hasSize(1))).andExpect(jsonPath("$[0].noteId").value(note));
+        // Dokument ma już swoją MM, więc następna taka sama jest nowa.
+        String second = JsonPath.read(body(send(owner, post(url(from, "/issue")), request + "}")
+                .andExpect(jsonPath("$.status").value("WAITING"))), "$.id");
+        act(from, second, "cancel", "{}").andExpect(status().isOk());
+
+        send(owner, delete(url(from, "/" + note + "/entered")), "{}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
+        read(to, "/counts").andExpect(jsonPath("$", hasSize(0)));
+        send(owner, post(url(from, "/issue")), request + ",\"separate\":true}")
+                .andExpect(jsonPath("$.status").value("WAITING"));
+        read(to, "/counts").andExpect(jsonPath("$", hasSize(1)));
+    }
+
+    @Test
+    void noteIssuedInMercalysWaitsForStoreFromPerson() throws Exception {
+        String document = document(from, "MM0000520261229", "-50", olej, "10", kawa, "4");
+        document(to, "MM0000620261229", "50", olejTo, "-10", kawaTo, "-4");
+        read(from, "/board/counts").andExpect(jsonPath("$.unassigned").value(1));
+        read(to, "/board/counts").andExpect(jsonPath("$.unassigned").value(0));
+        read(from, "/unassigned").andExpect(jsonPath("$.documents", hasSize(1)))
+                .andExpect(jsonPath("$.documents[0].lines", hasSize(2)))
+                .andExpect(jsonPath("$.documents[0].suggestedStoreId").value(to))
+                .andExpect(jsonPath("$.documents[0].suggestedNumber").value("MM0000620261229"));
+
+        String path = "/unassigned/" + document;
+        send(owner, post(url(from, path + "/dismissal")), "{}").andExpect(status().isOk());
+        read(from, "/unassigned").andExpect(jsonPath("$.documents", hasSize(0)))
+                .andExpect(jsonPath("$.dismissed[0].dismissedBy").isNotEmpty());
+        send(owner, post(url(from, path + "/store")), "{\"storeId\":\"" + to + "\"}").andExpect(status().isConflict());
+        send(owner, delete(url(from, path + "/dismissal")), "{}").andExpect(status().isOk());
+
+        send(owner, post(url(from, path + "/store")), "{\"storeId\":\"" + store() + "\"}")
+                .andExpect(status().isBadRequest());
+        send(owner, post(url(from, path + "/store")), "{\"storeId\":\"" + to + "\"}").andExpect(status().isOk());
+        read(from, "/unassigned").andExpect(jsonPath("$.documents", hasSize(0)));
+        read(to, "/counts").andExpect(jsonPath("$[0].documentId").value(document));
+        send(owner, delete(url(from, path + "/store")), "{}").andExpect(status().isOk());
+        read(to, "/counts").andExpect(jsonPath("$", hasSize(0)));
+        read(from, "/unassigned").andExpect(jsonPath("$.documents", hasSize(1)));
+    }
+
+    /** MM sprzed kontroli ilości: bez liczenia i przypomnień, zamyka ją kierownik. */
+    @Test
+    void overdueNoteNeedsNoCount() throws Exception {
+        String issue = issue("10", "4", null);
+        jdbc.update("update transfer_notes set approved_at = now() - interval '20 days' where id = ?::uuid", issue);
+        read(to, "/counts").andExpect(jsonPath("$", hasSize(0)));
+        read(to, "/board/counts").andExpect(jsonPath("$.toCount").value(0));
+        board(to).andExpect(jsonPath("$.incoming[0].legacy").value(true))
+                .andExpect(jsonPath("$.incoming[0].lines[0].issued").value(10));
+        reminders.remind(Instant.now());
+        assertThat(reminded(issue)).isEmpty();
+
+        String request = "{\"noteId\":\"" + issue + "\",\"description\":";
+        send(owner, post(url(to, "/confirmations")), request + "\" \"}").andExpect(status().isBadRequest());
+        String movement = body(send(owner, post(url(to, "/confirmations")), request + "\"Przyjęta w listopadzie\"}")
+                .andExpect(jsonPath("$.status").value("RECEIVED"))
+                .andExpect(jsonPath("$.receipts[0].note").value("Przyjęta w listopadzie")));
+        send(owner, delete(url(to, "/" + JsonPath.read(movement, "$.receipts[0].id") + "/entered")), "{}")
+                .andExpect(status().isOk());
+        board(to).andExpect(jsonPath("$.incoming[0].status").value("WAITING"))
+                .andExpect(jsonPath("$.incoming[0].legacy").value(true));
+    }
+
+    private int waitingFiles(String store) {
+        return jdbc.queryForObject("select count(*) from store_file_queue where store_id = ?::uuid and saved_at is null "
+                + "and removed_at is null", Integer.class, store);
+    }
+
+    private int jobs(String store, String status) {
+        return jdbc.queryForObject("select count(*) from agent_macro_jobs where store_id = ?::uuid and status = ?",
+                Integer.class, store, status);
+    }
+
+    private List<String> reminded(String note) {
+        return jdbc.queryForList("select stage || ' ' || hours from transfer_reminders where subject_id = ?::uuid "
+                + "order by sent_at", String.class, note);
+    }
+
+    /** Zatwierdzone liczenie oleju i kawy (puste = nie ma na MM); zwraca przyjęcie czekające na komputer. */
+    private String countAll(Cookie who, String issue, String oil, String coffee) throws Exception {
+        return JsonPath.read(body(send(who, post(url(to, "/counts")), count(issue, "[" + typed(olej, oil)
+                + (coffee == null ? "" : "," + typed(kawa, coffee)) + "]", "[]"))), "$.receiptId");
+    }
+
+    private static String count(String note, String lines, String extras) {
+        return "{\"noteId\":" + (note == null ? null : "\"" + note + "\"") + ",\"documentId\":null,\"lines\":" + lines
+                + ",\"extras\":" + extras + "}";
+    }
+
+    private static String typed(Item item, String quantity) {
+        return "{\"key\":\"" + item.itm8() + "\",\"quantity\":" + quantity + "}";
+    }
+
+    private ResultActions differences(String issue) throws Exception {
+        return send(owner, post(url(from, "/differences")), "{\"noteId\":\"" + issue + "\"}");
+    }
+
+    private ResultActions dispute(String issue, String description) throws Exception {
+        return send(owner, post(url(from, "/disputes")), "{\"noteId\":\"" + issue + "\",\"description\":\""
+                + description + "\"}");
+    }
+
+    private ResultActions correct(String issue, String lines) throws Exception {
+        return send(owner, post(url(from, "/corrections")), "{\"noteId\":\"" + issue + "\",\"lines\":[" + lines
+                + "]}");
+    }
+
+    private ResultActions board(String store) throws Exception {
+        return read(store, "/board");
+    }
+
+    private ResultActions as(Cookie who, MockHttpServletRequestBuilder request) throws Exception {
+        return mvc.perform(request.cookie(who));
     }
 
     /** Wydana MM z podanymi ilościami (puste = bez tego towaru), zatwierdzona, jeszcze bez makra. */
@@ -347,10 +773,6 @@ class TransferReceiptIntegrationTests {
 
     private ResultActions act(String store, String note, String action, String body) throws Exception {
         return send(owner, post(url(store, "/" + note + "/" + action)), body);
-    }
-
-    private ResultActions incoming() throws Exception {
-        return read(to, "/incoming");
     }
 
     private ResultActions report(String store) throws Exception {

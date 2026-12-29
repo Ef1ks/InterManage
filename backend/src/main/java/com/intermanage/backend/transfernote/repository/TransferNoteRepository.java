@@ -50,23 +50,41 @@ public interface TransferNoteRepository extends JpaRepository<TransferNote, UUID
               and n.kind = com.intermanage.backend.transfernote.entity.TransferNoteKind.ISSUE""")
     List<TransferNote> findIssuedByDocuments(Collection<UUID> documentIds);
 
-    /** Zatwierdzone przyjęcia podanych MM (z aplikacji i z raportu), od najstarszego. */
+    /** Które z tych dokumentów z raportu należą już do jakiejś MM z aplikacji (wydania, przyjęcia albo poprawki). */
+    @Query("select n.documentId from TransferNote n where n.documentId in :documentIds and n.cancelledAt is null")
+    List<UUID> findUsedDocuments(Collection<UUID> documentIds);
+
+    /** Przyjęcia podanych MM (z aplikacji i z raportu): zatwierdzone i przeliczone przez magazyniera, od najstarszego. */
     @Query("""
             select n from TransferNote n
             where n.kind = com.intermanage.backend.transfernote.entity.TransferNoteKind.RECEIPT
-              and n.approvedAt is not null and n.cancelledAt is null
+              and (n.approvedAt is not null or n.countedAt is not null) and n.cancelledAt is null
               and (n.sourceNoteId in :noteIds or n.sourceDocumentId in :documentIds)
-            order by n.approvedAt""")
+            order by n.createdAt""")
     List<TransferNote> findReceipts(Collection<UUID> noteIds, Collection<UUID> documentIds);
 
-    /** Szkice przyjęcia podanej MM, od najnowszego. */
+    /** Ile przeliczonych MM czeka w sklepie na przyjęcie na komputerze. */
+    @Query("""
+            select count(n) from TransferNote n
+            where n.storeId = :storeId and n.countedAt is not null and n.approvedAt is null and n.cancelledAt is null""")
+    long countCounted(UUID storeId);
+
+    /** Niedokończone wydania i poprawki sklepu (np. MM z kolektora bez wybranego sklepu), od najnowszego. */
     @Query("""
             select n from TransferNote n
-            where n.storeId = :storeId and n.approvedAt is null and n.cancelledAt is null
-              and n.kind = com.intermanage.backend.transfernote.entity.TransferNoteKind.RECEIPT
-              and (n.sourceNoteId = :noteId or n.sourceDocumentId = :documentId)
+            where n.storeId = :storeId and n.approvedAt is null and n.cancelledAt is null and n.createdAt >= :since
+              and n.kind <> com.intermanage.backend.transfernote.entity.TransferNoteKind.RECEIPT
             order by n.createdAt desc""")
-    List<TransferNote> findReceiptDrafts(UUID storeId, UUID noteId, UUID documentId);
+    List<TransferNote> findDrafts(UUID storeId, Instant since);
+
+    /** Wycofania i poprawki podanych MM, które jeszcze nie są w Mercalys: szkice i te z makrem w toku. */
+    @Query("""
+            select n from TransferNote n
+            where n.cancelledAt is null and n.documentId is null
+              and n.kind = com.intermanage.backend.transfernote.entity.TransferNoteKind.REVERSAL
+              and (n.sourceNoteId in :noteIds or n.sourceDocumentId in :documentIds)
+            order by n.createdAt""")
+    List<TransferNote> findUnconfirmedReversals(Collection<UUID> noteIds, Collection<UUID> documentIds);
 
     /** Przyjęcia bez MM drugiego sklepu, zatwierdzone u przyjmującego albo dotyczące tego sklepu. */
     @Query("""

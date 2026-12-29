@@ -1509,10 +1509,10 @@ class DataEntryIntegrationTests {
                 .andReturn().getResponse().getContentAsByteArray();
         assertThat(new String(file, StandardCharsets.US_ASCII))
                 .isEqualTo("5900000000012000002000\r\n5900000000036-00000500\r\n");
+        // MM powstaje tylko dla wskazanego sklepu (transfer-notes/issue), nigdy jako sam plik.
         mvc.perform(post(url("/protocols/TRANSFER")).cookie(owner).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content(lines))
-                .andExpect(status().isOk())
-                .andExpect(header().string("Content-Disposition", containsString("PROTO6_")));
+                .andExpect(status().isConflict());
 
         // Plik zamówienia COMMANDE: EAN i ilość na 2 cyfrach; ilość spoza 1-99 odrzuca plik.
         byte[] order = mvc.perform(post(url("/export/order")).cookie(owner).with(csrf())

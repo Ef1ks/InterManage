@@ -36,7 +36,7 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useAgentComputers } from '@/features/agent-macros/api'
 import { useCan } from '@/features/auth/api'
@@ -55,6 +55,8 @@ import { cn } from '@/lib/utils'
 
 import { useSupplierReturnActions } from '@/features/supplier-returns/api'
 import { supplierReturnsPath } from '@/features/supplier-returns/paths'
+import { IssueTransferForm } from '@/features/transfers/IssueTransferForm'
+import { useIssuedToast } from '@/features/transfers/use-issued-toast'
 
 import { InventoryDialog } from './InventoryDialog'
 import { collectorPaths } from './paths'
@@ -66,6 +68,7 @@ import {
   useMarkProtocolSaved,
   useRemoveCollectorList,
   useRestoreCollectorList,
+  useTransferFromLists,
   useUndoProtocol,
 } from './lists-api'
 
@@ -360,6 +363,10 @@ function Actions({
   const navigate = useNavigate()
   const [inventory, setInventory] = useState(false)
   const undo = useUndoProtocol(storeId)
+  const canIssue = useCan('TRANSFERS', 'EDIT')
+  const [issuing, setIssuing] = useState(false)
+  const { transfer, dialog: existingDialog } = useTransferFromLists(storeId)
+  const issued = useIssuedToast()
   const [pending, setPending] = useState<ProtocolKind | null>(null)
   const [repeating, setRepeating] = useState<CollectorListOutput | null>(null)
   const [ordering, setOrdering] = useState(false)
@@ -413,6 +420,12 @@ function Actions({
     } finally {
       setPending(null)
     }
+  }
+
+  /** MM idzie do konkretnego sklepu: zamiast pliku powstaje całe wydanie. */
+  const start = (kind: ProtocolKind) => {
+    if (kind === 'TRANSFER') setIssuing(true)
+    else void save(kind)
   }
 
   const download = async (kind: ProtocolKind) => {
@@ -493,10 +506,13 @@ function Actions({
             onClick={() =>
               done.some((item) => item.protocol.kind === protocol.kind)
                 ? setRepeating(protocol.kind)
-                : void save(protocol.kind)
+                : start(protocol.kind)
             }
             loading={pending === protocol.kind}
-            disabled={pending !== null}
+            disabled={pending !== null || (protocol.kind === 'TRANSFER' && !canIssue)}
+            title={
+              protocol.kind === 'TRANSFER' && !canIssue ? 'MM tworzy osoba z edycją „MM między sklepami”' : undefined
+            }
           >
             <FileOutputIcon aria-hidden />
             {protocol.label}
@@ -560,6 +576,36 @@ function Actions({
         onOpenChange={setLabelsOpen}
       />
 
+      <Dialog open={issuing} onOpenChange={setIssuing}>
+        <DialogContent className="gap-5 p-6 sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>MM do innego sklepu</DialogTitle>
+            <DialogDescription>
+              {lists.length === 1 ? `Lista: ${listTitle(lists[0])}` : `Jedna MM z ${lists.length} list`},{' '}
+              {lineCount(rows.length)}.
+            </DialogDescription>
+          </DialogHeader>
+          {existingDialog}
+          <IssueTransferForm
+            storeId={storeId}
+            pending={transfer.isPending}
+            onCancel={() => setIssuing(false)}
+            onIssue={(target, copies) =>
+              transfer.mutate(
+                { ids, storeId: target.id, copies },
+                {
+                  onSuccess: (note) => {
+                    setIssuing(false)
+                    issued(note)
+                  },
+                  onError: (error) => toast.error(errorMessage(error, 'Nie udało się utworzyć MM.')),
+                },
+              )
+            }
+          />
+        </DialogContent>
+      </Dialog>
+
       <InventoryDialog storeId={storeId} listIds={ids} open={inventory} onOpenChange={setInventory} />
 
       <ZeroStockOrderDialog
@@ -610,7 +656,9 @@ function Actions({
                 ? 'Z tej listy jest już zamówienie. Program sklepu zamówi te artykuły drugi raz.'
                 : repeating === 'SUPPLIER_RETURN'
                   ? 'Z tej listy jest już zwrot do dostawcy. Powstanie drugi zwrot z tymi artykułami.'
-                  : `Z tej listy jest już protokół ${repeating ? protocolLabel(repeating) : ''}. Program sklepu wczyta ilości drugi raz.`}
+                  : repeating === 'TRANSFER'
+                    ? 'Z tej listy jest już MM. Druga zdejmie ten sam towar ze stanu jeszcze raz.'
+                    : `Z tej listy jest już protokół ${repeating ? protocolLabel(repeating) : ''}. Program sklepu wczyta ilości drugi raz.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -619,7 +667,7 @@ function Actions({
               onClick={() => {
                 if (repeating === 'ORDER') setOrdering(true)
                 else if (repeating === 'SUPPLIER_RETURN') createReturn()
-                else if (repeating) void save(repeating as ProtocolKind)
+                else if (repeating) start(repeating as ProtocolKind)
                 setRepeating(null)
               }}
             >

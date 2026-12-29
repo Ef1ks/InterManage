@@ -1,0 +1,73 @@
+# MM między sklepami
+
+Towar wydany z jednego sklepu i przeliczony w drugim, bez podglądu ilości po drodze. Backend: moduł `transfernote` (V316, V327, V335, V336), front `features/transfers`, telefon `app/transfer-count` i `app/transfers.tsx`, oba kolektory. Ustalenia z użytkownikiem z 29.12.2026.
+
+## Zasady
+
+- **Każda MM ma sklep docelowy i komplet plików.** Skądkolwiek powstaje (asystent, Wprowadzanie danych, Dane z kolektorów, kolektor, zamówienie garmażu), idzie przez `TransferIssueService`: protokół 6, PDF, Excel, XML i makro `PROTOCOL`. Dawne wyjścia bez sklepu odpowiadają 409 (`/data-entry/protocols/TRANSFER`, `/collector-lists/protocols/TRANSFER`, `orders/{id}/export/proto` przy tym samym NIP-ie). Przeniesienie stanu i gratisy dotyczą jednego sklepu, więc zostają bez zmian.
+- **Tylko ten sam NIP** (`SameCompany`). Zamówienie garmażu dla sklepu z innym NIP-em zostaje przy pliku, z napisem „Inny NIP: potrzebna faktura”.
+- **Drugi sklep widzi MM od razu po utworzeniu**, nie po makrze. Nieudane makro widzi i ponawia sklep wydający.
+- **Wydanie na plus, przyjęcie na minus.** Osoba zawsze wpisuje zwykłe ilości, znak ustawia program.
+- **Liczący nie zna wydanych ilości.** Do zakończenia przyjęcia serwer oddaje osobie bez EDIT puste `issued`, także w PDF-ach i raporcie; pilnuje tego `TransferReceiptIntegrationTests`.
+- **Przeliczył ktoś inny niż przyjmuje na komputerze**, a kto wydał MM, ten jej nie liczy. Wyjątek: kierownik (Aderon) i właściciel.
+
+## Przebieg
+
+| Stan (`status`) | Napis | Co dalej |
+|---|---|---|
+| `WAITING` | Czeka na przeliczenie | magazynier w telefonie: „Przyjęcie MM” |
+| `COUNTED` | Przyjęta, czeka na komputer | biuro: „Przyjmij MM” albo ołówek i poprawione ilości |
+| `UNDERWAY` | Komputer przyjmuje | makro protokołu 6 na minus |
+| `RECEIVED` | Zakończona | nic |
+| `DIFFERENCE` | Zakończona, różnica | sklep wydający: „Wprowadź poprawki” albo „Nie zgadzam się” |
+| `RECOUNT` | Do ponownego przeliczenia | magazynier liczy jeszcze raz i widzi powód |
+| `WITHDRAWN` | Wycofana | nic |
+| `UNISSUED` | Przyjęta bez wydania | MM zrobiona w Mercalys poza kontrolą |
+
+- **Liczenie:** wszystkie artykuły (nazwa, marka, EAN; przy mięsie marka to jego rodzaj), puste pole = 0, przed zatwierdzeniem lista pustych. Można wpisać więcej, niż wydano (sprawdza biuro), dodać towar spoza listy i uwagę do pozycji. `counted_quantity` zostaje, a `quantity` to ilość po poprawce na komputerze (kto i kiedy: `changed_by`, `changed_at`).
+- **Różnice** sklep wydający dostaje dopiero, gdy przyjęcie weszło do Mercalys. Brak = minus u wydającego (wydano 10, przyszło 8 → −2), nadwyżka = plus. „Wprowadź poprawki” robi MM z samymi różnicami (`POST /differences`), po niej oba sklepy mają zero różnic i widać ją przy MM jako „Poprawka sklepu”.
+- **„Nie zgadzam się”** (`POST /disputes`, tabela `transfer_disputes`) wymaga opisu. Ponowne liczenie potwierdza ilości (`CONFIRMED`) albo tworzy poprawkę przyjęcia (`CORRECTED`), a jej linie to zmiany ze znakiem.
+- **Wycofanie:** do przeliczenia tylko cała MM („Wycofaj całą MM”, `TransferNoteResponse.withdrawal`), pojedyncze ilości dopiero po zakończeniu.
+- **„Wyjaśnione”** (różnica zostaje bez dokumentu) może wpisać tylko kierownik i właściciel.
+
+## Bez makra i poza programem
+
+Tylko kierownik (Aderon) i właściciel. Wszystko da się cofnąć, a w MM zostaje, kto i kiedy.
+
+- **„Wprowadzone ręcznie”** (`POST /{id}/entered`, cofnięcie `DELETE`): przeliczone przyjęcie albo MM, której makro czeka lub stanęło. Czekające makro jest anulowane, a protokół, którego sklep jeszcze nie zapisał, znika z kolejki plików (cofnięcie go przywraca). Makra w trakcie nie da się tak przerwać. Cofnąć nie można, gdy raport dopiął dokument albo drugi sklep już coś poprawił.
+- **„Już w Mercalys”** (`GET /confirmations/documents`, `POST /confirmations`): przyjęcie bez liczenia, gdy osoba wskaże dokument przyjęcia z raportu. Ilości i różnice są z dokumentu, z dopiskiem „bez przeliczenia”. Bez dokumentu trzeba przeliczyć.
+- **„Zaległe”** (`legacy`): MM sprzed uruchomienia panelu (data w `transfer_control_start`, wpisuje ją V336). Nie trzeba ich liczyć i nie ma przypomnień; zamyka je dokument albo sam opis, a wtedy przyjęte = wydane.
+- **„Ta MM wygląda na już wprowadzoną”:** przed utworzeniem MM szukamy z 60 dni wydania z tymi samymi artykułami i ilościami (`TransferDocuments.same`). Serwer odpowiada 409 z `existing`, a osoba wybiera „To ta sama” (`documentId`, bez makra) albo „To nowa MM” (`separate`). Pyta strona i telefon; MM z kolektora zostaje wtedy szkicem.
+- **„Wystawione w Mercalys, wskaż sklep”** (`GET /unassigned`): wydania z raportu bez sklepu, z podpowiedzią. Sklep zatwierdza człowiek (`/unassigned/{documentId}/store`) albo klika „To nie jest MM dla sklepu” (`/dismissal`).
+
+## Skąd powstaje
+
+- **Panel** Zakupy → MM między sklepami (`/zakupy/mm`): przychodzące, wydane i niedokończone, pliki od razu przy każdej MM, Raport MM (dawniej w Dokumentach).
+- **Wprowadzanie danych i Dane z kolektorów:** wybór protokołu MM pyta o sklep. Ujemnych ilości nie przyjmuje; ilość innego kodu artykułu przelicza na główny.
+- **Kolektor** (MC3190 od 1.22.0, Android od 1.2.0): „Na jaki sklep?”, potem wydruk. MM powstaje od razu, autorem jest nazwa kolektora (`transfer_notes.device_name`), a lista się zamyka; dalszy towar to nowa lista i osobna MM. Nieznany artykuł albo starszy program (nie wysyła sklepu) zostawia szkic w „Niedokończonych”. Szczegóły w `kolektory.md`.
+- **Garmaż:** „Utwórz MM” z zamówienia. Druga MM do tego samego zamówienia wymaga potwierdzenia, a gdy towar pojechał na innej MM, jest „Zrealizuj bez MM”.
+- **Asystent:** szkic i „Utwórz MM” jak w `asystent-ai.md`. Przyjęcia już nie robi, kieruje do panelu.
+- **MM z raportu dokumentów** ze wskazanym sklepem (`dokumenty.md`) też czeka w panelu na przeliczenie.
+
+## API i uprawnienia
+
+`/api/stores/{storeId}/transfer-notes`, kategoria `TRANSFERS`: VIEW ogląda i liczy, EDIT tworzy, przyjmuje i poprawia. V335 dała EDIT rolom z Wprowadzaniem danych (każdy poziom) oraz z edycją Garmażu albo Dokumentów, a VIEW rolom z Przyjęciem dostaw albo podglądem Dokumentów.
+
+- `GET /board`, `/board/counts`, `/movement?noteId|documentId|receiptId` (w `corrections` poprawki sklepu wydającego), `POST /issue`.
+- `GET /counts`, `/counts/sheet`, `POST /counts` (VIEW, bo liczenie to praca magazyniera).
+- `POST /differences`, `/disputes`, `/{id}/approve`, `/{id}/retry`, `/{id}/cancel`.
+- `GET /incoming` i `/incoming/count` są dla starszej aplikacji mobilnej, a `POST /receipts` każe ją zaktualizować (409).
+- Zdarzenie na żywo `transfer-notes`; `action=notice` ma `audience` `COUNTING` (magazynierzy) albo `OFFICE`. Push otwiera `/transfer-count` albo `/transfers` w sklepie, którego dotyczy.
+
+## Przypomnienia
+
+`TransferReminderJob`, co godzinę między 7:20 a 19:20, tylko z `TRANSFER_REMINDERS_ENABLED=true` (produkcja). Niczego nie blokują. Po 24 h magazynierom (nieprzeliczona) albo osobom z EDIT (nieprzyjęta, różnica), po 48 h kierownikom obu sklepów. Każde raz na etap (`transfer_reminders`), a MM starsze niż 14 dni i zaległe nie są przypominane.
+
+## W telefonie
+
+- **Przyjęcie MM** (`app/transfer-count`, kafelek z licznikiem przy `TRANSFERS`): lista MM, potem wszystkie artykuły z wyszukiwarką u góry i aparatem. Skan przechodzi do ilości; kodu spoza MM nie dopisuje, tylko o tym mówi. Wpisane ilości zapisują się w telefonie po każdej zmianie (`lib/transfer-count-draft.ts`) i wracają po zamknięciu aplikacji.
+- **MM między sklepami** (`app/transfers.tsx`): sam podgląd stanu. Przyjęcie i poprawki są na komputerze.
+
+## Niesprawdzone
+
+Protokół 6 z ujemną ilością na prawdziwym Mercalys, rozpoznawanie „to ta sama MM” i podpowiedzi sklepu na prawdziwych raportach, kolektor MC3190 i Zebra w ręku, skan aparatem i push na prawdziwym telefonie. Testy: `TransferReceiptIntegrationTests`, `TransferNoteIntegrationTests`, `StorePartnerTransferIntegrationTests`, `CollectorIntegrationTests`.

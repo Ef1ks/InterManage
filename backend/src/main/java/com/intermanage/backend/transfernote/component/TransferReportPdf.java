@@ -139,7 +139,7 @@ public class TransferReportPdf {
             table.addCell(cell(article, Element.ALIGN_LEFT, wrong));
             table.addCell(cell(new Phrase(number(line.issued()), font(regular, 9.5f)), Element.ALIGN_RIGHT, wrong));
             table.addCell(cell(new Phrase(number(line.received()), font(regular, 9.5f)), Element.ALIGN_RIGHT, wrong));
-            table.addCell(cell(new Phrase(line.difference().signum() == 0 ? "" : (line.difference().signum() > 0
+            table.addCell(cell(new Phrase(line.difference() == null || line.difference().signum() == 0 ? "" : (line.difference().signum() > 0
                     ? "+" : "") + number(line.difference()), font(bold, 9.5f)), Element.ALIGN_RIGHT, wrong));
             table.addCell(cell(new Phrase(label(line.status()), font(wrong ? bold : regular, 8.5f)),
                     Element.ALIGN_LEFT, wrong));
@@ -149,7 +149,10 @@ public class TransferReportPdf {
 
     private static String label(Status status) {
         return switch (status) {
-            case WAITING -> "czeka na przyjęcie";
+            case WAITING -> "czeka na przeliczenie";
+            case WITHDRAWN -> "wycofana";
+            case COUNTED -> "przeliczona, czeka na przyjęcie";
+            case RECOUNT -> "do ponownego przeliczenia";
             case UNDERWAY -> "przyjęcie w trakcie";
             case RECEIVED -> "przyjęta w całości";
             case DIFFERENCE -> "różnica";
@@ -191,6 +194,6 @@ public class TransferReportPdf {
     }
 
     private static String number(BigDecimal value) {
-        return new DecimalFormat("#,##0.###", DecimalFormatSymbols.getInstance(POLISH)).format(value);
+        return value == null ? "" : new DecimalFormat("#,##0.###", DecimalFormatSymbols.getInstance(POLISH)).format(value);
     }
 }

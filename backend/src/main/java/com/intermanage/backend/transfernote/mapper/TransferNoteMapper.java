@@ -26,13 +26,16 @@ public interface TransferNoteMapper {
     @Mapping(target = "order", source = "order")
     @Mapping(target = "warnings", source = "warnings")
     @Mapping(target = "lines", source = "lines")
+    @Mapping(target = "countedById", source = "note.countedBy.id")
+    @Mapping(target = "countedByName", source = "note.countedBy.displayName")
     @Mapping(target = "computer", source = "macro.computer")
     @Mapping(target = "queuePosition", source = "macro.queuePosition")
-    TransferNoteResponse toResponse(TransferNote note, String status, String failure,
+    TransferNoteResponse toResponse(TransferNote note, String status, String failure, boolean withdrawal,
             TransferNoteResponse.Order order, List<String> warnings, List<TransferNoteResponse.Line> lines,
             AgentMacroApi.Job macro);
 
     @Mapping(target = "removed", expression = "java(line.getRemovedAt() != null)")
+    @Mapping(target = "changedByName", source = "line.changedBy.displayName")
     @Mapping(target = "candidates", source = "candidates")
     TransferNoteResponse.Line toLine(TransferNoteLine line, List<TransferNoteResponse.Candidate> candidates);
 

@@ -16,6 +16,7 @@ import androidx.compose.runtime.setValue
 import app.retilo.collector.core.Catalog
 import app.retilo.collector.core.Expiry
 import app.retilo.collector.core.Journal
+import app.retilo.collector.core.TransferStore
 import app.retilo.collector.core.dayKey
 import app.retilo.collector.core.parseStamp
 import java.io.File
@@ -135,6 +136,13 @@ class Sync(private val hub: Hub) {
             syncExpiry(answer["shelf"].orEmpty(), answer["shelfv"].orEmpty())
             hub.settings.useNight(answer["night"].orEmpty())
             hub.settings.useInventory(answer["inventory"].orEmpty())
+            val stores = answer["tstores"].orEmpty()
+            if (stores != hub.settings.transferVersion) {
+                hub.settings.useTransferStores(
+                    stores,
+                    if (stores.isEmpty()) emptyList() else TransferStore.parse(hub.http.get("/api/collector/transfer-stores")),
+                )
+            }
             val printers = answer["printers"].orEmpty()
             if (printers.isNotEmpty() && printers != hub.printers.version) {
                 hub.printers.update(hub.http.get("/api/collector/printers"))

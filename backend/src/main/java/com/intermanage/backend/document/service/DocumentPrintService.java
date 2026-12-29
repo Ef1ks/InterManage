@@ -106,6 +106,9 @@ public class DocumentPrintService {
     public ExportFile incoming(UUID storeId, UUID targetId, String format, UUID userId) {
         DocumentTransferTarget target = transferTargets.findIncoming(storeId, targetId)
                 .orElseThrow(() -> ApiException.notFound("Nie znaleziono dokumentu"));
+        if (target.getEnteredAt() == null && target.getReceipt() == null) {
+            throw ApiException.conflict("Wydruk będzie po przyjęciu tej MM w Zakupach, w „MM między sklepami”");
+        }
         Document document = document(target.getDocument().getStore().getId(), DocumentType.MM.name(),
                 target.getDocument().getId());
         DocumentPrint print = incomingPrint(target, document, userId);
@@ -131,7 +134,7 @@ public class DocumentPrintService {
         long differences = lines.stream().filter(line -> line.note() != null && line.note().startsWith("w dok"))
                 .count();
         List<Detail> details = new ArrayList<>(target.getReceivedAt() == null
-                ? List.of(new Detail("Przyjęte ilości", "nie wpisano"))
+                ? List.of(new Detail("Ilości", "z dokumentu sklepu wydającego"))
                 : List.of(new Detail("Przyjęto", DATE.format(target.getReceivedAt().atZone(StoreTime.ZONE))),
                         new Detail("Różnic", String.valueOf(differences))));
         if (!fixes.isEmpty()) {

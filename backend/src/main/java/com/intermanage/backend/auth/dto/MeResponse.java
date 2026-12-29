@@ -37,6 +37,8 @@ public record MeResponse(
         Map<UUID, Map<PermissionCategory, PermissionLevel>> storePermissions,
         /** Nazwa rangi konta w sklepie (sklep bez rangi pominięty). */
         Map<UUID, String> storeRoles,
+        /** Sklepy, w których konto jest Aderonem (właściciel wszystkie). */
+        List<UUID> adminStores,
         /** Sklepy, w których konto zleca zadania. */
         List<UUID> taskAssignStores,
         /** Sklepy z włączoną mapą sklepu i datami ważności (włącza właściciel). */

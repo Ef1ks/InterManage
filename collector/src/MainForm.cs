@@ -847,7 +847,7 @@ namespace Intermanage.Collector
         }
 
         /// <summary>
-        /// Lista wysłana jako inwentaryzacja jest zamknięta: skan proponuje nową listę i trafia już na nią. Fałsz, gdy
+        /// Lista wysłana jako inwentaryzacja albo MM jest zamknięta: skan proponuje nową listę i trafia już na nią. Fałsz, gdy
         /// artykuł nie ma dokąd iść.
         /// </summary>
         private bool ReadyToCount()
@@ -858,7 +858,7 @@ namespace Intermanage.Collector
             }
             Native.ErrorBeep();
             if (protocolLists.CanCreate && Dialog.Ask("Lista wysłana", "Lista „" + Protocols.Title
-                + "” poszła już jako inwentaryzacja i nic się do niej nie dopisze. Założyć nową listę na dalsze liczenie?",
+                + "” poszła już jako " + Protocols.LockedAs + " i nic się do niej nie dopisze. Założyć nową listę?",
                 true))
             {
                 try
@@ -874,7 +874,7 @@ namespace Intermanage.Collector
             }
             else if (!protocolLists.CanCreate)
             {
-                Dialog.Info("Lista poszła już jako inwentaryzacja, a na kolektorze jest najwyżej " + ProtocolLists.Max
+                Dialog.Info("Lista poszła już jako " + Protocols.LockedAs + ", a na kolektorze jest najwyżej " + ProtocolLists.Max
                     + " list. Usuń którąś wysłaną koszem i załóż nową.", "Lista wysłana");
             }
             EndQuantity();
@@ -1028,8 +1028,11 @@ namespace Intermanage.Collector
             if (Protocols.Locked)
             {
                 Native.ErrorBeep();
-                Dialog.Info("Ta lista poszła już jako inwentaryzacja. Złą ilość popraw w Mercalys, a dalej licz na nowej "
-                    + "liście.", "Lista wysłana");
+                Dialog.Info(Protocols.LockedAs == "MM"
+                    ? "Ta lista poszła już jako MM. Ilości poprawisz w retilo: Zakupy, MM między sklepami. Dalszy towar "
+                        + "skanuj na nową listę."
+                    : "Ta lista poszła już jako inwentaryzacja. Złą ilość popraw w Mercalys, a dalej licz na nowej "
+                        + "liście.", "Lista wysłana");
                 EndQuantity();
                 return;
             }

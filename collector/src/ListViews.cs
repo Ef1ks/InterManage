@@ -78,7 +78,7 @@ namespace Intermanage.Collector
                 }
                 else if (list.SentAt != DateTime.MinValue)
                 {
-                    note += list.Locked ? ", inwentaryzacja wysłana" : ", wysłana";
+                    note += list.Locked ? ", " + list.LockedAs + " wysłana" : ", wysłana";
                     noteInk = Theme.Good;
                 }
                 if (list.Name.Length > 0 && count > 0)

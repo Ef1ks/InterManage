@@ -178,7 +178,7 @@ export function OrdersList({ storeId, kind }: { storeId: string; kind: 'sent' | 
                             <MailIcon />
                           </Button>
                         )}
-                        <OrderDownloads storeId={storeId} orderId={order.id} compact />
+                        <OrderDownloads storeId={storeId} order={order} compact />
                         <ChevronRightIcon aria-hidden className="size-4 text-muted-foreground" />
                       </div>
                     </TableCell>
