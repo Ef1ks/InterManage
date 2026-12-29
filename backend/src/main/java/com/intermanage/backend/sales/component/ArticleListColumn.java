@@ -18,6 +18,8 @@ import com.intermanage.backend.sales.dto.ArticleListReport.Item;
 public enum ArticleListColumn {
     ITM8("ITM8", 44, 10, Kind.TEXT, item -> item.itm8().replaceFirst("^0+", "")),
     EAN("EAN", 66, 15, Kind.TEXT, Item::ean),
+    /** Na wydruku kreski do zeskanowania ({@link ArticleListPdf}), w Excelu zwykły EAN. */
+    BARCODE("Kod kreskowy", 122, 15, Kind.TEXT, Item::ean),
     NAME("Nazwa", 160, 34, Kind.TEXT, Item::name),
     BRAND("Marka", 70, 18, Kind.TEXT, Item::brand),
     NOMENCLATURE("Nomenklatura", 48, 10, Kind.TEXT, ArticleListColumn::nomenclature),

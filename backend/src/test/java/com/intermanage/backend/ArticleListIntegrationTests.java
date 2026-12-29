@@ -9,11 +9,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -23,6 +27,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
 import com.intermanage.backend.auth.security.JwtService;
+import com.intermanage.backend.common.component.XlsxReader;
 import com.jayway.jsonpath.JsonPath;
 import com.lowagie.text.pdf.PdfReader;
 
@@ -96,6 +101,18 @@ class ArticleListIntegrationTests {
                 .andExpect(status().isOk());
         mvc.perform(get(url() + "/pdf").param("columns", "NIE_MA").cookie(owner))
                 .andExpect(status().isBadRequest());
+    }
+
+    /** Excel nie rysuje kodu kreskowego, zamiast niego jest jedna kolumna EAN. */
+    @Test
+    void excelHasPlainEanInsteadOfBarcode(@TempDir Path folder) throws Exception {
+        byte[] excel = mvc.perform(get(url() + "/xlsx").param("columns", "EAN", "BARCODE", "NAME").cookie(owner))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray();
+        Path file = Files.write(folder.resolve("lista.xlsx"), excel);
+        List<String> cells = new ArrayList<>();
+        new XlsxReader().readFirstSheet(file, (number, row) -> cells.addAll(row));
+        assertThat(cells).contains("Nazwa").containsOnlyOnce("EAN").doesNotContain("Kod kreskowy");
     }
 
     private String url() {

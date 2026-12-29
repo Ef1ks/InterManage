@@ -165,6 +165,12 @@ export const CHANGELOG: Release[] = [
         topic: 'Tryb inwentaryzacji',
         text: 'Przełączenie kodów 24 z ceny na wagę wymaga w trybie inwentaryzacji potwierdzenia, więc przypadkowe dotknięcie nie zmieni policzonych ilości.',
       },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Lista artykułów',
+        text: 'Nowa kolumna „Kod kreskowy”: na wydruku i w PDF przy każdym artykule jest EAN w kreskach, który można zeskanować prosto z kartki.',
+      },
     ],
   },
   {
