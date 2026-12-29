@@ -20,6 +20,7 @@ import {
   useAddAgent,
   useAgentEnabled,
   useAgentPaused,
+  useAgentSlow,
   useAgentPreferred,
   useRemoveAgent,
   useRestoreAgent,
@@ -50,6 +51,7 @@ export function StoreAgentSettings({ storeId }: { storeId: string }) {
   const enabled = useAgentEnabled(storeId)
   const preferred = useAgentPreferred(storeId)
   const paused = useAgentPaused(storeId)
+  const slow = useAgentSlow(storeId)
   const [name, setName] = useState('')
   const [newKey, setNewKey] = useState<{ name: string; key: string } | null>(null)
 
@@ -108,6 +110,21 @@ export function StoreAgentSettings({ storeId }: { storeId: string }) {
               ? `${agent.name} jest włączony i znów przyjmuje pracę.`
               : `${agent.name} jest wyłączony: nie dostanie plików ani makr, dopóki go nie włączysz.`,
             { action: { label: 'Cofnij', onClick: () => paused.mutate({ id: agent.id, paused: working }) } },
+          ),
+        onError: (error) => toast.error(errorMessage(error, 'Nie udało się zapisać ustawienia.')),
+      },
+    )
+
+  const setSlow = (agent: StoreAgent, value: boolean) =>
+    slow.mutate(
+      { id: agent.id, slow: value },
+      {
+        onSuccess: () =>
+          toast.success(
+            value
+              ? `${agent.name}: od następnego makra czekanie na okna i strony trwa do 3 razy dłużej.`
+              : `${agent.name}: makra wracają do zwykłych limitów czasu.`,
+            { action: { label: 'Cofnij', onClick: () => slow.mutate({ id: agent.id, slow: !value }) } },
           ),
         onError: (error) => toast.error(errorMessage(error, 'Nie udało się zapisać ustawienia.')),
       },
@@ -291,6 +308,18 @@ export function StoreAgentSettings({ storeId }: { storeId: string }) {
                       checked={agent.preferred}
                       disabled={preferred.isPending || !!agent.pausedAt}
                       onCheckedChange={(checked) => setPreferred(agent, checked)}
+                    />
+                  </label>
+                  <label
+                    className="flex items-center justify-between gap-2"
+                    title="Dla komputera, który się zacina, np. maszyny wirtualnej: makra czekają na okna, strony i pliki do 3 razy dłużej i ruszają też wtedy, gdy zgłasza zablokowany ekran"
+                  >
+                    Powolny komputer
+                    <Switch
+                      aria-label={`Agent ${agent.name}: powolny komputer`}
+                      checked={agent.slow}
+                      disabled={slow.isPending || !canEdit}
+                      onCheckedChange={(checked) => setSlow(agent, checked)}
                     />
                   </label>
                 </div>

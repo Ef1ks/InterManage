@@ -214,6 +214,23 @@ public class StoreAgentService {
         return list(storeId);
     }
 
+    /** Oznacza komputer jako powolny; działa od następnego makra, trwające kończy się na starych limitach. */
+    @Transactional
+    public StoreAgentsResponse setSlow(UUID storeId, UUID agentId, boolean slow) {
+        StoreAgent agent = agents.findById(agentId)
+                .filter(found -> found.getDeletedAt() == null && found.getStore().getId().equals(storeId))
+                .orElseThrow(() -> ApiException.notFound("Nie znaleziono agenta"));
+        agent.markSlow(slow);
+        agents.saveAndFlush(agent);
+        live.publish(storeId, "agent", Map.of("action", "slow"));
+        return list(storeId);
+    }
+
+    @Transactional(readOnly = true)
+    public boolean slow(UUID agentId) {
+        return agents.findById(agentId).map(StoreAgent::isSlow).orElse(false);
+    }
+
     @Transactional(readOnly = true)
     public boolean paused(UUID agentId) {
         return agents.findById(agentId).map(StoreAgent::isPaused).orElse(false);
@@ -434,7 +451,7 @@ public class StoreAgentService {
         return new StoreAgentResponse(item.id(), item.name(), item.createdAt(), item.createdBy(), item.lastSeenAt(),
                 item.lastVersion(), item.machineName(), item.machineUser(), item.online(), item.preferred(),
                 item.leader(), item.deletedAt(), key, item.anydeskId(), item.remoteHelp(),
-                item.pausedAt(), item.pausedBy());
+                item.pausedAt(), item.pausedBy(), item.slow());
     }
 
     private static String cut(String value, int max) {

@@ -979,6 +979,12 @@ namespace Intermanage.Collector
             }
         }
 
+        /// <summary>Artykuł na tej liście we wszystkich jednostkach (sztuki i wielopaki to osobne pozycje).</summary>
+        public List<ProtocolLine> OfArticle(string itm8)
+        {
+            return Lines.FindAll(delegate(ProtocolLine line) { return line.Itm8 == itm8; });
+        }
+
         /// <summary>Ile tego artykułu w tej jednostce jest już na liście (wpisane).</summary>
         public decimal EnteredOf(ProtocolLine wanted)
         {

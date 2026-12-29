@@ -9,6 +9,8 @@ public enum SupplierReturnStatus {
     IN_PROGRESS("W trakcie"),
     /** Dostawca uznał zwrot, czeka się na korektę. */
     ACCEPTED("Uznany"),
+    /** Korekty z KSeF nie obejmują jeszcze całych ilości. */
+    PARTIAL("Częściowo rozliczony"),
     CORRECTED("Rozliczony korektą"),
     REJECTED("Odrzucony");
 

@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
 
-import { DateField, Form, FormActions, TextField, TimeField } from '@/components/form'
+import { DateField, Form, FormActions, FormNote, TextField, TimeField } from '@/components/form'
 import { Button } from '@/components/ui/button'
 import { ApiError } from '@/lib/api'
-import { toIsoDate, todayIso } from '@/lib/dates'
+import { addDays, toIsoDate, todayIso } from '@/lib/dates'
 import type { StoreInventory } from '@/lib/types'
 
 import { useSaveInventory } from './api'
@@ -29,17 +29,21 @@ export function InventoryForm({
   const [name, setName] = useState(inventory?.name ?? '')
   const [date, setDate] = useState(toIsoDate(start))
   const [time, setTime] = useState(timeOf(start))
+  const [stockDate, setStockDate] = useState(inventory?.stockDate ?? todayIso())
   const [checked, setChecked] = useState(false)
 
   const startedAt = date && time ? new Date(`${date}T${time}`) : null
   const numberError = !/^\d{1,8}$/.test(number) || Number(number) < 1 ? 'Wpisz numer z Mercalys, same cyfry' : undefined
+  const stockError = !stockDate ? 'Wybierz dzień' : undefined
+  /** Zmiana dnia zdejmuje zatrzymane stany; mówi o tym też przycisk, więc zapis jest potwierdzeniem. */
+  const releases = Boolean(inventory?.stockFrozenAt) && stockDate !== '' && stockDate !== inventory?.stockDate
   const startError = !startedAt ? 'Wybierz dzień i godzinę' : undefined
 
   const submit = () => {
     setChecked(true)
-    if (numberError || !startedAt) return
+    if (numberError || !startedAt || !stockDate) return
     save.mutate(
-      { number: Number(number), name, startedAt: startedAt.toISOString() },
+      { number: Number(number), name, startedAt: startedAt.toISOString(), stockDate },
       {
         onSuccess: (saved) => {
           toast.success(inventory ? 'Zapisano zmiany' : `Inwentura ${saved.number} trwa`, {
@@ -85,10 +89,29 @@ export function InventoryForm({
           onChange={setDate}
         />
         <TimeField label="Godzina" value={time} onChange={setTime} />
+        <DateField
+          className="sm:col-span-2"
+          label="Dzień zatrzymania stanów"
+          value={stockDate}
+          max={addDays(todayIso(), 60)}
+          shortcuts={[
+            { label: 'Dzisiaj', value: todayIso() },
+            { label: 'Jutro', value: addDays(todayIso(), 1) },
+          ]}
+          error={checked ? stockError : undefined}
+          hint="Policzone porównujemy ze stanem z pierwszego raportu tego dnia. Liczycie wieczorem po zamknięciu? Wybierz jutro: poranny raport ma już całą sprzedaż."
+          onChange={setStockDate}
+        />
       </div>
+      {releases && (
+        <FormNote>
+          Stany są już zatrzymane. Po zmianie dnia różnice policzą się od nowa. Powrót do poprzedniego dnia przywróci
+          obecne stany.
+        </FormNote>
+      )}
       <FormActions>
         <Button type="submit" size="lg" loading={save.isPending}>
-          {inventory ? 'Zapisz' : 'Rozpocznij inwenturę'}
+          {releases ? 'Zapisz i zmień stany' : inventory ? 'Zapisz' : 'Rozpocznij inwenturę'}
         </Button>
       </FormActions>
     </Form>

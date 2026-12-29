@@ -19,6 +19,7 @@ public interface PromotionRequestMapper {
     @Mapping(target = "resumable", source = "macro.resumable")
     @Mapping(target = "computer", source = "macro.computer")
     @Mapping(target = "queuePosition", source = "macro.queuePosition")
+    @Mapping(target = "note", source = "note")
     PromotionRequestResponse toResponse(PromotionRequest request, String status, String failure, int itemCount,
-            AgentMacroApi.Job macro);
+            AgentMacroApi.Job macro, String note);
 }

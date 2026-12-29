@@ -110,6 +110,7 @@ DELETE /{agentId} | Usunięcie agenta
 POST /{agentId}/restore | Przywrócenie agenta
 PUT /{agentId}/preferred | Agent preferowany
 PUT /{agentId}/paused | Wyłączenie agenta na jakiś czas
+PUT /{agentId}/slow | Oznaczenie powolnego komputera sklepu
 POST /{agentId}/remote-help | Połącz zdalnie
 PUT /settings | Ustawienia agentów
 GET /features | Funkcje agenta
@@ -407,7 +408,10 @@ PUT /{id} | Zmiana inwentury
 POST /{id}/close | Zakończenie inwentury
 POST /{id}/reopen | Ponowne otwarcie inwentury
 GET /{id} | Pliki inwentury
-GET /{id}/articles | Policzone artykuły inwentury
+GET /{id}/articles | Różnice inwentury
+GET /{id}/articles/pdf | Wydruk różnic inwentury
+GET /{id}/nomenclatures | Wynik inwentury według nomenklatury
+POST /{id}/freeze | Zatrzymanie stanów inwentury
 
 == Listy z kolektora | ~/collector-lists
 GET | Listy
@@ -541,6 +545,7 @@ GET /orders/sent | Wysłane zamówienia
 GET /orders/incoming | Otrzymane zamówienia
 GET /orders/{orderId} | Zamówienie
 POST /orders/{orderId}/read | Zamówienie otwarte przez dostawcę
+DELETE /orders/{orderId}/read | Oznaczenie zamówienia jako nieodczytane
 PUT /orders/{orderId}/delivery-date | Zmiana daty dostawy
 POST /orders/merge | Połączenie zamówień
 POST /orders/{orderId}/split | Rozdzielenie zamówień
@@ -1409,6 +1414,9 @@ POST /{id}/documents | Podpięcie bonu
 DELETE /{id}/documents/{documentId} | Odpięcie bonu
 POST /{id}/invoices | Podpięcie korekty KSeF
 DELETE /{id}/invoices/{invoiceId} | Odpięcie korekty KSeF
+GET /{id}/invoices/{invoiceId}/positions | Pozycje korekty KSeF w zwrocie
+PUT /{id}/invoices/{invoiceId}/positions | Połączenie pozycji korekty z artykułem
+PUT /{id}/lines/{lineId}/quantity | Zmiana ilości w zwrocie
 GET /{id}/xlsx | Zwrot w Excelu
 GET /{id}/pdf | Wydruk zwrotu
 DELETE /{id} | Usunięcie zwrotu

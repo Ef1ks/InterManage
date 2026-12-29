@@ -1,7 +1,5 @@
 package com.intermanage.backend.agent.component;
 
-import com.intermanage.backend.agent.entity.AgentMacroKind;
-import com.intermanage.backend.agent.entity.AgentMacroStatus;
 import com.intermanage.backend.importguide.component.ReportSaveMacro;
 
 /**
@@ -9,8 +7,10 @@ import com.intermanage.backend.importguide.component.ReportSaveMacro;
  * zostaje też po protokole i zmianie cen przerwanych w połowie. Pierwszy klik w menu tylko zamyka jej panel, więc makro
  * od menu stawało (28.12.2026, 10024: protokół po inwentaryzacji).
  *
- * <p>O otwartej historii mówi poprzednie makro tego komputera, a nie ekran: po wczytaniu inwentaryzacji przycisku
- * „Wróć” z historii nie widać i sprawdzanie go pomijało wyjście (ten sam dzień, druga próba).
+ * <p>Wychodzi każde makro poza inwentaryzacją, bez sprawdzania, czy historia jest otwarta: na ekranie jej nie widać,
+ * a poprzednie zlecenie serwera nic nie mówi o makrach ze schowka i z aktualizacji przy starcie komputera (29.12.2026:
+ * „Zamknij faktury”). Makra ze schowka dostają te same linie z {@code mercalysOpenLine} ({@code mercalys-login.ts});
+ * zmiana tutaj = zmiana w obu miejscach.
  */
 public final class PortableHistory {
 
@@ -24,15 +24,6 @@ public final class PortableHistory {
             + click(ARTICLE_CARD) + "LABEL|" + CLOSED + "\r\n";
 
     private PortableHistory() {
-    }
-
-    /** Czy makro tego rodzaju, zakończone tak, mogło zostawić otwartą historię. */
-    public static boolean leftBy(AgentMacroKind kind, AgentMacroStatus status) {
-        return switch (kind) {
-            case INVENTORY_LOAD -> true;
-            case PROTOCOL, PRICE_CONTROL -> status != AgentMacroStatus.DONE;
-            default -> false;
-        };
     }
 
     /** Makro, które zaraz po otwarciu Mercalys wchodzi dwa razy w Artykuł; bez otwarcia Mercalys bez zmian. */

@@ -2,11 +2,8 @@ import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query'
 
 import { reportsKey } from '@/features/sales/api'
 import type { Periods } from '@/features/sales/periods'
-import { api } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
 import type { ArticleLinkSource } from '@/lib/types'
-
-/** Wyjaśnień AI na jedno żądanie (jedno zapytanie do modelu), jak `DepartmentGrowthService.NOTE_BATCH`. */
-const NOTE_BATCH = 6
 
 /** Dział wobec wzrostu całego sklepu; `TOO_SMALL`: odstaje, ale sprzedaje za mało, żeby % coś znaczył. */
 export type DepartmentStatus = 'ABOVE' | 'BELOW' | 'WITHIN' | 'TOO_SMALL'
@@ -154,32 +151,34 @@ export function useDepartmentGrowth(storeId: string, periods: Periods, enabled: 
 }
 
 /**
- * Wyjaśnienia AI odstających działów bez wyjaśnienia, paczkami po {@link NOTE_BATCH}: każda paczka to najwyżej jedno
- * zapytanie do modelu, a serwer zapisuje odpowiedź, więc ponowne otwarcie raportu bierze ją z bazy.
+ * Wyjaśnienia AI działów bez zapisanego wyjaśnienia: do modelu idzie tylko dział `asked`, czyli rozwinięty przez
+ * osobę (szybciej i taniej niż wszystkie naraz). Serwer zapisuje odpowiedź, więc potem raport bierze ją z bazy.
  */
-export function useGrowthNotes(storeId: string, periods: Periods, codes: string[], enabled: boolean) {
-  const batches: string[][] = []
-  for (let i = 0; i < codes.length; i += NOTE_BATCH) batches.push(codes.slice(i, i + NOTE_BATCH))
+export function useGrowthNotes(storeId: string, periods: Periods, codes: string[], asked: string | null) {
   const results = useQueries({
-    queries: batches.map((batch) => ({
-      queryKey: [...reportsKey(storeId), 'department-growth', periods, 'notes', batch] as const,
-      enabled,
+    queries: codes.map((code) => ({
+      queryKey: [...reportsKey(storeId), 'department-growth', periods, 'notes', code] as const,
+      enabled: code === asked,
       staleTime: Infinity,
-      retry: 1,
+      // 503: serwer sam już ponawiał i pytał zapasowy model. Zerwane połączenie ponawiamy, odpowiedź czeka w bazie.
+      retry: (failures: number, error: Error) => failures < 1 && !(error instanceof ApiError && error.status === 503),
       queryFn: () =>
         api<{ code: string; note: GrowthNote }[]>(`${path(storeId)}/notes?${query(periods)}`, {
           method: 'POST',
-          json: { codes: batch },
+          json: { codes: [code] },
         }),
     })),
   })
   const notes = new Map<string, GrowthNote>()
   const pending = new Set<string>()
-  let failed = false
+  const failed = new Set<string>()
   results.forEach((result, index) => {
-    result.data?.forEach((item) => notes.set(item.code, item.note))
-    if (result.isPending && enabled) batches[index].forEach((code) => pending.add(code))
-    failed ||= result.isError
+    const code = codes[index]
+    const note = result.data?.find((item) => item.code === code)?.note
+    if (note) notes.set(code, note)
+    else if (result.isFetching || (result.isPending && code === asked)) pending.add(code)
+    else if (result.isError || result.isSuccess) failed.add(code)
   })
-  return { notes, pending, failed, retry: () => results.forEach((result) => result.isError && result.refetch()) }
+  const retry = (code: string) => void results[codes.indexOf(code)]?.refetch()
+  return { notes, pending, failed, retry }
 }

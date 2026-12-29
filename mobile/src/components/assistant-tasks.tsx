@@ -56,16 +56,25 @@ function promoQuestion(proposals: PromoProposal[]) {
     .join(' i ')
 }
 
-function promoWarning({ warning, marginPercent, requiredMargin, lastPurchasePrice, dateTo }: PromotionDraft) {
+function promoWarning({
+  warning,
+  marginPercent,
+  requiredMargin,
+  lastPurchasePrice,
+  newPurchasePrice,
+  dateTo,
+}: PromotionDraft) {
   switch (warning) {
     case 'LOW_MARGIN':
       return [
         `${(marginPercent ?? 0) < 0 ? 'Sprzedaż ze stratą: marża' : 'Marża tylko'} ${percent(marginPercent)}`,
         requiredMargin != null ? `, wymagana ${percent(requiredMargin)}` : '',
-        ` (ostatni zakup ${money(lastPurchasePrice)} netto)`,
+        ` (${newPurchasePrice != null ? 'nowy' : 'ostatni'} zakup ${money(newPurchasePrice ?? lastPurchasePrice)} netto)`,
       ].join('')
     case 'UNKNOWN_MARGIN':
-      return 'Nie znamy ceny zakupu albo stawki VAT, marży nie da się policzyć'
+      return newPurchasePrice != null
+        ? 'Nie znamy ceny sprzedaży albo stawki VAT, marży nie da się policzyć'
+        : 'Nie znamy ceny zakupu albo stawki VAT, marży nie da się policzyć'
     case 'NOT_CHEAPER':
       return dateTo == null ? null : 'Cena nie jest niższa od zwykłej'
     default:
@@ -76,18 +85,31 @@ function promoWarning({ warning, marginPercent, requiredMargin, lastPurchasePric
 function PromoRow({ promotion }: { promotion: PromotionDraft }) {
   const t = useTheme()
   const warning = promoWarning(promotion)
-  const { dateFrom, dateTo, regularPrice, marginPercent } = promotion
+  const { dateFrom, dateTo, price, newPurchasePrice, regularPrice, lastPurchasePrice, marginPercent } = promotion
+  const unchanged = price == null ? 'Cena sprzedaży bez zmian' : 'Nowa cena od dziś'
   return (
     <>
       <ArticleName article={promotion} />
-      <View style={styles.price}>
-        <Text style={[styles.newPrice, { color: t.text }]}>{money(promotion.price)}</Text>
-        {regularPrice != null ? (
-          <Text style={[styles.oldPrice, { color: t.mutedText }]}>{money(regularPrice)}</Text>
-        ) : null}
-      </View>
+      {newPurchasePrice != null ? (
+        <View style={styles.price}>
+          <Muted>Zakup netto</Muted>
+          <Text style={[styles.newPrice, { color: t.text }]}>{money(newPurchasePrice)}</Text>
+          {lastPurchasePrice != null ? (
+            <Text style={[styles.oldPrice, { color: t.mutedText }]}>{money(lastPurchasePrice)}</Text>
+          ) : null}
+        </View>
+      ) : null}
+      {price != null ? (
+        <View style={styles.price}>
+          {newPurchasePrice != null ? <Muted>Sprzedaż</Muted> : null}
+          <Text style={[styles.newPrice, { color: t.text }]}>{money(price)}</Text>
+          {regularPrice != null ? (
+            <Text style={[styles.oldPrice, { color: t.mutedText }]}>{money(regularPrice)}</Text>
+          ) : null}
+        </View>
+      ) : null}
       <Muted style={styles.numbers}>
-        {dateTo == null ? 'Nowa cena od dziś' : `${dateFrom ? `${date(dateFrom)} – ` : 'Od dziś do '}${date(dateTo)}`}
+        {dateTo == null ? unchanged : `${dateFrom ? `${date(dateFrom)} – ` : 'Od dziś do '}${date(dateTo)}`}
         {marginPercent != null && !warning ? ` · marża ${percent(marginPercent)}` : ''}
       </Muted>
       {warning ? <Warning>{warning}</Warning> : null}
@@ -102,7 +124,8 @@ export function PromoQuestion({ messageId, proposals }: { messageId: string; pro
   const safe = proposals.filter(({ promotion }) => !promotion.warning)
   const lowMargin = doubtful.some(({ promotion }) => promotion.warning === 'LOW_MARGIN')
   const onlyPrices = proposals.every(({ promotion }) => isPriceChange(promotion))
-  const anyPrices = proposals.some(({ promotion }) => isPriceChange(promotion))
+  const purchases = proposals.some(({ promotion }) => promotion.newPurchasePrice != null)
+  const sales = proposals.some(({ promotion }) => isPriceChange(promotion) && promotion.price != null)
   const question = promoQuestion(proposals)
   const key = `promocje:${proposals[0].id}`
   const safeKey = `${key}:pewne`
@@ -146,8 +169,13 @@ export function PromoQuestion({ messageId, proposals }: { messageId: string; pro
         !canEdit
           ? `${onlyPrices ? 'Ceny zmienia' : 'Promocje zakłada'} Kierownik z edycją Wprowadzania danych.`
           : onlyPrices
-            ? 'Komputer sklepu wpisze nowe ceny od dziś, bez promocji, wyśle ceny na kasy, a potem wydrukuje oczekujące etykiety.'
-            : `Komputer sklepu założy promocje w Mercalys, zapisze cenówki, a potem wydrukuje oczekujące etykiety i wyśle ceny na kasy.${anyPrices ? ' Nowe ceny wpisze od dziś.' : ''}`
+            ? `Komputer sklepu ${[
+                purchases ? 'zmieni cenę zakupu na karcie (zablokowanej nie ruszy)' : null,
+                sales ? 'wpisze nowe ceny od dziś, bez promocji' : null,
+              ]
+                .filter(Boolean)
+                .join(', ')}, wydrukuje oczekujące etykiety, a na końcu wyśle ceny na kasy.`
+            : `Komputer sklepu założy promocje w Mercalys, zapisze cenówki, a potem wydrukuje oczekujące etykiety i wyśle ceny na kasy.${sales ? ' Nowe ceny wpisze od dziś.' : ''}${purchases ? ' Cenę zakupu zmieni na karcie, a zablokowanej nie ruszy.' : ''}`
       }
     >
       {/* Wątpliwe na górze: o nie pytamy. */}
@@ -160,9 +188,13 @@ export function PromoQuestion({ messageId, proposals }: { messageId: string; pro
   )
 }
 
-function promoStatus({ status, queuePosition }: PromotionRequest, prices: boolean): { tone: BadgeTone; label: string } {
+function promoStatus(
+  { status, queuePosition, note }: PromotionRequest,
+  prices: boolean,
+): { tone: BadgeTone; label: string } {
   switch (status) {
     case 'DONE':
+      if (note) return { tone: 'warn', label: 'Nie zmieniono wszystkich cen' }
       return { tone: 'ok', label: prices ? 'Ceny zmienione w Mercalys' : 'Założone w Mercalys' }
     case 'FAILED':
       return { tone: 'danger', label: prices ? 'Nie zmieniono wszystkich cen' : 'Nie założono wszystkiego' }
@@ -197,6 +229,7 @@ export function PromoTiles({ proposals }: { proposals: PromoProposal[] }) {
             cancelled="Anulowano zlecenie"
           />
         ) : null}
+        {request.status === 'DONE' && request.note ? <Warning>{request.note}</Warning> : null}
         <Rows>
           {own.map(({ id, promotion }) => (
             <PromoRow key={id} promotion={promotion} />

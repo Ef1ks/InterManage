@@ -8,41 +8,28 @@ import { FullPageMessage } from '@/components/FullPageMessage'
 import { HowTo } from '@/components/HowTo'
 import { LoadingPanel } from '@/components/LoadingPanel'
 import { PageHeader } from '@/components/PageHeader'
-import { SearchInput } from '@/components/SearchInput'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useCan } from '@/features/auth/api'
-import { countFormat, formatQuantity } from '@/features/documents/format'
-import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
+import { countFormat } from '@/features/documents/format'
 import { storeLabel, useCurrentStore } from '@/features/stores/current-store'
 import { ApiError } from '@/lib/api'
 import type { CollectorFile, StoreInventory, StoreSummary } from '@/lib/types'
-import { useSearchParamText } from '@/lib/use-search-param-text'
 import { cn } from '@/lib/utils'
 
-import { useCloseInventory, useInventories, useInventoryArticles, useInventoryDetails } from './api'
+import { useCloseInventory, useInventories, useInventoryDetails } from './api'
+import { fileLabel, FILE_SOURCES, shortTime } from './files'
+import { InventoryDifferences } from './InventoryDifferences'
 import { InventoryFileState, LoadInventoryButton } from './InventoryFileState'
 import { InventoryForm } from './InventoryForm'
+import { InventoryNomenclatures } from './InventoryNomenclatures'
 import { inventoryPath } from './paths'
+import { StockStatus } from './StockStatus'
 
 const dateTime = new Intl.DateTimeFormat('pl-PL', { dateStyle: 'medium', timeStyle: 'short' })
-const shortTime = new Intl.DateTimeFormat('pl-PL', {
-  day: 'numeric',
-  month: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-})
 const when = (value: string) => dateTime.format(new Date(value))
-
-const SOURCES: Record<CollectorFile['source'], string> = {
-  COLLECTOR: 'Lista z kolektora',
-  TABLE: 'Tabela',
-  PRODUCE_RECOUNT: 'Przeliczenie warzyw',
-}
-/** Nazwa pliku dla człowieka: listy z kolektora, z których powstał, albo skąd jest. */
-const fileLabel = (file: CollectorFile) => (file.lists.length > 0 ? file.lists.join(', ') : SOURCES[file.source])
 
 /** Inwentura prowadzona w Mercalys: numer dla makr, pliki wgrane od początku liczenia i policzone artykuły. */
 export function StoreInventoryPage() {
@@ -77,9 +64,10 @@ function Current({ store }: { store: StoreSummary }) {
           id="inventory"
           title="Jak to działa?"
           steps={[
-            'Wpisz numer inwentury założonej w Mercalys i chwilę, od której liczycie.',
+            'Wpisz numer inwentury założonej w Mercalys, chwilę, od której liczycie, i dzień zatrzymania stanów.',
             'Na kolektorze włącz tryb inwentaryzacji (Menu). Każda policzona lista po odstawieniu na podstawkę wczytuje się do Mercalys sama.',
             'Listy z różnych kolektorów sumują się w Mercalys. Złą ilość popraw w Mercalys, bo listy nie da się wczytać drugi raz.',
+            'W Różnicach sprawdź, czego brakuje, czego jest za dużo i czego nikt nie policzył. Wybrane artykuły wydrukujesz.',
             'Po inwenturze kliknij Zakończ.',
           ]}
         />
@@ -156,7 +144,12 @@ function Closed({ store }: { store: StoreSummary }) {
   )
 }
 
-type View = 'pliki' | 'artykuly'
+type View = 'pliki' | 'artykuly' | 'nomenklatury'
+const VIEWS: { view: View; label: string }[] = [
+  { view: 'pliki', label: 'Listy' },
+  { view: 'artykuly', label: 'Różnice' },
+  { view: 'nomenklatury', label: 'Nomenklatury' },
+]
 
 function InventoryView({ storeId, inventory }: { storeId: string; inventory: StoreInventory }) {
   const canEdit = useCan('INVENTORY', 'EDIT')
@@ -164,7 +157,7 @@ function InventoryView({ storeId, inventory }: { storeId: string; inventory: Sto
   const close = useCloseInventory(storeId)
   const [editing, setEditing] = useState(false)
   const [params, setParams] = useSearchParams()
-  const view: View = params.get('widok') === 'artykuly' ? 'artykuly' : 'pliki'
+  const view = VIEWS.find((option) => option.view === params.get('widok'))?.view ?? 'pliki'
   const files = details.data?.files ?? []
   const waiting = files.filter((file) => file.status === 'WAITING').length
 
@@ -232,13 +225,18 @@ function InventoryView({ storeId, inventory }: { storeId: string; inventory: Sto
       </div>
 
       <div className="flex flex-wrap gap-1.5">
-        <Button size="sm" variant={view === 'pliki' ? 'default' : 'outline'} onClick={() => show('pliki')}>
-          Listy
-          {details.data && <span className="tabular-nums opacity-70">{files.length}</span>}
-        </Button>
-        <Button size="sm" variant={view === 'artykuly' ? 'default' : 'outline'} onClick={() => show('artykuly')}>
-          Artykuły
-        </Button>
+        {VIEWS.map((option) => (
+          <Button
+            key={option.view}
+            size="sm"
+            variant={view === option.view ? 'default' : 'outline'}
+            aria-pressed={view === option.view}
+            onClick={() => show(option.view)}
+          >
+            {option.label}
+            {option.view === 'pliki' && details.data && <span className="tabular-nums opacity-70">{files.length}</span>}
+          </Button>
+        ))}
       </div>
 
       {details.isPending ? (
@@ -252,7 +250,14 @@ function InventoryView({ storeId, inventory }: { storeId: string; inventory: Sto
       ) : view === 'pliki' ? (
         <Files storeId={storeId} files={files} closed={inventory.closedAt !== null} />
       ) : (
-        <Articles storeId={storeId} inventoryId={inventory.id} files={files} />
+        <>
+          <StockStatus storeId={storeId} details={details.data} />
+          {view === 'artykuly' ? (
+            <InventoryDifferences storeId={storeId} inventoryId={inventory.id} files={files} />
+          ) : (
+            <InventoryNomenclatures storeId={storeId} inventoryId={inventory.id} />
+          )}
+        </>
       )}
 
       <Dialog open={editing} onOpenChange={setEditing}>
@@ -306,7 +311,7 @@ function Files({ storeId, files, closed }: { storeId: string; files: CollectorFi
                   {countFormat.format(file.lineCount)}
                 </span>
                 <span className="block text-xs text-muted-foreground">
-                  {[file.lists.length > 0 ? SOURCES[file.source] : null, file.note].filter(Boolean).join(' · ')}
+                  {[file.lists.length > 0 ? FILE_SOURCES[file.source] : null, file.note].filter(Boolean).join(' · ')}
                 </span>
               </TableCell>
               <TableCell className="align-top tabular-nums max-sm:hidden">
@@ -329,120 +334,5 @@ function Files({ storeId, files, closed }: { storeId: string; files: CollectorFi
         </TableBody>
       </Table>
     </Card>
-  )
-}
-
-function Articles({ storeId, inventoryId, files }: { storeId: string; inventoryId: string; files: CollectorFile[] }) {
-  const { text, setText, debounced: search } = useSearchParamText('szukaj')
-  const articles = useInventoryArticles(storeId, inventoryId, search)
-  const byId = new Map(files.map((file) => [file.id, file]))
-  const rows = articles.data?.pages.flatMap((page) => page.items) ?? []
-  const total = articles.data?.pages[0]?.total ?? 0
-
-  return (
-    <div className="grid gap-3">
-      <div className="flex flex-wrap items-center gap-3">
-        <SearchInput
-          value={text}
-          onChange={setText}
-          placeholder="Szukaj po nazwie, EAN albo ITM8"
-          className="w-full sm:w-80"
-        />
-        {articles.data && (
-          <p className="text-sm text-muted-foreground tabular-nums">Artykułów: {countFormat.format(total)}</p>
-        )}
-      </div>
-      {articles.isPending ? (
-        <LoadingPanel className="h-60 rounded-xl" />
-      ) : articles.isError ? (
-        <FullPageMessage
-          title="Nie udało się wczytać artykułów"
-          action={{ label: 'Spróbuj ponownie', onClick: () => articles.refetch() }}
-          inline
-        />
-      ) : rows.length === 0 ? (
-        <FullPageMessage
-          title={search ? 'Tego artykułu nie policzono' : 'Nie ma jeszcze policzonych artykułów'}
-          description={search ? 'Nie ma go na żadnej wgranej liście.' : 'Pokazują się po wgraniu listy.'}
-          inline
-        />
-      ) : (
-        <Card className="gap-0 overflow-hidden p-0">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Artykuł</TableHead>
-                <TableHead className="text-right">Policzono</TableHead>
-                <TableHead className="max-sm:hidden">Na listach</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {rows.map((article) => (
-                <TableRow key={article.ean}>
-                  <TableCell className="whitespace-normal sm:min-w-52">
-                    <span className="flex items-center gap-1">
-                      <span className="font-medium">{article.name}</span>
-                      {article.itm8 && (
-                        <ArticleStatsButton
-                          article={{ itm8: article.itm8, name: article.name, ean: article.ean }}
-                          storeId={storeId}
-                        />
-                      )}
-                    </span>
-                    <span className="block text-xs text-muted-foreground tabular-nums">{article.ean}</span>
-                    <Parts parts={article.parts} files={byId} className="mt-1 text-xs sm:hidden" />
-                  </TableCell>
-                  <TableCell className="text-right text-base font-semibold tabular-nums">
-                    {formatQuantity(article.quantity)}
-                  </TableCell>
-                  <TableCell className="whitespace-normal max-sm:hidden">
-                    <Parts parts={article.parts} files={byId} className="text-sm" />
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </Card>
-      )}
-      {articles.hasNextPage && (
-        <Button
-          variant="outline"
-          className="justify-self-center"
-          loading={articles.isFetchingNextPage}
-          onClick={() => void articles.fetchNextPage()}
-        >
-          Pokaż więcej
-        </Button>
-      )}
-    </div>
-  )
-}
-
-/** Ile policzono na której liście. */
-function Parts({
-  parts,
-  files,
-  className,
-}: {
-  parts: { fileId: string; quantity: number }[]
-  files: Map<string, CollectorFile>
-  className?: string
-}) {
-  return (
-    <ul className={cn('grid gap-0.5', className)}>
-      {parts.map((part) => {
-        const file = files.get(part.fileId)
-        return (
-          <li key={part.fileId} className="flex gap-2">
-            <span className="min-w-10 shrink-0 text-right font-medium tabular-nums">
-              {formatQuantity(part.quantity)}
-            </span>
-            <span className="text-muted-foreground">
-              {file ? `${fileLabel(file)}, ${shortTime.format(new Date(file.loadedAt ?? file.createdAt))}` : 'lista'}
-            </span>
-          </li>
-        )
-      })}
-    </ul>
   )
 }

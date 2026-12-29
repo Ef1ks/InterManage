@@ -524,7 +524,27 @@ public class DocumentKsefLinkService {
                 || corrections.deliveriesOf(List.of(document)).containsKey(document.getId())) {
             return Optional.empty();
         }
-        String nip = nip(storeId);
+        List<Document> sameSupplier = correctedDeliveries(storeId, invoice).stream()
+                .filter(found -> document.getSupplierCode().equals(found.getSupplierCode()))
+                .toList();
+        if (sameSupplier.size() != 1) {
+            return Optional.empty();
+        }
+        Document delivery = sameSupplier.getFirst();
+        corrections.attach(storeId, DocumentType.PZ.name(), delivery.getId(), document.getId(), userId);
+        return Optional.of(new CorrectionAttachment(delivery.getId(), document.getId()));
+    }
+
+    /**
+     * Przyjęcia PZ sklepu z fakturami, które poprawia ta korekta (z XML): po fakturze przypiętej do przyjęcia albo po
+     * numerze dokumentu dostawcy. Puste, gdy XML-a korekty jeszcze nie odczytano.
+     */
+    @Transactional(readOnly = true)
+    public List<Document> correctedDeliveries(UUID storeId, KsefInvoice invoice) {
+        if (invoice.getCorrectedInvoices().isEmpty()) {
+            return List.of();
+        }
+        String nip = invoice.getNip();
         Set<String> ksefNumbers = invoice.getCorrectedInvoices().stream().map(KsefInvoice.CorrectedRef::ksefNumber)
                 .filter(Objects::nonNull).collect(Collectors.toSet());
         Set<String> numbers = invoice.getCorrectedInvoices().stream().map(KsefInvoice.CorrectedRef::invoiceNumber)
@@ -554,15 +574,7 @@ public class DocumentKsefLinkService {
                     .filter(found -> sameSupplier.matches(found, invoice.getSellerNip()))
                     .forEach(found -> deliveries.putIfAbsent(found.getId(), found));
         }
-        List<Document> sameSupplier = deliveries.values().stream()
-                .filter(found -> document.getSupplierCode().equals(found.getSupplierCode()))
-                .toList();
-        if (sameSupplier.size() != 1) {
-            return Optional.empty();
-        }
-        Document delivery = sameSupplier.getFirst();
-        corrections.attach(storeId, DocumentType.PZ.name(), delivery.getId(), document.getId(), userId);
-        return Optional.of(new CorrectionAttachment(delivery.getId(), document.getId()));
+        return List.copyOf(deliveries.values());
     }
 
     /** Odpina fakturę (znacznik, wpis zostaje); ponowne przypięcie to „Przywróć”. */

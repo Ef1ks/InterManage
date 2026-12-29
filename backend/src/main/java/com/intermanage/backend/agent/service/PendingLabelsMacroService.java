@@ -18,6 +18,7 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.intermanage.backend.agent.component.PendingLabelsMacro;
 import com.intermanage.backend.agent.component.StoreMinutes;
 import com.intermanage.backend.agent.dto.AgentMacroApi;
 import com.intermanage.backend.agent.entity.AgentFeature;
@@ -212,7 +213,13 @@ public class PendingLabelsMacroService {
         }
         Thread.ofVirtual().name("price-change-" + event.jobId()).start(() -> {
             try {
-                transaction.executeWithoutResult(status -> priceChanged(event.storeId(), Instant.now()));
+                transaction.executeWithoutResult(status -> {
+                    // Zmiana cen z asystenta drukuje oczekujące etykiety i wysyła ceny na kasy sama.
+                    if (jobs.findById(event.jobId()).filter(job -> PendingLabelsMacro.hasLabels(job.getMacro()))
+                            .isEmpty()) {
+                        priceChanged(event.storeId(), Instant.now());
+                    }
+                });
             } catch (RuntimeException e) {
                 log.warn("Zmiana cen po makrze {} w sklepie {}", event.jobId(), event.storeId(), e);
             }

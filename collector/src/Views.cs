@@ -195,6 +195,9 @@ namespace Intermanage.Collector
 
         protected abstract int RowHeight { get; }
         protected abstract int Rows { get; }
+        /// <summary>Miejsce nad wierszami (pytanie nad opcjami).</summary>
+        protected virtual int Top { get { return 0; } }
+        protected virtual void DrawTop(Graphics g, int y, int width) { }
         protected abstract void DrawRow(Graphics g, int index, int y, int width, bool selected);
 
         public int Selected { get; private set; }
@@ -208,7 +211,7 @@ namespace Intermanage.Collector
 
         protected override int Measure(Graphics g, int width)
         {
-            return Rows * RowHeight;
+            return Top + Rows * RowHeight;
         }
 
         public override void Step(int direction, bool page)
@@ -219,10 +222,10 @@ namespace Intermanage.Collector
             }
             int by = direction * (page ? Math.Max(1, ClientSize.Height / RowHeight) : 1);
             Selected = Math.Max(0, Math.Min(Rows - 1, Selected + by));
-            int top = Selected * RowHeight;
-            if (top < Offset)
+            int top = Top + Selected * RowHeight;
+            if (top < Offset + (Selected == 0 ? Top : 0))
             {
-                MoveTo(top);
+                MoveTo(Selected == 0 ? 0 : top);
             }
             else if (top + RowHeight > Offset + ClientSize.Height)
             {
@@ -233,9 +236,13 @@ namespace Intermanage.Collector
 
         protected override void Draw(Graphics g, int width, int height)
         {
-            for (int i = Offset / RowHeight; i < Rows && i * RowHeight < Offset + height; i++)
+            if (Top > Offset)
             {
-                int y = i * RowHeight - Offset;
+                DrawTop(g, -Offset, width);
+            }
+            for (int i = Math.Max(0, Offset - Top) / RowHeight; i < Rows && Top + i * RowHeight < Offset + height; i++)
+            {
+                int y = Top + i * RowHeight - Offset;
                 bool selected = i == Selected;
                 if (selected)
                 {
@@ -249,8 +256,8 @@ namespace Intermanage.Collector
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
-            int index = (Offset + e.Y) / RowHeight;
-            if (index < Rows)
+            int index = Offset + e.Y < Top ? -1 : (Offset + e.Y - Top) / RowHeight;
+            if (index >= 0 && index < Rows)
             {
                 Selected = index;
                 Invalidate();
@@ -273,6 +280,35 @@ namespace Intermanage.Collector
             titles = newTitles;
             notes = newNotes;
             Invalidate();
+        }
+
+        private string question = "";
+        private string subject = "";
+        private string warning = "";
+
+        /// <summary>Pytanie nad opcjami: czego dotyczy i, na żółto, co już jest na liście (pusty = nic).</summary>
+        public void Ask(string newQuestion, string newSubject, string newWarning)
+        {
+            question = newQuestion;
+            subject = newSubject;
+            warning = newWarning;
+        }
+
+        protected override int Top
+        {
+            get { return question.Length == 0 ? 0 : Theme.S(warning.Length > 0 ? 78 : 52); }
+        }
+
+        protected override void DrawTop(Graphics g, int y, int width)
+        {
+            if (warning.Length > 0)
+            {
+                Fill(g, Theme.WarningBack, 0, y, width, Theme.S(26));
+                Write(g, Cut(g, warning, Theme.Title, width - 8), Theme.Title, Theme.Warning, 4, y + Theme.S(4));
+                y += Theme.S(26);
+            }
+            Write(g, Cut(g, subject, Theme.Text, width - 8), Theme.Text, Theme.Ink, 4, y + Theme.S(4));
+            Write(g, Cut(g, question, Theme.Input, width - 8), Theme.Input, Theme.Ink, 4, y + Theme.S(23));
         }
 
         public void Select(int index)
@@ -387,8 +423,10 @@ namespace Intermanage.Collector
         private Article article;
         private int numerator = 1;
         private int denominator = 1;
+        private int infoTop;
         private string result = "";
         private string note = "";
+        private string already = "";
         private bool editing;
         /// <summary>Lista inwentaryzacji: 0 to policzona ilość, a pozycję zdejmuje puste pole.</summary>
         public bool Counting;
@@ -410,11 +448,14 @@ namespace Intermanage.Collector
         private string Title = "";
         private string Brand = "";
 
-        /// <summary>Wiersz pod polem: przeliczona ilość albo opis błędu.</summary>
-        public void ShowResult(string text, string smallNote)
+        /// <summary>
+        /// Pod polem: na żółto, co już jest na liście (pusty = nic), przeliczona ilość albo suma i opis albo błąd.
+        /// </summary>
+        public void ShowResult(string onList, string text, string smallNote)
         {
-            if (text != result || smallNote != note)
+            if (onList != already || text != result || smallNote != note)
             {
+                already = onList;
                 result = text;
                 note = smallNote;
                 Invalidate();
@@ -434,7 +475,7 @@ namespace Intermanage.Collector
                 Fill(g, Theme.Cadencier, 0, 0, width, band);
                 Write(g, CadencierMark, Theme.Input, Color.White, (width - TextWidth(g, CadencierMark, Theme.Input)) / 2, 1);
                 y = band + 1;
-                int limit = InputTop - (numerator != denominator ? 26 : 0);
+                int limit = InputTop - (PackQuestion().Length > 0 ? 26 : 0);
                 if (y + 2 * titleHeight + 1 + LineHeight(g, Theme.Text) > limit)
                 {
                     titleLines = 1;
@@ -453,19 +494,38 @@ namespace Intermanage.Collector
                 details += (details.Length > 0 ? ", " : "") + Theme.Money(article.PriceOn(DateTime.Today));
             }
             Write(g, Cut(g, details, Theme.Text, width - 8), Theme.Text, Theme.Muted, 4, y + 1);
-            if (numerator != denominator)
+            string pack = PackQuestion();
+            if (pack.Length > 0)
             {
-                string pack = numerator == 1 ? "Liczysz sztuki, " + denominator + " szt. = 1 wielopak"
-                    : "Opakowanie " + Theme.Ratio(numerator, denominator) + ": wpisz sztuki tego kodu";
                 Fill(g, Theme.WarningBack, 0, InputTop - 26, width, 21);
                 Write(g, Cut(g, pack, Theme.Bold, width - 8), Theme.Bold, Theme.Warning, 4, InputTop - 24);
             }
             Write(g, "Ilość", Theme.Title, Theme.Ink, 6, InputTop + 8);
-            Write(g, Cut(g, result, Theme.Title, width - 8), Theme.Title, Theme.Good, 4, InputTop + 44);
-            Write(g, Cut(g, note, Theme.Text, width - 8), Theme.Text, Theme.Muted, 4, InputTop + 66);
+            int below = InputTop + 42;
+            if (already.Length > 0)
+            {
+                Fill(g, Theme.WarningBack, 0, below, width, titleHeight + 4);
+                Write(g, Cut(g, already, Theme.Title, width - 8), Theme.Title, Theme.Warning, 4, below + 2);
+                below += titleHeight + 5;
+            }
+            Write(g, Cut(g, result, Theme.Title, width - 8), Theme.Title, Theme.Good, 4, below + 2);
+            below += titleHeight + 4;
+            Write(g, Cut(g, note, Theme.Text, width - 8), Theme.Text, Theme.Muted, 4, below);
+            infoTop = below + LineHeight(g, Theme.Text) + 4;
             DrawInfo(g, width, height);
             Write(g, Cut(g, editing ? "Enter zapisuje, " + (Counting ? "puste" : "0") + " usuwa, Esc anuluje" : "Enter dodaje, Esc anuluje", Theme.Text, width - 8),
                 Theme.Text, Theme.Muted, 4, height - 20);
+        }
+
+        /// <summary>Przy wielopaku: co wpisać, słowami; pusty przy zwykłym artykule.</summary>
+        private string PackQuestion()
+        {
+            if (numerator == denominator)
+            {
+                return article != null && article.Multipack > 1 ? "Wpisz, ile CAŁYCH " + article.Multipack + "-PAKÓW" : "";
+            }
+            return numerator == 1 ? "Wpisz, ile POJEDYNCZYCH SZTUK"
+                : "Opakowanie " + Theme.Ratio(numerator, denominator) + ": wpisz sztuki tego kodu";
         }
 
         /// <summary>
@@ -491,7 +551,7 @@ namespace Intermanage.Collector
                 info.Add("Dostawca: " + article.Supplier);
             }
             int line = LineHeight(g, Theme.Text);
-            int y = InputTop + 66 + line + 4;
+            int y = infoTop;
             foreach (string text in info)
             {
                 if (y + line > height - 22)

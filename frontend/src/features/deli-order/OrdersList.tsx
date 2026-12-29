@@ -1,17 +1,20 @@
-import { ChevronRightIcon } from 'lucide-react'
+import { ChevronRightIcon, MailIcon } from 'lucide-react'
 import { useNavigate } from 'react-router'
+import { toast } from 'sonner'
 
 import { FullPageMessage } from '@/components/FullPageMessage'
 import { TableSkeletonRows } from '@/components/TableSkeleton'
+import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useCan } from '@/features/auth/api'
-import { useOrders } from '@/features/deli-order/api'
+import { useMarkOrderUnread, useOrders } from '@/features/deli-order/api'
 import { MergeSuggestions } from '@/features/deli-order/MergeOrders'
 import { OrderDownloads } from '@/features/deli-order/OrderDownloads'
 import { OrderStatusBadge } from '@/features/deli-order/OrderStatusBadge'
 import { deliPaths } from '@/features/deli-order/paths'
 import { storeLabel } from '@/features/stores/current-store'
+import { ApiError } from '@/lib/api'
 import { formatShortDate, todayIso } from '@/lib/dates'
 import type { DeliOrderSummary } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -41,6 +44,7 @@ export function OrdersList({ storeId, kind }: { storeId: string; kind: 'sent' | 
   const navigate = useNavigate()
   const incoming = kind === 'incoming'
   const canEdit = useCan('DELI_ORDERS', 'EDIT')
+  const unread = useMarkOrderUnread(storeId)
 
   if (isError) {
     return (
@@ -67,12 +71,18 @@ export function OrdersList({ storeId, kind }: { storeId: string; kind: 'sent' | 
   }
 
   const open = (order: DeliOrderSummary) => navigate(deliPaths.orderDetail(order.id))
+  const markUnread = (order: DeliOrderSummary) =>
+    unread.mutate(order.id, {
+      onSuccess: () => toast.success('Zamówienie oznaczone jako nieodczytane'),
+      onError: (error) =>
+        toast.error(error instanceof ApiError ? error.message : 'Nie udało się oznaczyć jako nieodczytane'),
+    })
 
   return (
     <>
       <p className="mb-3 text-sm text-muted-foreground">
         {incoming
-          ? 'Nowe zamówienia są na górze, na żółtym tle; po otwarciu stają się odczytane. Kliknij wiersz, żeby wydrukować zamówienie, poprawić ilości i oznaczyć je jako zrealizowane.'
+          ? 'Nowe zamówienia są na górze, na żółtym tle; po otwarciu stają się odczytane, a koperta w wierszu oznacza je z powrotem jako nieodczytane. Kliknij wiersz, żeby wydrukować zamówienie, poprawić ilości i oznaczyć je jako zrealizowane.'
           : 'Kliknij wiersz, żeby zobaczyć zamówienie i ilości poprawione przez dostawcę.'}
       </p>
       {incoming && canEdit && orders && <MergeSuggestions storeId={storeId} orders={orders} />}
@@ -86,7 +96,7 @@ export function OrdersList({ storeId, kind }: { storeId: string; kind: 'sent' | 
               <TableHead className="text-right">Pozycje</TableHead>
               <TableHead>Status</TableHead>
               <TableHead className="w-20 pr-4">
-                <span className="sr-only">Pobierz</span>
+                <span className="sr-only">Akcje</span>
               </TableHead>
             </TableRow>
           </TableHeader>
@@ -149,13 +159,25 @@ export function OrdersList({ storeId, kind }: { storeId: string; kind: 'sent' | 
                         {order.corrected && <span className="text-xs text-muted-foreground">poprawione</span>}
                       </div>
                     </TableCell>
-                    {/* Menu pobierania nie otwiera zamówienia. */}
+                    {/* Przyciski w tej kolumnie nie otwierają zamówienia. */}
                     <TableCell
                       className="pr-4 text-right"
                       onClick={(event) => event.stopPropagation()}
                       onKeyDown={(event) => event.stopPropagation()}
                     >
                       <div className="flex items-center justify-end gap-1">
+                        {incoming && order.status === 'READ' && !deleted && (
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label="Oznacz jako nieodczytane"
+                            title="Oznacz jako nieodczytane"
+                            loading={unread.isPending && unread.variables === order.id}
+                            onClick={() => markUnread(order)}
+                          >
+                            <MailIcon />
+                          </Button>
+                        )}
                         <OrderDownloads storeId={storeId} orderId={order.id} compact />
                         <ChevronRightIcon aria-hidden className="size-4 text-muted-foreground" />
                       </div>

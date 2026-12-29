@@ -47,6 +47,19 @@ public class SupplierReturn {
     @Column(nullable = false)
     private SupplierReturnStatus status = SupplierReturnStatus.NEW;
 
+    /** Stan ustawiła aplikacja z korekt; ustawionego ręcznie nie zmienia sam odczyt. */
+    @Column(name = "status_automatic", nullable = false)
+    private boolean statusAutomatic;
+
+    /** Stan sprzed automatycznego, do którego zwrot wraca po odpięciu wszystkich korekt. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "previous_status")
+    private SupplierReturnStatus previousStatus;
+
+    /** Do przeliczenia przy odczycie: rozliczony przed sprawdzaniem ilości albo korekta bez pobranego XML-a. */
+    @Column(nullable = false)
+    private boolean recheck;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, updatable = false)
     private Source source;
@@ -83,9 +96,32 @@ public class SupplierReturn {
         this.updatedAt = this.createdAt;
     }
 
+    /** Stan wybrany przez osobę. */
     public void setStatus(SupplierReturnStatus status) {
         this.status = status;
+        statusAutomatic = false;
+        previousStatus = null;
+        recheck = false;
         touch();
+    }
+
+    /** Stan z ilości na korektach. */
+    public void settle(SupplierReturnStatus status) {
+        if (!statusAutomatic) {
+            previousStatus = this.status;
+            statusAutomatic = true;
+        }
+        this.status = status;
+        touch();
+    }
+
+    /** Po odpięciu wszystkich korekt: stan sprzed rozliczania. */
+    public void unsettle() {
+        setStatus(previousStatus == null ? SupplierReturnStatus.IN_PROGRESS : previousStatus);
+    }
+
+    public void setRecheck(boolean recheck) {
+        this.recheck = recheck;
     }
 
     public void setSupplier(Supplier supplier) {
@@ -127,6 +163,14 @@ public class SupplierReturn {
 
     public SupplierReturnStatus getStatus() {
         return status;
+    }
+
+    public boolean isStatusAutomatic() {
+        return statusAutomatic;
+    }
+
+    public boolean isRecheck() {
+        return recheck;
     }
 
     public Source getSource() {

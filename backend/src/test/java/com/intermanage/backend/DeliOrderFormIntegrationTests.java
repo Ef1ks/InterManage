@@ -239,6 +239,17 @@ class DeliOrderFormIntegrationTests {
                 .andExpect(jsonPath("$.readAt").isNotEmpty());
         mvc.perform(get(url(supplier, "/overview")).cookie(owner)).andExpect(jsonPath("$.newIncomingCount").value(0));
         mvc.perform(get(url(shop, "/orders/sent")).cookie(owner)).andExpect(jsonPath("$[0].status").value("READ"));
+        // Dostawca oznacza je z powrotem jako nieodczytane (zamawiający nie może), a ponowne otwarcie znów je odczytuje.
+        mvc.perform(delete(url(shop, "/orders/" + orderId + "/read")).cookie(owner).with(csrf()))
+                .andExpect(status().isNotFound());
+        mvc.perform(delete(url(supplier, "/orders/" + orderId + "/read")).cookie(owner).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("NEW"))
+                .andExpect(jsonPath("$.readAt").isEmpty())
+                .andExpect(jsonPath("$.readBy").isEmpty());
+        mvc.perform(get(url(supplier, "/overview")).cookie(owner)).andExpect(jsonPath("$.newIncomingCount").value(1));
+        mvc.perform(post(url(supplier, "/orders/" + orderId + "/read")).cookie(owner).with(csrf()))
+                .andExpect(jsonPath("$.status").value("READ"));
 
         // Pliki zamówienia: .lst z EAN-ami w kolejności, Excel i PDF.
         String kabanosEan = jdbc.queryForObject("select ean from products where id = ?::uuid", String.class, kabanos);

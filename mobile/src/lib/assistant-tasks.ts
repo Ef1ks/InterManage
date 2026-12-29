@@ -14,13 +14,16 @@ export type PromotionRequest = {
   /** „Ponów” ruszy od artykułu, na którym makro stanęło. */
   resumable: boolean
   queuePosition: number | null
+  /** Czego udane makro nie zmieniło, np. zablokowana cena zakupu. */
+  note?: string | null
 }
 
 export type PromotionDraft = {
   itm8: string
   name: string | null
   brand: string | null
-  price: number
+  /** Pusta, gdy zmienia się sama cena zakupu. */
+  price: number | null
   /** Puste = od dnia założenia. */
   dateFrom: string | null
   /** Puste = zmiana ceny zwykłej od dziś, bez końca (wtedy `regularPrice` to cena obecna). */
@@ -31,6 +34,8 @@ export type PromotionDraft = {
   marginPercent: number | null
   requiredMargin: number | null
   warning: 'LOW_MARGIN' | 'UNKNOWN_MARGIN' | 'NOT_CHEAPER' | null
+  /** Nowa cena zakupu netto na karcie artykułu; propozycje sprzed 29.12.2026 jej nie mają. */
+  newPurchasePrice?: number | null
 }
 
 export type PromoProposal = { id: string; promotion: PromotionDraft; request: PromotionRequest | null }
@@ -251,6 +256,7 @@ export const taskApi = {
           price: promotion.price,
           dateFrom: promotion.dateFrom,
           dateTo: promotion.dateTo,
+          newPurchasePrice: promotion.newPurchasePrice,
         })),
       },
     }),

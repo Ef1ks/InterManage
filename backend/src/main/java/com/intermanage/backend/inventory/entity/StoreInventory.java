@@ -1,6 +1,7 @@
 package com.intermanage.backend.inventory.entity;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.UUID;
 
 import org.hibernate.annotations.UuidGenerator;
@@ -38,6 +39,15 @@ public class StoreInventory {
     @Column(name = "started_at", nullable = false)
     private Instant startedAt;
 
+    /** Dzień zatrzymania stanów, z którymi porównujemy policzone ilości. */
+    @Column(name = "stock_date", nullable = false)
+    private LocalDate stockDate;
+
+    /** Zatrzymane stany; puste, dopóki nie ma raportu kartoteki z tego dnia. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "snapshot_id")
+    private InventorySnapshot snapshot;
+
     @Column(name = "closed_at")
     private Instant closedAt;
 
@@ -55,17 +65,24 @@ public class StoreInventory {
     protected StoreInventory() {
     }
 
-    public StoreInventory(UUID storeId, int number, String name, Instant startedAt, AppUser createdBy) {
+    public StoreInventory(UUID storeId, int number, String name, Instant startedAt, LocalDate stockDate,
+            AppUser createdBy) {
         this.storeId = storeId;
         this.createdBy = createdBy;
         this.createdAt = Instant.now();
-        update(number, name, startedAt);
+        update(number, name, startedAt, stockDate);
     }
 
-    public final void update(int number, String name, Instant startedAt) {
+    public final void update(int number, String name, Instant startedAt, LocalDate stockDate) {
         this.number = number;
         this.name = name == null || name.isBlank() ? null : name.strip();
         this.startedAt = startedAt;
+        this.stockDate = stockDate;
+    }
+
+    /** Puste odpina zatrzymane stany (zmiana dnia). */
+    public void freeze(InventorySnapshot snapshot) {
+        this.snapshot = snapshot;
     }
 
     public void close(AppUser by) {
@@ -84,6 +101,14 @@ public class StoreInventory {
 
     public UUID getId() {
         return id;
+    }
+
+    public LocalDate getStockDate() {
+        return stockDate;
+    }
+
+    public InventorySnapshot getSnapshot() {
+        return snapshot;
     }
 
     public UUID getStoreId() {

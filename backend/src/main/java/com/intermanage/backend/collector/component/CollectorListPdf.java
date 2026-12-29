@@ -38,8 +38,9 @@ import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
 
 /**
- * Wydruk listy z kolektora (też zwrotu do dostawcy, inwentaryzacji, zamówienia): A4 poziomo, na dole sumy i miejsce
- * na podpis. Kolumny wybiera użytkownik przy wydruku ({@link Column}); kod kreskowy EAN da się zeskanować z kartki.
+ * Wydruk listy z kolektora (też zwrotu do dostawcy, inwentaryzacji, zamówienia): A4 pionowo, dopóki wybrane kolumny się
+ * mieszczą, potem poziomo; na dole sumy i miejsce na podpis. Kolumny wybiera użytkownik przy wydruku ({@link Column});
+ * kod kreskowy EAN da się zeskanować z kartki.
  */
 @Component
 public class CollectorListPdf {
@@ -87,6 +88,9 @@ public class CollectorListPdf {
     private static final float MARGIN_BOTTOM = 40;
 
     private static final float NUMBER_WIDTH = 22;
+    /** Najwęższa nazwa na pionowej kartce (zawija się w dwie, trzy linie). */
+    private static final float MIN_NAME_WIDTH = 130;
+    private static final float PORTRAIT_WIDTH = PageSize.A4.getWidth() - 2 * MARGIN;
 
     private final BaseFont regular;
     private final BaseFont bold;
@@ -116,7 +120,8 @@ public class CollectorListPdf {
     public byte[] pdf(String title, String subtitle, String note, String storeNumber, CollectorListDetails details,
             String printedBy, List<String> signatures, Set<Column> columns) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        Document document = new Document(PageSize.A4.rotate(), MARGIN, MARGIN, MARGIN, MARGIN_BOTTOM);
+        Document document = new Document(portrait(columns(columns)) ? PageSize.A4 : PageSize.A4.rotate(), MARGIN, MARGIN,
+                MARGIN, MARGIN_BOTTOM);
         try {
             PdfWriter writer = PdfWriter.getInstance(document, out);
             writer.setPageEvent(new PdfPageFooter(font(regular, 7, MUTED), title + " · sklep " + storeNumber
@@ -182,13 +187,31 @@ public class CollectorListPdf {
         return header;
     }
 
+    private static float fixedWidth(Collection<Column> chosen) {
+        float width = NUMBER_WIDTH;
+        for (Column column : chosen) {
+            width += column == Column.NAME ? 0 : column.width;
+        }
+        return width;
+    }
+
+    private static boolean portrait(Set<Column> chosen) {
+        return fixedWidth(chosen) + (chosen.contains(Column.NAME) ? MIN_NAME_WIDTH : 0) <= PORTRAIT_WIDTH;
+    }
+
+    /** Na pionowej kartce nazwa bierze resztę szerokości, więc kod kreskowy i kwoty się nie ściskają. */
+    private static float width(Column column, List<Column> chosen) {
+        return column == Column.NAME && portrait(Set.copyOf(chosen)) ? PORTRAIT_WIDTH - fixedWidth(chosen)
+                : column.width;
+    }
+
     private PdfPTable table(CollectorListDetails details, Set<Column> columns, PdfContentByte canvas)
             throws DocumentException {
         List<Column> chosen = List.copyOf(columns(columns));
         float[] widths = new float[chosen.size() + 1];
         widths[0] = NUMBER_WIDTH;
         for (int i = 0; i < chosen.size(); i++) {
-            widths[i + 1] = chosen.get(i).width;
+            widths[i + 1] = width(chosen.get(i), chosen);
         }
         PdfPTable table = new PdfPTable(widths);
         table.setWidthPercentage(100);

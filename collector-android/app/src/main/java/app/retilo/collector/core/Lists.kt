@@ -383,6 +383,10 @@ class ProtocolStore(val key: String, folder: File) : ListStore<ProtocolLine>(fol
     @Synchronized
     fun enteredOf(wanted: ProtocolLine): BigDecimal = lines.firstOrNull { it.sameAs(wanted) }?.entered ?: BigDecimal.ZERO
 
+    /** Artykuł na tej liście we wszystkich jednostkach (sztuki i wielopaki to osobne pozycje). */
+    @Synchronized
+    fun ofArticle(itm8: String): List<ProtocolLine> = lines.filter { it.itm8 == itm8 && !it.hidden }
+
     @Synchronized
     fun known(wanted: ProtocolLine): ProtocolLine? = lines.firstOrNull { it.sameAs(wanted) && !it.hidden }
 

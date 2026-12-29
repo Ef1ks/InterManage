@@ -189,6 +189,8 @@ internal sealed class MacroOffer
     public int CountdownSeconds { get; set; } = 2;
     /// <summary>Ruch myszy albo klawiatury zaczyna odliczanie od nowa (zmiany cen, od 1.11.0).</summary>
     public bool HoldOnInput { get; set; }
+    /// <summary>Makro rusza też przy zablokowanym ekranie („Powolny komputer” w Ustawieniach sklepu, od 1.23.0).</summary>
+    public bool IgnoreLock { get; set; }
 }
 
 /// <summary>Treść zleconego makra (składa je serwer); agent dokłada do pierwszego polecenia hasło Mercalys.</summary>

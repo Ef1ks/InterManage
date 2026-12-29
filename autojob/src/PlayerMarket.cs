@@ -134,6 +134,14 @@ sealed partial class Player
 
     static string MarketMessageText(IntPtr hwnd) => Ahk.Left(Ahk.Collapse(Win.Title(hwnd) + ": " + Win.WindowText(hwnd)).Trim(), 400);
 
+    /// <summary>Program, który stoi na wierzchu zamiast Marketu, do opisu błędu.</summary>
+    static string MarketFront()
+    {
+        var front = Win.Foreground();
+        return front == IntPtr.Zero ? " Żadne okno nie było na wierzchu (ekran zablokowany albo rozłączony pulpit?)."
+            : " Na wierzchu było okno programu " + Win.ProcessName(front) + ".";
+    }
+
     /// <summary>Otwarte okna Marketu do opisu błędu, bez ich treści (mogą w niej być dane klientów).</summary>
     static string MarketWindows()
     {
@@ -142,7 +150,8 @@ sealed partial class Player
         {
             if (Ahk.Eq(Win.ClassName(hwnd), "SysShadow"))
                 continue;
-            names.Add("- " + (Win.Title(hwnd) == "" ? "(bez tytułu)" : Win.Title(hwnd)) + " [" + MarketFormId(hwnd) + "]");
+            names.Add("- " + (Win.Title(hwnd) == "" ? "(bez tytułu)" : Win.Title(hwnd)) + " [" + MarketFormId(hwnd) + "]"
+                + (Win.IsMinimized(hwnd) ? " (zminimalizowane)" : ""));
         }
         return names.Count == 0 ? "\nMarket nie ma otwartych okien." : "\nOtwarte okna Marketu:\n" + string.Join("\n", names);
     }
@@ -187,7 +196,7 @@ sealed partial class Player
         var busy = Win.List(MarketExe).Where(hwnd => hwnd != main && MarketFormId(hwnd) != "").ToList();
         if (busy.Count > 0)
             return "W Markecie jest otwarte inne okno, więc makro go nie rusza. Zamknij je i spróbuj ponownie." + MarketWindows();
-        return ActivateWindow(MarketMain, ref main, 15000) ? "" : "Okno Marketu nie stało się aktywne.";
+        return ActivateWindow(MarketMain, ref main, 15000) ? "" : "Okno Marketu nie stało się aktywne." + MarketFront() + MarketWindows();
     }
 
     /// <summary>Uruchamia albo przywraca Market i loguje się, gdy stoi na logowaniu (po starcie albo po wylogowaniu przez przerwę).</summary>
@@ -196,32 +205,44 @@ sealed partial class Player
         var started = false;
         if (Win.Find(MarketExe) == IntPtr.Zero)
         {
-            var path = App.Setting("MarketPath");
-            if (path == "" || !File.Exists(path))
-                path = MarketDefaultPath;
-            if (!File.Exists(path))
-                return "Market jest wyłączony, a na tym komputerze nie ma pliku " + path + ". Uruchom Market ręcznie.";
-            Notify("Uruchamiam Market…");
+            // Aktualizację Marketu uruchamia tylko skrót z pulpitu; sam program z folderu startuje w starej wersji.
+            var path = MarketShortcut();
+            if (path != "")
+                Notify("Uruchamiam Market skrótem z pulpitu…");
+            else
+            {
+                path = App.Setting("MarketPath");
+                if (path == "" || !File.Exists(path))
+                    path = MarketDefaultPath;
+                if (!File.Exists(path))
+                    return "Market jest wyłączony, a na pulpicie nie ma jego skrótu ani na dysku pliku " + path + ". Uruchom Market ręcznie.";
+                Notify("Uruchamiam Market bez aktualizacji, bo na pulpicie nie ma jego skrótu…");
+            }
             try { App.Launch(path); }
             catch (Exception error) { return "Nie udało się uruchomić Marketu (" + path + "): " + error.Message; }
             started = true;
         }
-        else
-        {
-            // Zminimalizowane okno nie pokazuje menu w dostępności Windows, więc najpierw wraca na ekran.
-            var window = Win.Find(MarketMain);
-            if (window != IntPtr.Zero && MarketForm(MarketLoginForm) == IntPtr.Zero)
-                ActivateWindow(MarketMain, ref window, 15000);
-        }
 
         var submitted = 0L; // hasło idzie tylko raz: kolejne złe próby mogłyby zablokować konto
         var readySince = 0L;
-        var deadline = Tick + (started ? 180000 : 60000);
+        var restores = 0;
+        var deadline = Tick + (started ? 900000 : 60000); // po starcie Market może najpierw pobierać aktualizację
         while (true)
         {
             var message = MarketMessage();
             if (message != "")
                 return message;
+            // Najpierw okno z paska zadań, dopiero potem hasło: panel logowania bywa schowany razem ze zminimalizowanym
+            // Marketem i wraca pusty po przywróceniu, a hasło wpisujemy tylko raz.
+            var shell = Win.Find(MarketMain);
+            if (Win.IsMinimized(shell) && restores < 5)
+            {
+                restores++;
+                readySince = 0;
+                Win.Restore(shell);
+                Pause(1500);
+                continue;
+            }
             if (MarketForm(MarketLoginForm) != IntPtr.Zero)
             {
                 readySince = 0;
@@ -236,6 +257,12 @@ sealed partial class Player
                 else if (Tick - submitted > 30000)
                     return "Market nie przyjął loginu albo hasła. Makro nie próbuje drugi raz." + MarketWindows();
             }
+            else if (Win.IsMinimized(shell))
+            {
+                // Zminimalizowane okno nie pokazuje menu w dostępności Windows.
+                readySince = 0;
+                Win.Activate(shell, 5000);
+            }
             else if (MarketReady() || submitted != 0 && MarketReportForms.Any(form => MarketForm(form) != IntPtr.Zero))
             {
                 // Tuż po starcie główne okno bywa widoczne, zanim pokaże się logowanie.
@@ -247,7 +274,8 @@ sealed partial class Player
             else
                 readySince = 0;
             if (Tick >= deadline)
-                return "Market nie pokazał menu „" + MarketReadyMenu + "”." + MarketWindows();
+                return "Market nie pokazał menu „" + MarketReadyMenu + "”."
+                    + (started ? " Sprawdź na komputerze, czy nie czeka okno aktualizacji." : "") + MarketWindows();
             Pause(300);
         }
 
@@ -256,6 +284,48 @@ sealed partial class Player
         if (running != "" && running != App.Setting("MarketPath"))
             App.SaveSetting("MarketPath", running);
         return "";
+    }
+
+    /// <summary>
+    /// Skrót Marketu z pulpitu użytkownika albo wspólnego; "" = nie ma. Otwieramy tylko skróty z „Market” albo „Forcom”
+    /// w nazwie. Skrót może prowadzić do programu aktualizacji, a nie do Forcom.Market.exe, więc wystarcza folder Marketu.
+    /// </summary>
+    static string MarketShortcut()
+    {
+        var found = new List<string>();
+        foreach (var desktop in new[] { Environment.SpecialFolder.DesktopDirectory, Environment.SpecialFolder.CommonDesktopDirectory })
+        {
+            try
+            {
+                found.AddRange(Directory.GetFiles(Environment.GetFolderPath(desktop), "*.lnk").Where(IsMarketShortcut));
+            }
+            catch (Exception error) when (error is IOException || error is UnauthorizedAccessException || error is ArgumentException) { }
+        }
+        // W folderze Marketu bywają też inne programy: pierwszy jest skrót, który nazywa się po prostu „Market”.
+        return found.OrderBy(path => MarketShortcutName.IsMatch(Path.GetFileNameWithoutExtension(path)) ? 0 : 1)
+            .ThenBy(path => Path.GetFileNameWithoutExtension(path).Length).FirstOrDefault() ?? "";
+    }
+
+    static readonly Regex MarketShortcutName = new Regex(@"^(forcom[ .]*)?market( ?3([.,]0)?)?( [-–] skrót)?$", RegexOptions.IgnoreCase);
+
+    static bool IsMarketShortcut(string path)
+    {
+        var name = Path.GetFileNameWithoutExtension(path);
+        if (!Ahk.Has(name, "market") && !Ahk.Has(name, "forcom"))
+            return false;
+        try
+        {
+            var data = File.ReadAllBytes(path);
+            // Nagłówek skrótu ma 76 bajtów, a atrybuty celu są od 24.: skrót do folderu nie uruchomi programu.
+            if (data.Length < 76 || (BitConverter.ToUInt32(data, 24) & (uint)FileAttributes.Directory) != 0)
+                return false;
+            // Ścieżki są w skrócie zwykłym tekstem albo w UTF-16, od parzystego lub nieparzystego bajtu.
+            return MarketShortcutName.IsMatch(name)
+                || new[] { Encoding.ASCII.GetString(data), Encoding.Unicode.GetString(data), Encoding.Unicode.GetString(data, 1, data.Length - 1) }
+                    .Any(text => Ahk.Has(text, @"\Market3\") || Ahk.Has(text, "Forcom.Market"));
+        }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
     }
 
     static bool MarketReady()
@@ -277,13 +347,41 @@ sealed partial class Player
         }, 15000, "Okno logowania Marketu nie ma pól loginu i hasła.", true);
         if (problem != "")
             return problem;
-        // Tekst wprost do pól, a nie klawiszami: hasło nie trafi do innego okna, które akurat wyskoczy.
-        Win.SetControlText(user, login);
-        Win.SetControlText(secret, password);
+        // Klawiszami i z wyjściem z pola, jak człowiek: hasło podstawione wprost do pola (do 1.49) Market odrzucał.
+        problem = MarketType(user, login, "loginu");
+        if (problem == "" && Win.ControlText(user) != login)
+            problem = "Nie udało się wpisać loginu w Markecie.";
+        if (problem == "")
+            problem = MarketType(secret, password, "hasła");
+        if (problem != "")
+            return problem;
         Pause(200);
-        if (Win.ControlText(user) != login)
-            return "Nie udało się wpisać loginu w Markecie.";
         Win.PressButton(accept);
+        return "";
+    }
+
+    /// <summary>
+    /// Czyści pole logowania, wpisuje tekst znak po znaku i wychodzi z pola Tabem. Przed każdym znakiem sprawdza, czy
+    /// logowanie jest dalej na wierzchu, żeby hasło nie trafiło do okna, które akurat wyskoczy.
+    /// </summary>
+    string MarketType(IntPtr control, string text, string what)
+    {
+        var form = MarketForm(MarketLoginForm);
+        if (form == IntPtr.Zero || !Win.Activate(form, 5000))
+            return "Okno logowania Marketu nie stało się aktywne." + MarketFront() + MarketWindows();
+        Win.FocusControl(control);
+        Pause(150);
+        if (!Win.IsActive(form))
+            return "Inne okno zasłoniło logowanie Marketu przy wpisywaniu " + what + ".";
+        Typing.Send("{End}+{Home}{Del}");
+        foreach (var c in text)
+        {
+            if (!Win.IsActive(form))
+                return "Inne okno zasłoniło logowanie Marketu przy wpisywaniu " + what + ".";
+            Typing.SendCharacter(c);
+        }
+        Typing.Send("{Tab}");
+        Pause(150);
         return "";
     }
 
@@ -303,7 +401,7 @@ sealed partial class Player
             }
             var main = Win.Find(MarketMain);
             if (main == IntPtr.Zero || !ActivateWindow(MarketMain, ref main, 15000))
-                return "Okno Marketu nie stało się aktywne." + MarketWindows();
+                return "Okno Marketu nie stało się aktywne." + MarketFront() + MarketWindows();
             var problem = MarketMouse(MarketMenuItem(main, menu), "menu „" + menu + "”");
             if (problem != "")
                 return problem;

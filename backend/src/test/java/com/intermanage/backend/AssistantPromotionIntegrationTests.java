@@ -297,6 +297,35 @@ class AssistantPromotionIntegrationTests {
                 Boolean.class, id)).isTrue();
     }
 
+    /** Cena zakupu na karcie: sama albo z ceną sprzedaży; zablokowane pole zostaje i widać to pod zleceniem. */
+    @Test
+    void purchasePriceChangesOnCardAndLockedFieldIsReported() throws Exception {
+        String reply = changePrice(owner, "{\"code\":\"5900000000001\",\"purchase_price\":6.5}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.answer.promoProposals", hasSize(1)))
+                .andExpect(jsonPath("$.answer.promoProposals[0].promotion.price").doesNotExist())
+                .andExpect(jsonPath("$.answer.promoProposals[0].promotion.newPurchasePrice").value(6.5))
+                .andReturn().getResponse().getContentAsString();
+        String proposal = JsonPath.read(reply, "$.answer.promoProposals[0].id");
+
+        create(owner, "[{\"code\":\"61462142\"}]", true).andExpect(status().isBadRequest());
+        String created = create(owner, "[{\"proposalId\":\"" + proposal + "\",\"code\":\"" + BUTTER
+                + "\",\"newPurchasePrice\":6.5}]", true).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String id = JsonPath.read(created, "$[0].id");
+        assertThat(macro(id)).contains("WEBIFENABLED|Mercalys|txmZ17_PABrut_TxtBox|", "txmZ17_PABrut_TxtBox|^a6,50{Tab}")
+                .doesNotContain("BanniereTarifVente_LnkAviso")
+                .containsSubsequence("WEBLABELS|", "WEBTILLS|");
+
+        jdbc.update("update agent_macro_jobs set status = 'DONE', finished_at = now(), result_message = ? "
+                + "where id = ?::uuid",
+                "Pominięto 61462142: ceny zakupu nie da się zmienić, pole na karcie jest zablokowane", jobOf(id));
+        conversation(owner, reply)
+                .andExpect(jsonPath("$.messages[1].promoProposals[0].request.status").value("DONE"))
+                .andExpect(jsonPath("$.messages[1].promoProposals[0].request.note",
+                        org.hamcrest.Matchers.containsString("pole na karcie jest zablokowane")));
+    }
+
     @Test
     void onlyManagerAndAboveSetPromotions() throws Exception {
         String items = "[{\"code\":\"61462142\",\"price\":11.54,\"dateTo\":\"" + end + "\"}]";

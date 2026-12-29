@@ -6212,6 +6212,8 @@ export type StoreAgent = {
   /** Wyłączony na jakiś czas: utrzymuje kontakt, ale nie dostaje plików, makr ani roli głównego agenta. */
   pausedAt: string | null
   pausedBy: string | null
+  /** Powolny komputer: makra czekają na nim dłużej. */
+  slow: boolean
 }
 
 /** Kolektor sklepu (StoreCollectorResponse); `pairCode` tylko w odpowiedzi, która go utworzyła. */
@@ -6319,27 +6321,58 @@ export type StoreInventory = {
   number: number
   name: string | null
   startedAt: string
+  /** Dzień zatrzymania stanów, RRRR-MM-DD. */
+  stockDate: string
+  /** Czas raportu, z którego są zatrzymane stany; puste, dopóki stany się zmieniają. */
+  stockFrozenAt: string | null
   closedAt: string | null
   closedBy: string | null
   createdAt: string
   createdBy: string | null
 }
 
-export type InventoryDetails = { inventory: StoreInventory; files: CollectorFile[] }
+export type InventoryDetails = {
+  inventory: StoreInventory
+  /** Raport, z którego są pokazywane stany; puste bez kartoteki. */
+  stockReportAt: string | null
+  files: CollectorFile[]
+}
 
 export type InventoryArticles = {
   items: {
     ean: string
     itm8: string | null
     name: string
-    /** Suma ze wszystkich wgranych list. */
-    quantity: number
+    nomenclature: string | null
+    /** Suma ze wszystkich wgranych list; puste = niepoliczony. */
+    counted: number | null
+    stock: number
+    /** Policzone minus stan, w jednostce Mercalys (sztuka z czteropaka to 0,25). */
+    difference: number
+    /** W cenie zakupu netto; puste bez ceny w kartotece. */
+    differenceValue: number | null
     parts: { fileId: string; quantity: number }[]
   }[]
   total: number
+  /** Wszystkie pasujące do filtrów, nie tylko wczytana część. */
+  summary: { shortCount: number; shortValue: number; overCount: number; overValue: number; netValue: number }
 }
 
-export type SupplierReturnStatus = 'NEW' | 'REPORTED' | 'IN_PROGRESS' | 'ACCEPTED' | 'CORRECTED' | 'REJECTED'
+/** Wynik rejonu albo rodziny; brak i nadwyżka tylko z policzonych. */
+export type InventoryNomenclature = {
+  code: string | null
+  name: string
+  counted: number
+  uncounted: number
+  uncountedValue: number
+  shortValue: number
+  overValue: number
+  netValue: number
+  families: InventoryNomenclature[]
+}
+
+export type SupplierReturnStatus =
+  'NEW' | 'REPORTED' | 'IN_PROGRESS' | 'ACCEPTED' | 'PARTIAL' | 'CORRECTED' | 'REJECTED'
 
 export type SupplierReturnDocument = {
   id: string
@@ -6381,9 +6414,50 @@ export type SupplierReturnSummary = {
 export type SupplierReturnDetails = {
   summary: SupplierReturnSummary
   items: CollectorListDetails
-  /** Które wiersze `items.rows` (od zera) są na każdym podpiętym bonie i na korekcie z KSeF (`id` dokumentu). */
-  matches: { id: string; rows: number[] }[]
+  /** Rozliczenie każdego wiersza `items.rows`. */
+  lines: SupplierReturnLineState[]
+  /** Zwrot rozliczają korekty z KSeF; fałsz = nie da się ich tu znaleźć, więc liczą się bony korekt. */
+  ksefRequired: boolean
+  /**
+   * Które wiersze `items.rows` (od zera) są na każdym podpiętym bonie i na korekcie z KSeF (`id` dokumentu).
+   * `readable`: fałsz = XML korekty nie jest jeszcze pobrany; `unlinkedPositions`: pozycje korekty spoza zwrotu.
+   */
+  matches: SupplierReturnMatch[]
   events: { kind: string; detail: string | null; createdAt: string; createdBy: string | null; automatic: boolean }[]
+}
+
+export type SupplierReturnMatch = {
+  id: string
+  rows: number[]
+  amounts: SupplierReturnRowAmount[]
+  readable: boolean
+  unlinkedPositions: number
+}
+
+/**
+ * Artykuł zwrotu: `quantity` do oddania (0 = nie oddajemy), `originalQuantity` z chwili utworzenia, `credited` na
+ * korektach z KSeF, `onNotes` na bonach korekt, `missing` ile jeszcze bez korekty.
+ */
+export type SupplierReturnLineState = {
+  id: string
+  quantity: number
+  originalQuantity: number
+  credited: number
+  onNotes: number
+  missing: number
+  settled: boolean
+}
+
+/** Pozycja korekty z KSeF: `quantity` oddana (puste: faktura jej nie podaje), `lineId` artykuł zwrotu, do którego trafia. */
+export type SupplierReturnPosition = {
+  key: string
+  name: string
+  code: string | null
+  quantity: number | null
+  price: number | null
+  lineId: string | null
+  manual: boolean
+  linkedQuantity: number | null
 }
 
 /** `rows`: wiersze zwrotu (od zera, jak `lines[].row`) na tym dokumencie; `attached`: już podpięty do zwrotu. */

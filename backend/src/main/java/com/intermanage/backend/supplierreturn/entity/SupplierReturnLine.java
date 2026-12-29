@@ -10,7 +10,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
-/** Artykuł zwrotu z ilością z chwili utworzenia listy. */
+/** Artykuł zwrotu: ilość do oddania (0 = nie oddajemy) i ta z chwili utworzenia listy. */
 @Entity
 @Table(name = "supplier_return_lines")
 public class SupplierReturnLine {
@@ -37,8 +37,11 @@ public class SupplierReturnLine {
     @Column(updatable = false)
     private String brand;
 
-    @Column(nullable = false, updatable = false, precision = 14, scale = 3)
+    @Column(nullable = false, precision = 14, scale = 3)
     private BigDecimal quantity;
+
+    @Column(name = "original_quantity", nullable = false, updatable = false, precision = 14, scale = 3)
+    private BigDecimal originalQuantity;
 
     protected SupplierReturnLine() {
     }
@@ -52,6 +55,24 @@ public class SupplierReturnLine {
         this.name = name;
         this.brand = brand;
         this.quantity = quantity;
+        this.originalQuantity = quantity;
+    }
+
+    public void setQuantity(BigDecimal quantity) {
+        this.quantity = quantity;
+    }
+
+    /** Artykuł nadal jest do oddania. */
+    public boolean active() {
+        return quantity.signum() > 0;
+    }
+
+    public UUID getId() {
+        return id;
+    }
+
+    public BigDecimal getOriginalQuantity() {
+        return originalQuantity;
     }
 
     public UUID getReturnId() {

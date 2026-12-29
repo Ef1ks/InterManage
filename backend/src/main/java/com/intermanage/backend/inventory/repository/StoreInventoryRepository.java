@@ -14,6 +14,7 @@ public interface StoreInventoryRepository extends JpaRepository<StoreInventory, 
 
     @Query("""
             select i from StoreInventory i left join fetch i.createdBy left join fetch i.closedBy
+            left join fetch i.snapshot
             where i.storeId = :storeId order by case when i.closedAt is null then 0 else 1 end, i.startedAt desc""")
     List<StoreInventory> findLatest(UUID storeId, Limit limit);
 

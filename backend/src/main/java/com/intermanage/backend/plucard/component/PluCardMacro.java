@@ -8,6 +8,7 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import com.intermanage.backend.agent.component.ArticleCard;
 import com.intermanage.backend.agent.component.PendingLabelsMacro;
 import com.intermanage.backend.common.component.MacroSteps;
 import com.intermanage.backend.importguide.component.ReportSaveMacro;
@@ -44,8 +45,6 @@ public final class PluCardMacro {
     /** Ostatni argument WEBREAD: odczytana wartość wraca z wynikiem makra (kod PLU; ostatni odczyt = kod artykułu). */
     private static final int REPORT = 1;
 
-    private static final String ARTICLE_TAB = "mnTp_ARTICLE";
-    private static final String ARTICLE_MENU = "mnTv_ARTICLE_ar-e001_FicheArticle";
     private static final String EAN_FIELD = "txtZ4_CodeEAN_TxtBox";
     private static final String ITM8_FIELD = "txtZ1_CodeITM_TxtBox";
     private static final String CARD_UNIT = "lstZ28_Unite_TxtBox";
@@ -179,11 +178,9 @@ public final class PluCardMacro {
     }
 
     private static List<String> open() {
-        return List.of(
-                ReportSaveMacro.OPEN_LINE,
-                web("WEBENSURE", ARTICLE_MENU, ARTICLE_TAB),
-                web("WEBCLICK", ARTICLE_MENU),
-                web("WEBWAIT", EAN_FIELD, "", PAGE_TIMEOUT_MS));
+        List<String> out = new ArrayList<>(List.of(ReportSaveMacro.OPEN_LINE));
+        out.addAll(ArticleCard.openEmpty());
+        return out;
     }
 
     /** Cały artykuł na otwartym ekranie karty, do pustej karty po ZER. ({@code suffix}: końcówka etykiet). */

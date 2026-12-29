@@ -2,7 +2,13 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 
 import { collectorFilesKey } from '@/features/collectors/files-api'
 import { api } from '@/lib/api'
-import type { AgentMacroJob, InventoryArticles, InventoryDetails, StoreInventory } from '@/lib/types'
+import type {
+  AgentMacroJob,
+  InventoryArticles,
+  InventoryDetails,
+  InventoryNomenclature,
+  StoreInventory,
+} from '@/lib/types'
 
 /*
  * Inwentura prowadzona w Mercalys. Należą do niej pliki inwentaryzacji wgrane od początku liczenia; każdy wchodzi do
@@ -36,20 +42,36 @@ export function useInventoryDetails(storeId: string, id: string) {
   })
 }
 
-export function useInventoryArticles(storeId: string, id: string, search: string) {
+/** `query`: filtry z `filterQuery`. */
+export function useInventoryArticles(storeId: string, id: string, query: string) {
   return useInfiniteQuery({
-    queryKey: [...inventoryKey(storeId), id, 'articles', search],
+    queryKey: [...inventoryKey(storeId), id, 'articles', query],
     queryFn: ({ pageParam }) =>
-      api<InventoryArticles>(
-        `${basePath(storeId)}/${id}/articles?search=${encodeURIComponent(search)}&offset=${pageParam}&limit=${PAGE}`,
-      ),
+      api<InventoryArticles>(`${basePath(storeId)}/${id}/articles?${query}&offset=${pageParam}&limit=${PAGE}`),
     initialPageParam: 0,
     getNextPageParam: (last, pages) => (pages.length * PAGE < last.total ? pages.length * PAGE : undefined),
     placeholderData: (previous) => previous,
   })
 }
 
-export type SaveInventory = { number: number; name: string; startedAt: string }
+export const inventoryPdfPath = (storeId: string, id: string, query: string) =>
+  `${basePath(storeId)}/${id}/articles/pdf?${query}`
+
+export function useInventoryNomenclatures(storeId: string, id: string) {
+  return useQuery({
+    queryKey: [...inventoryKey(storeId), id, 'nomenclatures'],
+    queryFn: () => api<InventoryNomenclature[]>(`${basePath(storeId)}/${id}/nomenclatures`),
+  })
+}
+
+/** Zatrzymuje stany na ostatnim raporcie, bez czekania na raport z wybranego dnia. */
+export function useFreezeStocks(storeId: string, id: string) {
+  return useMutation({
+    mutationFn: () => api<StoreInventory>(`${basePath(storeId)}/${id}/freeze`, { method: 'POST' }),
+  })
+}
+
+export type SaveInventory = { number: number; name: string; startedAt: string; stockDate: string }
 
 export function useSaveInventory(storeId: string, id?: string) {
   return useMutation({

@@ -132,6 +132,13 @@ export function useAgentPaused(storeId: string) {
   )
 }
 
+/** Powolny komputer (np. maszyna wirtualna): makra czekają na nim dłużej. */
+export function useAgentSlow(storeId: string) {
+  return useAgentMutation(storeId, ({ id, slow }: { id: string; slow: boolean }) =>
+    api<StoreAgents>(`/stores/${storeId}/agents/${id}/slow`, { method: 'PUT', json: { slow } }),
+  )
+}
+
 /** ID AnyDeska w grupach po trzy cyfry, jak w samym AnyDesku. */
 export const formatAnydeskId = (id: string) => id.replace(/(\d{3})(?=\d)/g, '$1 ')
 

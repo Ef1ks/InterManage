@@ -564,7 +564,7 @@ sealed partial class Player
                     calmSince = Tick;
                 if (hungSince != 0)
                 {
-                    UiTrace.Add("PDF: Acrobat znowu odpowiada po " + (Tick - hungSince) / 1000 + " s");
+                    UiTrace.Add("PDF: Acrobat znowu odpowiada po " + (Tick - hungSince) * Win.Slow / 1000 + " s");
                     hungSince = 0;
                     calmSince = Tick;
                 }
@@ -583,7 +583,7 @@ sealed partial class Player
                 }
                 if (Tick >= until)
                 {
-                    PdfHangNote = "nie odpowiada " + moment + " od " + (Tick - hungSince) / 1000 + " s";
+                    PdfHangNote = "nie odpowiada " + moment + " od " + (Tick - hungSince) * Win.Slow / 1000 + " s";
                     return false;
                 }
             }
@@ -781,7 +781,7 @@ sealed partial class Player
                 lastError = "Folder " + folder + ": " + e.Message;
             }
             if (Tick >= deadline)
-                return lastError != "" ? lastError : "W folderze " + folder + " nie pojawił się plik w ciągu " + Math.Round(timeoutMs / 1000.0) + " s.";
+                return lastError != "" ? lastError : "W folderze " + folder + " nie pojawił się plik w ciągu " + Math.Round(timeoutMs * (double)Win.Slow / 1000.0) + " s.";
             Pause(1000);
         }
     }
@@ -955,7 +955,7 @@ sealed partial class Player
                 }
             }
             if (Tick >= deadline)
-                return "Excel nie otworzył nowego skoroszytu w ciągu " + Math.Round(timeoutMs / 1000.0) + " s."
+                return "Excel nie otworzył nowego skoroszytu w ciągu " + Math.Round(timeoutMs * (double)Win.Slow / 1000.0) + " s."
                     + (LastExcelError != "" ? "\nOstatni błąd odczytu Excela: " + LastExcelError : "");
             Pause(500);
         }
@@ -1113,7 +1113,7 @@ sealed partial class Player
                 return Win.WaitClose(hwnd, 10000, Pause) ? "" : "PDF \"" + title + "\" się nie zamknął, zamknij go ręcznie.";
             }
             if (Tick >= deadline)
-                return "Nie otworzył się nowy PDF w ciągu " + Math.Round(timeoutMs / 1000.0) + " s.";
+                return "Nie otworzył się nowy PDF w ciągu " + Math.Round(timeoutMs * (double)Win.Slow / 1000.0) + " s.";
             Pause(300);
         }
     }
@@ -1144,7 +1144,7 @@ sealed partial class Player
             if (dialog != IntPtr.Zero)
                 break;
             if (Tick >= deadline)
-                return "Nie otworzyło się okno wyboru pliku w ciągu " + Math.Round(timeoutMs / 1000.0) + " s.";
+                return "Nie otworzyło się okno wyboru pliku w ciągu " + Math.Round(timeoutMs * (double)Win.Slow / 1000.0) + " s.";
             Pause(200);
         }
         var problem = TypePath(dialog, path, "okno wyboru pliku");
@@ -1211,7 +1211,7 @@ sealed partial class Player
             if (hwnd != IntPtr.Zero)
                 break;
             if (Tick >= deadline)
-                return "Nie otworzył się nowy PDF w ciągu " + Math.Round(timeoutMs / 1000.0) + " s.";
+                return "Nie otworzył się nowy PDF w ciągu " + Math.Round(timeoutMs * (double)Win.Slow / 1000.0) + " s.";
             Pause(500);
         }
         seen.Add(hwnd.ToInt64() + ":" + title);

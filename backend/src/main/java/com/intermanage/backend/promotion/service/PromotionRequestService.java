@@ -43,6 +43,7 @@ import com.intermanage.backend.nomenclature.service.NomenclatureMarginService;
 import com.intermanage.backend.produce.component.RegularPriceMacro;
 import com.intermanage.backend.product.repository.ProductRepository;
 import com.intermanage.backend.promotion.component.ArticleLookup;
+import com.intermanage.backend.promotion.component.PriceChangeMacro;
 import com.intermanage.backend.promotion.component.PromoEntryMacro;
 import com.intermanage.backend.promotion.dto.PromotionCreateRequest;
 import com.intermanage.backend.promotion.dto.PromotionDraft;
@@ -59,9 +60,9 @@ import com.intermanage.backend.store.service.StoreFileQueueService;
 /**
  * Promocje z asystenta AI („załóż promocję na te kody, cena …, do …”), od rangi Kierownik w górę. Jedno „Tak” zakłada
  * wszystkie artykuły jedną operacją w Mercalys (osobną na każdy początek) makrem {@link PromoEntryMacro}, tym samym co
- * promocje z kolektora. Zmiana ceny („zmień cenę na …”) to takie samo zlecenie bez daty końca, makrem ceny zwykłej
- * {@link RegularPriceMacro} (taryfa sprzedaży od dziś bez Promo, jak ceny zwykłe artykułów w promocji), z cenami na
- * kasy na końcu. Marża liczy się od ostatniego zakupu; poniżej wymaganej (jak we wprowadzaniu danych) serwer wymaga
+ * promocje z kolektora. Zmiana ceny („zmień cenę na …”, „zmień cenę zakupu na …”) to takie samo zlecenie bez daty
+ * końca, makrem {@link PriceChangeMacro} (cena zakupu na karcie, taryfa sprzedaży od dziś bez Promo), z oczekującymi
+ * etykietami i cenami na kasy na końcu. Marża liczy się od ostatniego zakupu; poniżej wymaganej (jak we wprowadzaniu danych) serwer wymaga
  * potwierdzenia. Po udanym makrze promocji jej cenówki idą do kolejki plików sklepu, a oczekujące etykiety (i ceny na
  * kasy po promocji) zleca {@code PendingLabelsMacroService}.
  */
@@ -123,7 +124,10 @@ public class PromotionRequestService {
     /** Artykuł, cena i okres sprawdzone z kartoteką, z marżą od ostatniego zakupu; nic nie zapisuje. */
     public PromotionDraft draft(UUID storeId, String code, BigDecimal price, LocalDate from, LocalDate to) {
         if (to == null) {
-            return priceDraft(storeId, code, price);
+            return priceDraft(storeId, code, price, null);
+        }
+        if (price == null) {
+            throw ApiException.badRequest("Podaj cenę promocji");
         }
         LocalDate today = LocalDate.now(StoreTime.ZONE);
         LocalDate later = from != null && from.isAfter(today) ? from : null;
@@ -142,26 +146,41 @@ public class PromotionRequestService {
         BigDecimal required = requiredMargin(storeId, article);
         return new PromotionDraft(article.itm8(), article.ean(), article.name(), article.brand(), price, later, to,
                 article.regularPrice(), purchase, article.lastPurchaseDate(), margin, required,
-                warning(price, positive(article.regularPrice()), margin, required));
+                warning(price, positive(article.regularPrice()), margin, required), null);
     }
 
     /**
-     * Zmiana ceny zwykłej od dziś (bez końca): ta sama kartoteka i marża co w promocji, bez ostrzeżenia o cenie
-     * wyższej od obecnej; ta sama cena co obecna to błąd.
+     * Zmiana ceny zwykłej od dziś (bez końca), ceny zakupu netto na karcie albo obu ({@code null} = bez zmiany): ta sama
+     * kartoteka i marża co w promocji, bez ostrzeżenia o cenie wyższej od obecnej. Marża liczy się od nowej ceny zakupu,
+     * a przy samej cenie zakupu od obecnej ceny sprzedaży. Ta sama cena sprzedaży co obecna bez ceny zakupu to błąd.
      */
-    private PromotionDraft priceDraft(UUID storeId, String code, BigDecimal price) {
-        checkPrice(price, "sprzedaży");
+    public PromotionDraft priceDraft(UUID storeId, String code, BigDecimal price, BigDecimal newPurchasePrice) {
+        if (price == null && newPurchasePrice == null) {
+            throw ApiException.badRequest("Podaj nową cenę sprzedaży albo zakupu");
+        }
+        if (price != null) {
+            checkPrice(price, "sprzedaży");
+        }
+        if (newPurchasePrice != null) {
+            checkPrice(newPurchasePrice, "zakupu");
+        }
         PromotionSetupArticle article = article(storeId, code);
         BigDecimal current = positive(article.regularPrice());
-        if (current != null && current.compareTo(price) == 0) {
-            throw ApiException.conflict("Artykuł " + article.name() + " już kosztuje " + money(price) + " zł");
+        BigDecimal changed = price;
+        if (price != null && current != null && current.compareTo(price) == 0) {
+            if (newPurchasePrice == null) {
+                throw ApiException.conflict("Artykuł " + article.name() + " już kosztuje " + money(price) + " zł");
+            }
+            changed = null;
         }
-        BigDecimal purchase = positive(article.lastPurchasePrice());
-        BigDecimal margin = margin(article, price, purchase);
+        BigDecimal lastPurchase = positive(article.lastPurchasePrice());
+        BigDecimal sale = changed == null ? current : changed;
+        BigDecimal margin = sale == null ? null
+                : margin(article, sale, newPurchasePrice == null ? lastPurchase : newPurchasePrice);
         BigDecimal required = requiredMargin(storeId, article);
-        return new PromotionDraft(article.itm8(), article.ean(), article.name(), article.brand(), price, null, null,
-                article.regularPrice(), purchase, article.lastPurchaseDate(), margin, required,
-                warning(price, null, margin, required));
+        return new PromotionDraft(article.itm8(), article.ean(), article.name(), article.brand(), changed, null, null,
+                article.regularPrice(), lastPurchase, article.lastPurchaseDate(), margin, required,
+                warning(sale, null, margin, required), newPurchasePrice);
     }
 
     private static void checkPrice(BigDecimal price, String what) {
@@ -224,7 +243,9 @@ public class PromotionRequestService {
             Map<LocalDate, List<Approved>> byStart = new TreeMap<>();
             List<Approved> priceChanges = new ArrayList<>();
             for (PromotionCreateRequest.Item item : body.items()) {
-                PromotionDraft draft = draft(storeId, item.code(), item.price(), item.dateFrom(), item.dateTo());
+                PromotionDraft draft = item.dateTo() == null
+                        ? priceDraft(storeId, item.code(), item.price(), item.newPurchasePrice())
+                        : draft(storeId, item.code(), item.price(), item.dateFrom(), item.dateTo());
                 if (draft.warning() != null && !body.confirmed()) {
                     throw ApiException.conflict(question(draft));
                 }
@@ -272,12 +293,13 @@ public class PromotionRequestService {
 
     private static String question(PromotionDraft draft) {
         return switch (draft.warning()) {
-            case LOW_MARGIN -> "Marża " + draft.name() + " od ostatniego zakupu to "
+            case LOW_MARGIN -> "Marża " + draft.name()
+                    + (draft.newPurchasePrice() == null ? " od ostatniego zakupu to " : " od nowej ceny zakupu to ")
                     + percent(draft.marginPercent())
                     + (draft.requiredMargin() == null ? "" : ", a wymagana " + percent(draft.requiredMargin()))
                     + ". Potwierdź, że cena jest dobra";
-            case UNKNOWN_MARGIN -> "Nie znamy ceny zakupu " + draft.name()
-                    + ", więc marży nie da się policzyć. Potwierdź, że cena jest dobra";
+            case UNKNOWN_MARGIN -> "Nie znamy ceny " + (draft.newPurchasePrice() == null ? "zakupu " : "sprzedaży albo stawki VAT ")
+                    + draft.name() + ", więc marży nie da się policzyć. Potwierdź, że cena jest dobra";
             case NOT_CHEAPER -> "Cena promocji " + draft.name()
                     + " nie jest niższa od zwykłej. Potwierdź, że cena jest dobra";
         };
@@ -338,22 +360,23 @@ public class PromotionRequestService {
     }
 
     /**
-     * Zmiana ceny: taryfa sprzedaży od dnia makra bez Promo i bez końca, ceny na kasy na końcu. Ponowienie robi wszystko
-     * od nowa (taryfa z tą datą już jest = Mercalys pyta o zachowanie wpisu, makro odpowiada Tak).
+     * Zmiana cen: cena zakupu na karcie, taryfa sprzedaży od dnia makra bez Promo i bez końca, na końcu oczekujące
+     * etykiety i ceny na kasy. Ponowienie robi wszystko od nowa (cena zakupu już zmieniona zostaje, a taryfa z tą datą =
+     * Mercalys pyta o zachowanie wpisu, makro odpowiada Tak).
      */
     private void startPriceChange(UUID storeId, PromotionRequest request, UUID userId) {
         List<PromotionRequestLine> found = lines.findByRequestIdOrderByPosition(request.getId());
         Map<String, PromotionSetupArticle> catalog = catalog(storeId, found);
-        List<RegularPriceMacro.Item> items = found.stream().map(line -> {
+        List<PriceChangeMacro.Item> items = found.stream().map(line -> {
             PromotionSetupArticle article = catalog.get(key(line.getItm8()));
-            return new RegularPriceMacro.Item(article != null && article.ean() != null ? article.ean() : line.getEan(),
-                    line.getItm8(), line.getPrice(),
-                    article == null ? null : RegularPriceMacro.vatCode(article.vatPercent()), true);
+            return new PriceChangeMacro.Item(article != null && article.ean() != null ? article.ean() : line.getEan(),
+                    line.getItm8(), line.getName(), line.getPrice(), line.getNewPurchasePrice(),
+                    article == null ? null : RegularPriceMacro.vatCode(article.vatPercent()));
         }).toList();
         String title = items.size() == 1 ? "Zmiana ceny z asystenta: " + found.getFirst().getName()
                 : "Zmiany cen z asystenta (" + items.size() + " art.)";
         request.sent(macros.regularPrices(storeId, title,
-                RegularPriceMacro.build(items, LocalDate.now(StoreTime.ZONE)), items.size(), userId).id());
+                PriceChangeMacro.build(items, LocalDate.now(StoreTime.ZONE)), items.size(), userId).id());
         requests.flush();
     }
 
@@ -464,7 +487,21 @@ public class PromotionRequestService {
                     : job != null && job.message() != null && !job.message().isBlank() ? job.message()
                             : "Makro nie skończyło (protokół w Agencie sklepu)";
         }
-        return mapper.toResponse(request, status, failure, lines.countByRequestId(request.getId()), job);
+        return mapper.toResponse(request, status, failure, lines.countByRequestId(request.getId()), job,
+                request.isPriceChange() && status.equals("DONE") ? note(request, job) : null);
+    }
+
+    /** Czego udane makro zmiany cen nie zmieniło, np. „GALART: ceny zakupu nie da się zmienić, pole … zablokowane”. */
+    private String note(PromotionRequest request, AgentMacroApi.Job job) {
+        Map<String, String> skipped = PriceChangeMacro.skipped(job == null ? null : job.message());
+        if (skipped.isEmpty()) {
+            return null;
+        }
+        return lines.findByRequestIdOrderByPosition(request.getId()).stream()
+                .filter(line -> skipped.containsKey(key(line.getItm8())))
+                .map(line -> (line.getName() == null ? line.getEan() : line.getName()) + ": "
+                        + skipped.get(key(line.getItm8())) + ".")
+                .collect(Collectors.joining(" "));
     }
 
     private static String status(PromotionRequest request, AgentMacroApi.Job job) {
@@ -511,7 +548,7 @@ public class PromotionRequestService {
 
     private void queueLabels(UUID jobId) {
         PromotionRequest request = requests.findByMacroJobId(jobId).orElse(null);
-        // Po zmianie ceny cenówki to oczekujące etykiety (PendingLabelsMacroService), bez pliku promocji.
+        // Po zmianie ceny cenówki to oczekujące etykiety z tego samego makra, bez pliku promocji.
         if (request == null || request.isPriceChange() || request.getLabelsFileId() != null) {
             return;
         }

@@ -463,10 +463,17 @@ public class AssistantService {
             PromotionDraft promotion = proposal.promotion();
             String margin = promotion.marginPercent() == null ? "nieznana" : promotion.marginPercent() + "%";
             if (promotion.dateTo() == null) {
-                text.append("\n[Pokazana propozycja: zmiana ceny %s, ITM8 %s, z %s na %s zł od dziś, marża %s; %s]"
-                        .formatted(promotion.name(), promotion.itm8(),
-                                promotion.regularPrice() == null ? "nieznanej" : promotion.regularPrice() + " zł",
-                                promotion.price(), margin, state(proposal.request(), answered)));
+                String change = promotion.price() == null ? "" : ", cena sprzedaży z %s na %s zł od dziś".formatted(
+                        promotion.regularPrice() == null ? "nieznanej" : promotion.regularPrice() + " zł",
+                        promotion.price());
+                if (promotion.newPurchasePrice() != null) {
+                    change += ", cena zakupu na karcie na " + promotion.newPurchasePrice() + " zł netto";
+                }
+                String note = proposal.request() == null || proposal.request().note() == null ? ""
+                        : "; niezmienione: " + proposal.request().note();
+                text.append("\n[Pokazana propozycja: zmiana ceny %s, ITM8 %s%s, marża %s; %s%s]".formatted(
+                        promotion.name(), promotion.itm8(), change, margin, state(proposal.request(), answered),
+                        note));
                 continue;
             }
             text.append("\n[Pokazana propozycja: promocja %s, ITM8 %s, cena %s zł od %s do %s, marża %s; %s]".formatted(
@@ -983,6 +990,10 @@ public class AssistantService {
                 Gdy osoba poda datę końca („do piątku”), to promocja. Podwyżkę lub obniżkę w procentach albo o kwotę \
                 przelicz z ceny obecnej i zaokrąglij do grosza; bez ceny dopytaj. Przy warning napisz krótko marżę; \
                 „na pewno?” zapyta aplikacja. Zmienia ją osoba przyciskiem, więc nie pisz, że cena jest zmieniona.
+                - „Zmień cenę zakupu”, „popraw cenę zakupu na karcie”: też propose_price_changes, z purchase_price \
+                (netto); samą cenę zakupu podaj bez price. Gdy osoba podaje cenę zakupu brutto, przelicz ją na netto \
+                stawką VAT artykułu. Samo „zmień cenę” to cena sprzedaży. Na części kart pole ceny zakupu jest zablokowane: \
+                wtedy makro zostawi ją bez zmian i pokaże to pod zleceniem, więc nie obiecuj, że na pewno się zmieni.
                 - „Czyta się na sztuki zamiast na kg” (albo odwrotnie), „nie nabija wagi”, „kasa nie przyjmuje”, \
                 „nie przechodzi przez kasę”, „VAT 0” przy artykule, który JEST w kartotece: wywołaj propose_sale_fix \
                 ze wszystkimi artykułami naraz. sold_by = jak towar ma się sprzedawać według osoby („na szt zamiast \

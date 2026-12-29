@@ -99,6 +99,14 @@ public class StoreAgentController {
         return service.setPaused(storeId, agentId, Boolean.TRUE.equals(body.get("paused")), principal.getId());
     }
 
+    /** Powolny komputer (np. maszyna wirtualna): makra czekają na nim dłużej na okna, strony i pliki. */
+    @PutMapping("/{agentId}/slow")
+    @PreAuthorize(EDIT)
+    public StoreAgentsResponse slow(@PathVariable UUID storeId, @PathVariable UUID agentId,
+            @RequestBody Map<String, Boolean> body) {
+        return service.setSlow(storeId, agentId, Boolean.TRUE.equals(body.get("slow")));
+    }
+
     /**
      * „Połącz zdalnie”: komputer sklepu uruchamia IntermanageDesk (przez AutoJob), a odpowiedź daje jego ID. Tylko
      * edycja agentów, bo to dostęp do ekranu komputera w sklepie.

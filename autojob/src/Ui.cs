@@ -417,7 +417,7 @@ sealed class UiNode : IPageObject
 
     public static void WaitAfterInput()
     {
-        var left = LastInput.IsRunning ? AfterInputMs - (int)LastInput.ElapsedMilliseconds : 0;
+        var left = LastInput.IsRunning ? AfterInputMs * Win.Slow - (int)LastInput.ElapsedMilliseconds : 0;
         LastInput.Reset();
         if (left > 0)
             Thread.Sleep(left);
@@ -548,7 +548,7 @@ sealed class UiNode : IPageObject
         list.Expand();
         try
         {
-            for (var i = 0; i < 20; i++)
+            for (var i = 0; i < 20 * Win.Slow; i++)
             {
                 Thread.Sleep(50);
                 var option = element.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem))
@@ -573,7 +573,7 @@ sealed class UiNode : IPageObject
             catch (InvalidOperationException) { }
             catch (ElementNotAvailableException) { }
         }
-        for (var i = 0; i < 20 && CurrentValue() != value; i++)
+        for (var i = 0; i < 20 * Win.Slow && CurrentValue() != value; i++)
             Thread.Sleep(50);
     }
 
@@ -599,7 +599,7 @@ sealed class UiNode : IPageObject
         try
         {
             var before = -1;
-            for (var i = 0; i < 30 && (names.Count == 0 || names.Count != before); i++)
+            for (var i = 0; i < 30 * Win.Slow && (names.Count == 0 || names.Count != before); i++)
             {
                 before = names.Count;
                 Thread.Sleep(100);
@@ -656,7 +656,7 @@ sealed class UiNode : IPageObject
         try { arrow.Click(); }
         catch (InvalidOperationException) { arrow.MouseClick(); }
         var rows = new List<string>();
-        for (var i = 0; i < 20; i++)
+        for (var i = 0; i < 20 * Win.Slow; i++)
         {
             pause(400);
             var now = NewRows(ProgramPages(window), before, field.Id);
@@ -709,7 +709,7 @@ sealed class UiNode : IPageObject
             throw new InvalidOperationException("Pola nie da się wypełnić: " + Describe());
         ((ValuePattern)pattern).SetValue(value);
         // Wartość idzie do strony w tle; wywołujący od razu sprawdza, czy pole ją przyjęło.
-        for (var i = 0; i < 20 && CurrentValue() != value; i++)
+        for (var i = 0; i < 20 * Win.Slow && CurrentValue() != value; i++)
             Thread.Sleep(50);
     }
 
@@ -717,6 +717,16 @@ sealed class UiNode : IPageObject
     {
         try { return element.TryGetCurrentPattern(ValuePattern.Pattern, out var pattern) ? ((ValuePattern)pattern).Current.Value : ""; }
         catch (ElementNotAvailableException) { return ""; }
+    }
+
+    /// <summary>Pole tylko do odczytu: dostępność ma to osobno od wyłączonego.</summary>
+    bool ReadOnly
+    {
+        get
+        {
+            try { return element.TryGetCurrentPattern(ValuePattern.Pattern, out var pattern) && ((ValuePattern)pattern).Current.IsReadOnly; }
+            catch (ElementNotAvailableException) { return false; }
+        }
     }
 
     bool valueChanged;
@@ -739,6 +749,7 @@ sealed class UiNode : IPageObject
             case "title": return Cached(AutomationElement.HelpTextProperty) as string ?? "";
             case "checked": return Checked;
             case "disabled": return !(Cached(AutomationElement.IsEnabledProperty) is true);
+            case "readOnly": return ReadOnly;
             case "parentElement":
             case "parentNode": return parent;
             case "cells": return new UiList(children.Where(child => child.IsContainer));
@@ -879,7 +890,7 @@ sealed class UiNode : IPageObject
                     Typing.Send(text == "" ? "^a{Del}" : "^a");
                 Typing.SendText(text);
             }
-            for (var i = 0; i < 20; i++)
+            for (var i = 0; i < 20 * Win.Slow; i++)
             {
                 shown = CurrentValue();
                 if (same(shown, text))

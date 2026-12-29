@@ -45,12 +45,34 @@ public final class SupplierReturnDtos {
 
     /**
      * Które artykuły zwrotu są na podpiętym dokumencie (bonie albo korekcie z KSeF): {@code rows} to numery wierszy
-     * {@code items.rows} od zera. Pusta lista przy korekcie z KSeF bez XML-a.
+     * {@code items.rows} od zera, {@code amounts} ich ilości i ceny. {@code readable} = fałsz: korekta z KSeF bez
+     * pobranego XML-a. {@code unlinkedPositions}: pozycje korekty z KSeF, które oddają towar, a nie pasują do żadnego
+     * artykułu zwrotu.
      */
-    public record DocumentMatch(UUID id, List<Integer> rows) {
+    public record DocumentMatch(UUID id, List<Integer> rows, List<RowAmount> amounts, boolean readable,
+            int unlinkedPositions) {
     }
 
-    public record Details(Summary summary, CollectorListDetails items, List<DocumentMatch> matches, List<Event> events) {
+    /**
+     * Rozliczenie artykułu zwrotu, w kolejności {@code items.rows}: {@code quantity} do oddania (0 = nie oddajemy),
+     * {@code originalQuantity} z chwili utworzenia, {@code credited} na korektach z KSeF, {@code onNotes} na bonach
+     * korekt, {@code missing} ile jeszcze bez korekty.
+     */
+    public record LineState(UUID id, BigDecimal quantity, BigDecimal originalQuantity, BigDecimal credited,
+            BigDecimal onNotes, BigDecimal missing, boolean settled) {
+    }
+
+    /** {@code ksefRequired}: zwrot rozliczają korekty z KSeF; fałsz = nie da się ich tu znaleźć, liczą się bony. */
+    public record Details(Summary summary, CollectorListDetails items, List<LineState> lines, boolean ksefRequired,
+            List<DocumentMatch> matches, List<Event> events) {
+    }
+
+    /**
+     * Pozycja podpiętej korekty z KSeF: {@code quantity} oddana (puste: faktura jej nie podaje), {@code lineId} artykuł
+     * zwrotu, do którego trafia (po kodzie albo {@code manual}), {@code linkedQuantity} ilość wpisana ręcznie.
+     */
+    public record InvoicePosition(String key, String name, String code, BigDecimal quantity, BigDecimal price,
+            UUID lineId, boolean manual, BigDecimal linkedQuantity) {
     }
 
     /**
@@ -94,6 +116,13 @@ public final class SupplierReturnDtos {
     }
 
     public record StatusRequest(@NotNull SupplierReturnStatus status, @Size(max = 300) String comment) {
+    }
+
+    public record QuantityRequest(@NotNull BigDecimal quantity) {
+    }
+
+    /** Połączenie pozycji korekty z artykułem; puste {@code lineId} je zdejmuje, pusta ilość = z korekty. */
+    public record PositionRequest(@NotNull String key, UUID lineId, BigDecimal quantity) {
     }
 
     public record SupplierRequest(UUID supplierId) {

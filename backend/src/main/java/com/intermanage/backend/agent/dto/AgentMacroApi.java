@@ -80,8 +80,12 @@ public final class AgentMacroApi {
         }
     }
 
-    /** {@code holdOnInput}: ruch myszy albo klawiatury zaczyna odliczanie od nowa (agent od 1.11.0). */
-    public record Offer(UUID id, String title, String requestedBy, int countdownSeconds, boolean holdOnInput) {
+    /**
+     * {@code holdOnInput}: ruch myszy albo klawiatury zaczyna odliczanie od nowa (agent od 1.11.0). {@code ignoreLock}: makro
+     * rusza też przy zablokowanym ekranie (powolny komputer, agent od 1.23.0).
+     */
+    public record Offer(UUID id, String title, String requestedBy, int countdownSeconds, boolean holdOnInput,
+            boolean ignoreLock) {
     }
 
     /**

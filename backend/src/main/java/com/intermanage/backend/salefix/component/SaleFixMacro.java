@@ -9,6 +9,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
+import com.intermanage.backend.agent.component.ArticleCard;
 import com.intermanage.backend.agent.component.PendingLabelsMacro;
 import com.intermanage.backend.common.component.MacroSteps;
 import com.intermanage.backend.importguide.component.ReportSaveMacro;
@@ -47,8 +48,6 @@ public final class SaleFixMacro {
     private static final int OPTIONAL_DIALOG_MS = 3_000;
 
     // Karta Artykułu (ar-e001).
-    private static final String ARTICLE_TAB = "mnTp_ARTICLE";
-    private static final String ARTICLE_MENU = "mnTv_ARTICLE_ar-e001_FicheArticle";
     private static final String CARD_EAN = "txtZ4_CodeEAN_TxtBox";
     private static final String CARD_ITM8 = "txtZ1_CodeITM_TxtBox";
     private static final String CARD_NAME = "txtZ6_Libelle_TxtBox";
@@ -140,9 +139,7 @@ public final class SaleFixMacro {
         List<String> out = new ArrayList<>();
         out.add("# Naprawa kart artykułów: " + items.size());
         out.add(ReportSaveMacro.OPEN_LINE);
-        out.add(web("WEBENSURE", ARTICLE_MENU, ARTICLE_TAB));
-        out.add(web("WEBCLICK", ARTICLE_MENU));
-        out.add("SLEEP|" + AFTER_CONFIRM_MS);
+        out.addAll(ArticleCard.openEmpty());
         // Przed krokami, więc wznowione makro też zna numer.
         out.addAll(pieceUnit(pieces));
         for (int index = 0; index < items.size(); index++) {

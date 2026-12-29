@@ -18,7 +18,8 @@ import jakarta.persistence.Table;
 
 /**
  * Korekta z KSeF podpięta do zwrotu. Zwrot może mieć ich kilka (dostawca rozlicza go kilkoma fakturami korygującymi).
- * Odpięcie usuwa powiązanie; zostaje po nim wpis w historii zwrotu, z którego da się je przywrócić.
+ * Odpięcie to znacznik:
+ * odpiętego automat nie podpina z powrotem, a ponowne podpięcie go zdejmuje.
  */
 @Entity
 @Table(name = "supplier_return_invoices")
@@ -36,11 +37,18 @@ public class SupplierReturnInvoice {
     private KsefInvoice invoice;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "created_by", updatable = false)
+    @JoinColumn(name = "created_by")
     private AppUser createdBy;
 
-    @Column(name = "created_at", nullable = false, updatable = false)
+    @Column(name = "created_at", nullable = false)
     private Instant createdAt;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "removed_by")
+    private AppUser removedBy;
+
+    @Column(name = "removed_at")
+    private Instant removedAt;
 
     protected SupplierReturnInvoice() {
     }
@@ -50,6 +58,19 @@ public class SupplierReturnInvoice {
         this.invoice = invoice;
         this.createdBy = createdBy;
         this.createdAt = Instant.now();
+    }
+
+    public void remove(AppUser by) {
+        removedAt = Instant.now();
+        removedBy = by;
+    }
+
+    /** Podpięcie z powrotem odpiętego: na końcu listy, od osoby, która podpina teraz. */
+    public void restore(AppUser by) {
+        removedAt = null;
+        removedBy = null;
+        createdBy = by;
+        createdAt = Instant.now();
     }
 
     public UUID getId() {

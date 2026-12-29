@@ -285,17 +285,32 @@ class AgentMacroIntegrationTests {
         resume(job).andExpect(status().isConflict());
     }
 
-    /** Inwentaryzacja zostawia otwartą historię: wychodzi z niej tylko następne makro na tym samym komputerze. */
+    /** Inwentaryzacja zostawia otwartą historię: wychodzi z niej każde następne makro na swoim początku. */
     @Test
-    void macroAfterInventoryLeavesOpenHistoryFirst() throws Exception {
+    void everyMacroButInventoryLeavesOpenHistoryFirst() throws Exception {
         String deliveryId = uploadDelivery();
         String kasa = addAgent("Kasa");
-        String first = startedCollect(kasa, deliveryId);
-        assertThat(first).doesNotContain("mnTp_ARTICLE\r\nSLEEP|1500");
-        jdbc.update("update agent_macro_jobs set kind = 'INVENTORY_LOAD' where store_id = ?::uuid", storeId);
-        assertThat(startedCollect(kasa, deliveryId)).contains("WINOPEN|Mercalys ahk_exe Mercalys.exe\r\n"
-                + "WEBIFSEEN|Mercalys|mnTp_ARTICLE|historia-zamknieta|5000\r\nWEBCLICK|Mercalys|mnTp_ARTICLE\r\n");
-        assertThat(startedCollect(kasa, deliveryId)).isEqualTo(first);
+        String leave = "WINOPEN|Mercalys ahk_exe Mercalys.exe\r\n"
+                + "WEBIFSEEN|Mercalys|mnTp_ARTICLE|historia-zamknieta|5000\r\nWEBCLICK|Mercalys|mnTp_ARTICLE\r\n";
+        // Bez względu na poprzednie makro: serwer nie wie o makrach ze schowka (29.12.2026: „Zamknij faktury”).
+        assertThat(startedCollect(kasa, deliveryId)).contains(leave);
+        assertThat(startedCollect(kasa, deliveryId)).contains(leave);
+        // Aktualizacja danych, którą agent robi sam przy starcie komputera, idzie poza kolejką.
+        agentPost(kasa, "/report-macro", "{\"kinds\":[],\"automatic\":false}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.macro").value(org.hamcrest.Matchers.containsString(leave)));
+    }
+
+    /** Następna lista rusza od otwartej historii, więc inwentaryzacja z niej nie wychodzi. */
+    @Test
+    void inventoryStaysInOpenHistory() throws Exception {
+        String deliveryId = uploadDelivery();
+        String kasa = addAgent("Kasa");
+        poll(kasa, 900, false, true);
+        String job = JsonPath.read(collect(deliveryId).andReturn().getResponse().getContentAsString(), "$.id");
+        jdbc.update("update agent_macro_jobs set kind = 'INVENTORY_LOAD' where id = ?::uuid", job);
+        agentPost(kasa, "/macro-jobs/" + job + "/start", "").andExpect(status().isOk())
+                .andExpect(jsonPath("$.macro").value(org.hamcrest.Matchers.not(
+                        org.hamcrest.Matchers.containsString("historia-zamknieta"))));
     }
 
     /** Treść „Zbierz brakujące ITM8” wydana komputerowi; makro kończy się od razu. */
@@ -2179,6 +2194,57 @@ class AgentMacroIntegrationTests {
         mvc.perform(get(base() + "/" + second).cookie(owner))
                 .andExpect(jsonPath("$.status").value("OFFERED"))
                 .andExpect(jsonPath("$.computer").value("Biuro"));
+    }
+
+    /** Makra na powolnym komputerze mają dłuższe limity: w odtwarzaczu ({@code #SLOW}) i na serwerze. */
+    @Test
+    void slowComputerGetsLongerLimits() throws Exception {
+        String deliveryId = uploadDelivery();
+        String kasa = addAgent("Kasa");
+        poll(kasa, 900, false, true);
+        setSlow(agentId("Kasa"), true);
+        String slow = JsonPath.read(collect(deliveryId).andReturn().getResponse().getContentAsString(), "$.id");
+        agentPost(kasa, "/macro-jobs/" + slow + "/start", "").andExpect(status().isOk())
+                .andExpect(jsonPath("$.macro").value(org.hamcrest.Matchers.endsWith("\n#SLOW|3\r\n")))
+                .andExpect(jsonPath("$.timeoutMinutes").value(240));
+        agentPost(kasa, "/macro-jobs/" + slow + "/finish", "{\"ok\":true}").andExpect(status().is2xxSuccessful());
+
+        setSlow(agentId("Kasa"), false);
+        poll(kasa, 900, false, true);
+        String usual = JsonPath.read(collect(deliveryId).andReturn().getResponse().getContentAsString(), "$.id");
+        agentPost(kasa, "/macro-jobs/" + usual + "/start", "").andExpect(status().isOk())
+                .andExpect(jsonPath("$.macro").value(org.hamcrest.Matchers.not(
+                        org.hamcrest.Matchers.containsString("#SLOW"))))
+                .andExpect(jsonPath("$.timeoutMinutes").value(120));
+    }
+
+    /** Powolny komputer dostaje makro mimo zgłoszonej blokady ekranu, ale dopiero z ARetilo, które jej nie sprawdza. */
+    @Test
+    void slowComputerRunsMacrosWithLockedScreen() throws Exception {
+        String deliveryId = uploadDelivery();
+        String zdalny = addAgent("Zdalny");
+        String id = agentId("Zdalny");
+        setSlow(id, true);
+        jdbc.update("update store_agents set last_version = '1.22.0' where id = ?::uuid", id);
+        poll(zdalny, 900, true, true);
+        String job = JsonPath.read(collect(deliveryId).andExpect(jsonPath("$.status").value("QUEUED"))
+                .andReturn().getResponse().getContentAsString(), "$.id");
+
+        jdbc.update("update store_agents set last_version = '1.23.0' where id = ?::uuid", id);
+        poll(zdalny, 900, true, true).andExpect(jsonPath("$.offer.id").value(job))
+                .andExpect(jsonPath("$.offer.ignoreLock").value(true));
+        cancel(job);
+
+        // Zwykły komputer z zablokowanym ekranem dalej makra nie dostaje.
+        setSlow(id, false);
+        poll(zdalny, 900, true, true);
+        collect(deliveryId).andExpect(jsonPath("$.status").value("QUEUED"));
+    }
+
+    private void setSlow(String agentId, boolean slow) throws Exception {
+        mvc.perform(put("/api/stores/" + storeId + "/agents/" + agentId + "/slow").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"slow\":" + slow + "}"))
+                .andExpect(status().isOk());
     }
 
     private void setPaused(String agentId, boolean paused) throws Exception {

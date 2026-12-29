@@ -833,7 +833,7 @@ namespace Intermanage.Collector
             pendingArticle = article;
             scaleCode = match.ScaleCode;
             editedLine = null;
-            if (Settings.OnePerScan)
+            if (OnePerScan)
             {
                 AddOnScan();
                 return;
@@ -926,8 +926,9 @@ namespace Intermanage.Collector
         private void AskUnit(bool pieces)
         {
             int size = pendingArticle.Multipack;
-            unit.Show(new string[] { "Sztuki", size + "-paki" }, new string[] {
-                size + " szt. = 1 na liście", "1 wielopak = 1 na liście" });
+            unit.Ask("CO LICZYSZ?", pendingArticle.Name, OnListText(pending, pendingArticle));
+            unit.Show(new string[] { "Pojedyncze sztuki", "Całe " + size + "-paki" }, new string[] {
+                "każda sztuka osobno", "1 paczka = " + size + " szt." });
             unit.Select(pieces ? 0 : 1);
             ShowView(unit);
         }
@@ -966,8 +967,23 @@ namespace Intermanage.Collector
                 : Theme.QuantityText(Catalog.ScaleQuantity(scaleCode, pendingArticle, weightIn24));
         }
 
+        /// <summary>„1/skan” tylko na zwykłych listach: w inwentaryzacji ilość zawsze wpisuje człowiek (od 1.21.0).</summary>
+        private bool OnePerScan
+        {
+            get { return Settings.OnePerScan && !Settings.InventoryMode; }
+        }
+
         private void OnToggle24()
         {
+            // W inwentaryzacji przypadkowe dotknięcie popsułoby ilości wszystkich następnych etykiet (od 1.21.0).
+            if (!weightIn24 && Settings.InventoryMode && !Dialog.Ask("Kody 24 jako waga?",
+                "Teraz koniec kodu 24 to cena. Po włączeniu każdy następny kod 24 będzie czytany jako waga, a jeśli na "
+                    + "etykietach jest cena, ilości będą złe.",
+                "Włącz wagę", "Zostaw cenę", false))
+            {
+                FocusInput();
+                return;
+            }
             weightIn24 = !weightIn24;
             if (view == quantity && pending != null && scaleCode.Length > 0)
             {
@@ -1080,17 +1096,65 @@ namespace Intermanage.Collector
                 return;
             }
             decimal typed = Typed();
+            Article article = editedLine != null ? null : pendingArticle;
             decimal already = editedLine != null ? 0 : Protocols.EnteredOf(line);
+            bool whole = line.Numerator == line.Denominator;
+            int size = article != null && scaleCode.Length == 0 ? article.Multipack : 0;
             string result = "";
-            if (typed >= 0 && line.Numerator != line.Denominator)
+            string note = scaleCode.Length > 0 && editedLine == null
+                ? Catalog.ScaleNote(scaleCode, pendingArticle, weightIn24) : line.Code;
+            if (typed > 0)
             {
-                result = "= " + Show(ProtocolLine.Convert(typed, line.Numerator, line.Denominator)) + " na liście";
+                decimal sum = already + typed;
+                string name = whole && size > 1 ? "× " + size + "-pak" : whole ? SaleUnit(article) : "szt.";
+                if (already != 0)
+                {
+                    result = (Show(already) + " + " + Show(typed) + " = " + Show(sum) + " " + name).TrimEnd();
+                }
+                // W Mercalys jednostką jest wielopak: 1 sztuka z czteropaka to 0,25.
+                string other = !whole ? Show(sum) + " szt. = "
+                        + Show(ProtocolLine.Convert(sum, line.Numerator, line.Denominator)) + " w Mercalys"
+                    : size > 1 ? Show(sum) + " × " + size + "-pak = " + Show(sum * size) + " szt." : "";
+                if (other.Length > 0 && result.Length == 0)
+                {
+                    result = other;
+                }
+                else if (other.Length > 0)
+                {
+                    note = other;
+                }
             }
-            string note = already == 0
-                ? scaleCode.Length > 0 && editedLine == null
-                    ? Catalog.ScaleNote(scaleCode, pendingArticle, weightIn24) : line.Code
-                : "Na liście jest " + Show(already) + (typed > 0 ? ", razem " + Show(already + typed) : "");
-            quantity.ShowResult(result, note);
+            quantity.ShowResult(editedLine != null ? "" : OnListText(line, article), result, note);
+        }
+
+        /// <summary>„JUŻ NA LIŚCIE: 3 szt. + 2 × 4-pak” po ponownym skanie; pusty, gdy artykułu na liście nie ma.</summary>
+        private string OnListText(ProtocolLine wanted, Article article)
+        {
+            string text = "";
+            foreach (ProtocolLine line in Protocols.OfArticle(wanted.Itm8))
+            {
+                string amount = Show(line.Entered) + (line.Converted
+                    ? line.Numerator == 1 ? " szt." : " × " + Theme.Ratio(line.Numerator, line.Denominator)
+                    : article != null && article.Multipack > 1 && scaleCode.Length == 0 ? " × " + article.Multipack + "-pak"
+                    : " " + SaleUnit(article));
+                text += (text.Length == 0 ? "" : " + ") + amount.TrimEnd();
+            }
+            return text.Length == 0 ? "" : "JUŻ NA LIŚCIE: " + text;
+        }
+
+        /// <summary>„szt.” albo „kg”; pusta, gdy artykułu nie ma w danych.</summary>
+        private static string SaleUnit(Article article)
+        {
+            if (article == null)
+            {
+                return "";
+            }
+            string name = article.MainSaleUnit.Trim().ToLower();
+            if (name.Length == 0)
+            {
+                name = article.Unit.Trim().ToLower() == "a.wa" ? "kg" : "szt";
+            }
+            return name == "szt" ? "szt." : name;
         }
 
         private static string Show(decimal value)
@@ -1108,7 +1172,7 @@ namespace Intermanage.Collector
             if (!remove && (typed < 0 || (typed == 0 && editedLine == null && !counting)))
             {
                 Native.ErrorBeep();
-                quantity.ShowResult("", counting ? "Wpisz policzoną ilość, może być 0" : "Wpisz ilość większą od 0");
+                quantity.ShowResult("", "", counting ? "Wpisz policzoną ilość, może być 0" : "Wpisz ilość większą od 0");
                 quantityInput.SelectAll();
                 return false;
             }
@@ -1615,7 +1679,7 @@ namespace Intermanage.Collector
             // Na karcie artykułu drugi róg drukuje naklejkę z przeceną (drukarka naklejek).
             footer.ShowToggle2(mode == Mode.QuickPrint ? "Drukarka"
                 : mode == Mode.Scan && view == card ? "Naklejka"
-                : InList && view != ask ? "1/skan" : "", InList && Settings.OnePerScan);
+                : InList && view != ask && !Settings.InventoryMode ? "1/skan" : "", InList && OnePerScan);
             if (sync.Percent >= 0)
             {
                 footer.Show(icon, sync.Status, sync.Percent + "%", Theme.Panel, Theme.Ink, sync.Percent);
@@ -1869,6 +1933,8 @@ namespace Intermanage.Collector
                 return;
             }
             Settings.InventoryMode = on;
+            // Waga w kodach 24 włączona wcześniej nie przechodzi do liczenia bez potwierdzenia.
+            weightIn24 = false;
             Log.Write("Tryb inwentaryzacji: " + (on ? "tak" : "nie"));
             declinedProtocol = false;
             protocolLists.ModeChanged();

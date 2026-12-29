@@ -336,6 +336,20 @@ export function useMarkOrderRead(storeId: string, orderId: string) {
   })
 }
 
+/** Dostawca oznacza odczytane zamówienie z powrotem jako nieodczytane (z listy albo ze szczegółów). */
+export function useMarkOrderUnread(storeId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (orderId: string) =>
+      api<DeliOrder>(`${basePath(storeId)}/orders/${orderId}/read`, { method: 'DELETE' }),
+    meta: { invalidates: false },
+    onSuccess: (order) => {
+      queryClient.setQueryData(orderKey(storeId, order.id), order)
+      invalidateOrderStores(queryClient, order.store.id, order.formStore.id)
+    },
+  })
+}
+
 /** Zmiana daty dostawy niezrealizowanego zamówienia (zamawiający albo dostawca z Edycją). */
 export function useChangeDeliveryDate(storeId: string, orderId: string) {
   return useOrderMutation(storeId, orderId, (deliveryDate: string) =>

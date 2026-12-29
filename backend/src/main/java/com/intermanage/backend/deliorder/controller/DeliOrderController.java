@@ -166,6 +166,13 @@ public class DeliOrderController {
         return orderService.markRead(storeId, orderId, principal.getId());
     }
 
+    /** Dostawca oznacza odczytane zamówienie z powrotem jako nieodczytane; jak odczytanie, wystarczy Podgląd. */
+    @DeleteMapping("/orders/{orderId}/read")
+    @PreAuthorize(VIEW)
+    public DeliOrderResponse markUnread(@PathVariable UUID storeId, @PathVariable UUID orderId) {
+        return orderService.markUnread(storeId, orderId);
+    }
+
     /** Zmiana daty dostawy niezrealizowanego zamówienia: zamawiający z Podglądem, dostawca z Edycją. */
     @PutMapping("/orders/{orderId}/delivery-date")
     @PreAuthorize(VIEW)

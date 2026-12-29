@@ -41,6 +41,10 @@ public class AgentMachineStates {
             return versionAtLeast(playerVersion, major, minor);
         }
 
+        State unlocked() {
+            return new State(idleSeconds, false, playerRunning, busy, playerVersion, reportedAt, validUntil);
+        }
+
         public boolean fresh(Instant now) {
             return validUntil.isAfter(now);
         }

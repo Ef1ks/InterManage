@@ -27,6 +27,17 @@ class ListsTest {
     private fun ProtocolStore.sendAll() = waiting.forEach { send(it, post, now) }
 
     @Test
+    fun articleCountedInPiecesAndPacksIsFoundInBothUnits() {
+        val list = lists().create(now)
+        list.add(line("2", "3", 1, 4), now)
+        list.add(line("2", "2"), now)
+        list.add(line("1", "5"), now)
+        assertEquals(listOf("2", "3"), list.ofArticle("2").map { it.entered.toPlainString() })
+        assertEquals(0, BigDecimal("0.75").compareTo(list.ofArticle("2").last().quantity))
+        assertTrue(list.ofArticle("3").isEmpty())
+    }
+
+    @Test
     fun sendsOnlyChanges() {
         val list = lists().create(now)
         list.add(line("1", "5"), now)
