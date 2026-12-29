@@ -6,7 +6,9 @@ import type {
   AgentMacroJob,
   InventoryArticles,
   InventoryDetails,
+  InventoryFilterOptions,
   InventoryNomenclature,
+  InventoryProgress,
   StoreInventory,
 } from '@/lib/types'
 
@@ -61,6 +63,35 @@ export function useInventoryNomenclatures(storeId: string, id: string) {
   return useQuery({
     queryKey: [...inventoryKey(storeId), id, 'nomenclatures'],
     queryFn: () => api<InventoryNomenclature[]>(`${basePath(storeId)}/${id}/nomenclatures`),
+  })
+}
+
+export function useInventoryProgress(storeId: string, id: string) {
+  return useQuery({
+    queryKey: [...inventoryKey(storeId), id, 'progress'],
+    queryFn: () => api<InventoryProgress>(`${basePath(storeId)}/${id}/progress`),
+  })
+}
+
+export function useInventoryFilterOptions(storeId: string, id: string) {
+  return useQuery({
+    queryKey: [...inventoryKey(storeId), id, 'filter-options'],
+    queryFn: () => api<InventoryFilterOptions>(`${basePath(storeId)}/${id}/filter-options`),
+  })
+}
+
+/** `previous`: ilość, którą widzi osoba; serwer odrzuca zmianę, gdy w tym czasie doszła lista. */
+export function useCorrectQuantity(storeId: string, id: string) {
+  return useMutation({
+    mutationFn: (json: { code: string; previous: number | null; quantity: number }) =>
+      api<void>(`${basePath(storeId)}/${id}/corrections`, { method: 'POST', json }),
+  })
+}
+
+export function useUndoCorrection(storeId: string, id: string) {
+  return useMutation({
+    mutationFn: (correctionId: string) =>
+      api<void>(`${basePath(storeId)}/${id}/corrections/${correctionId}`, { method: 'DELETE' }),
   })
 }
 

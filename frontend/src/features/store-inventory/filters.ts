@@ -1,8 +1,8 @@
 import { parseAmount } from '@/features/documents/format'
 
 /**
- * Filtry różnic inwentury. W adresie po polsku (`zakres`, `roznica`, `od`, `miara`, `nom` powtarzane, `sortuj`), w API
- * po angielsku. Domyślne wartości nie trafiają do adresu.
+ * Filtry różnic inwentury. W adresie po polsku (`zakres`, `roznica`, `od`, `miara`, `nom`, `marka` i `dostawca` powtarzane, `sortuj`),
+ * w API po angielsku. Domyślne wartości nie trafiają do adresu.
  */
 export type Scope = 'COUNTED' | 'UNCOUNTED' | 'ALL'
 export type Difference = 'ANY' | 'DIFFERENT' | 'SHORT' | 'OVER' | 'EQUAL'
@@ -14,6 +14,9 @@ export type InventoryFilters = {
   difference: Difference
   measure: Measure
   nomenclatures: string[]
+  brands: string[]
+  /** Kody ostatniego dostawcy. */
+  suppliers: string[]
   sort: Sort
 }
 
@@ -37,6 +40,8 @@ export const readFilters = (params: URLSearchParams): InventoryFilters => ({
   difference: read(DIFFERENCE, params.get('roznica')),
   measure: read(MEASURE, params.get('miara')),
   nomenclatures: params.getAll('nom'),
+  brands: params.getAll('marka'),
+  suppliers: params.getAll('dostawca'),
   sort: read(SORT, params.get('sortuj')),
 })
 
@@ -48,8 +53,13 @@ export function writeFilters(params: URLSearchParams, filters: InventoryFilters)
   set('roznica', DIFFERENCE[filters.difference])
   set('miara', MEASURE[filters.measure])
   set('sortuj', SORT[filters.sort])
-  next.delete('nom')
-  filters.nomenclatures.forEach((code) => next.append('nom', code))
+  const setAll = (key: string, values: string[]) => {
+    next.delete(key)
+    values.forEach((value) => next.append(key, value))
+  }
+  setAll('nom', filters.nomenclatures)
+  setAll('marka', filters.brands)
+  setAll('dostawca', filters.suppliers)
   return next
 }
 
@@ -65,5 +75,8 @@ export function filterQuery(filters: InventoryFilters, search: string, minimum: 
   const amount = parseAmount(minimum)
   if (amount && amount > 0) query.set('minimum', String(amount))
   filters.nomenclatures.forEach((code) => query.append('nomenclatures', code))
+  // Pusta wartość na początku: pojedynczą nazwę z przecinkiem serwer podzieliłby na dwie.
+  if (filters.brands.length > 0) ['', ...filters.brands].forEach((brand) => query.append('brands', brand))
+  filters.suppliers.forEach((code) => query.append('suppliers', code))
   return query.toString()
 }

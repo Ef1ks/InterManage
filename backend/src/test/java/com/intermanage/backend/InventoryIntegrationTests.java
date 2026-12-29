@@ -302,6 +302,114 @@ class InventoryIntegrationTests {
                 .andExpect(jsonPath("$.stockFrozenAt").isNotEmpty());
     }
 
+    /** Zmiana ręczna liczy się jako różnica: lista wgrana później dolicza się do niej, jak w Mercalys. */
+    @Test
+    void quantityChangedByHandCountsInProgressAndLaterListsAddToIt() throws Exception {
+        LocalDate today = LocalDate.now(StoreTime.ZONE);
+        catalog(today, "10", "-1", "0", "3");
+        String path = inventories + "/" + open(48, Duration.ofHours(1));
+        String articles = path + "/articles";
+        load(table(EAN, 4), false).andExpect(status().isOk());
+
+        // Woda ma stan 0, więc nie wchodzi do postępu.
+        mvc.perform(get(path + "/progress").cookie(owner)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.all.counted").value(1)).andExpect(jsonPath("$.all.total").value(3))
+                .andExpect(jsonPath("$.onStock.total").value(2)).andExpect(jsonPath("$.negative.total").value(1))
+                .andExpect(jsonPath("$.negative.counted").value(0))
+                .andExpect(jsonPath("$.groups[0].code").value("01"))
+                .andExpect(jsonPath("$.groups[0].part.counted").value(1))
+                .andExpect(jsonPath("$.groups[0].part.total").value(2))
+                .andExpect(jsonPath("$.groups[0].groups[1].code").value("0102"))
+                .andExpect(jsonPath("$.groups[0].groups[1].groups[0].code").value("010201"));
+
+        correct(path, BUTTER, "4", "12").andExpect(status().isNoContent());
+        correct(path, BUTTER, "4", "13").andExpect(status().isConflict());
+        correct(path, BUTTER, "12", "12").andExpect(status().isBadRequest());
+        correct(path, BUTTER, "12", "-1").andExpect(status().isBadRequest());
+        correct(path, "0000000000099", "null", "1").andExpect(status().isNotFound());
+        load(table(EAN, 3), false).andExpect(status().isOk());
+        mvc.perform(get(articles).cookie(owner)).andExpect(jsonPath("$.items[0].counted").value(15))
+                .andExpect(jsonPath("$.items[0].code").value(BUTTER))
+                .andExpect(jsonPath("$.items[0].parts.length()").value(2))
+                .andExpect(jsonPath("$.items[0].corrections[0].before").value(4))
+                .andExpect(jsonPath("$.items[0].corrections[0].change").value(8))
+                .andExpect(jsonPath("$.items[0].corrections[0].createdBy").isNotEmpty());
+
+        // Wpisane 0 przy niepoliczonym: policzony.
+        correct(path, "0000000000002", "null", "0").andExpect(status().isNoContent());
+        mvc.perform(get(path + "/progress").cookie(owner)).andExpect(jsonPath("$.negative.counted").value(1))
+                .andExpect(jsonPath("$.all.counted").value(2));
+
+        // Cofnąć da się tylko ostatnią zmianę artykułu.
+        correct(path, BUTTER, "15", "20").andExpect(status().isNoContent());
+        List<String> ids = JsonPath.read(mvc.perform(get(articles + "?search=maslo").cookie(owner)).andReturn()
+                .getResponse().getContentAsString(), "$.items[0].corrections[*].id");
+        undo(path, ids.get(0)).andExpect(status().isConflict());
+        undo(path, ids.get(1)).andExpect(status().isNoContent());
+        undo(path, ids.get(1)).andExpect(status().isConflict());
+        undo(path, ids.get(0)).andExpect(status().isNoContent());
+        mvc.perform(get(articles + "?search=maslo").cookie(owner)).andExpect(jsonPath("$.items[0].counted").value(7))
+                .andExpect(jsonPath("$.items[0].corrections.length()").value(0));
+
+        mvc.perform(post(path + "/close").cookie(owner).with(csrf())).andExpect(status().isOk());
+        correct(path, BUTTER, "7", "8").andExpect(status().isConflict());
+    }
+
+    @Test
+    void articlesAreFilteredByBrandAndLastSupplier() throws Exception {
+        LocalDate today = LocalDate.now(StoreTime.ZONE);
+        catalog(today, "10", "-1", "0", "3");
+        jdbc.update("update products set brand = 'Dom, Las' where store_id = ?::uuid and name = 'MASLO'", storeId);
+        jdbc.update("update products set brand = 'DOM' where store_id = ?::uuid and name = 'SOK'", storeId);
+        delivery("1", "SOK SA", "0000000000004", today.minusDays(9));
+        delivery("2", "HURT", "0000000000004", today.minusDays(2));
+        delivery("3", "SOK SA", BUTTER, today.minusDays(5));
+        String path = inventories + "/" + open(48, Duration.ofHours(1));
+        mvc.perform(get(path + "/filter-options").cookie(owner)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.brands.length()").value(3))
+                .andExpect(jsonPath("$.brands[2].value").value("-")).andExpect(jsonPath("$.brands[2].count").value(1))
+                .andExpect(jsonPath("$.suppliers.length()").value(3))
+                .andExpect(jsonPath("$.suppliers[0].label", containsString("HURT")));
+
+        String all = path + "/articles?scope=ALL&sort=NAME";
+        String comma = JsonPath.read(mvc.perform(get(path + "/filter-options").cookie(owner)).andReturn().getResponse()
+                .getContentAsString(), "$.brands[1].value");
+        mvc.perform(get(all).param("brands", "", comma).cookie(owner)).andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].name").value("MASLO"));
+        mvc.perform(get(all).param("brands", "", "-").cookie(owner)).andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].name").value("CHLEB"));
+        // Liczy się ostatnia dostawa, nie każda.
+        mvc.perform(get(all).param("suppliers", "", "2").cookie(owner)).andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].name").value("SOK"));
+        mvc.perform(get(all).param("suppliers", "", "1").cookie(owner)).andExpect(jsonPath("$.total").value(0));
+        mvc.perform(get(path + "/articles/pdf?scope=ALL").param("suppliers", "", "2", "-").cookie(owner))
+                .andExpect(status().isOk());
+    }
+
+    private void delivery(String supplier, String name, String itm8, LocalDate day) {
+        String report = jdbc.queryForObject("""
+                insert into document_imports (store_id, file_name, total_lines, saved_lines, created_count,
+                    updated_count, skipped_lines) values (?::uuid, 'raport.xlsx', 1, 1, 1, 0, 0) returning id::text""", String.class, storeId);
+        String document = jdbc.queryForObject("""
+                insert into documents (store_id, type, number, document_date, line_count, purchase_value,
+                    sale_value_gross, first_import_id, last_import_id)
+                values (?::uuid, 'PZ', ?, ?, 1, 20, 0, ?::uuid, ?::uuid) returning id::text""", String.class, storeId,
+                supplier + day, day.atTime(8, 0), report, report);
+        jdbc.update("""
+                insert into document_lines (id, document_id, line_number, itm8, ean, name, quantity, purchase_value,
+                    supplier_code, supplier_name)
+                values (gen_random_uuid(), ?::uuid, 1, ?, ?, 'X', 10, 20, ?, ?)""", document, itm8, EAN, supplier, name);
+    }
+
+    private ResultActions correct(String path, String code, String previous, String quantity) throws Exception {
+        return json(path + "/corrections", "{\"code\":\"" + code + "\",\"previous\":" + previous + ",\"quantity\":"
+                + quantity + "}");
+    }
+
+    private ResultActions undo(String path, String correction) throws Exception {
+        return mvc.perform(delete(path + "/corrections/" + correction).cookie(owner).with(csrf()));
+    }
+
     private ResultActions moveStockDay(String id, LocalDate day) throws Exception {
         return mvc.perform(put(inventories + "/" + id).cookie(owner).with(csrf())
                 .contentType(MediaType.APPLICATION_JSON).content("{\"number\":48,\"startedAt\":\""

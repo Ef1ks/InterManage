@@ -6,7 +6,7 @@ Strona `/inwentaryzacja` (menu Magazyn i dane, od 2026-12-27, V329): trwająca i
 
 - **Jedna inwentura naraz w sklepie.** Numer z Mercalys, nazwa i chwila początku liczenia są wpisywane na stronie; kolektor bierze numer z serwera. „Zakończ” da się cofnąć, zakończone są w historii.
 - **Listy są niezależne.** Każda idzie do Mercalys od razu, osobnym plikiem i wydrukiem. W pliku każdy EAN jest raz, z sumą z tej listy; ilości z różnych list sumuje Mercalys.
-- **Jedno wczytanie.** Mercalys dodaje ilości z każdego opracowania, więc wczytanej listy nie da się wgrać drugi raz. Złą ilość poprawia się ręcznie w Mercalys.
+- **Jedno wczytanie.** Mercalys dodaje ilości z każdego opracowania, więc wczytanej listy nie da się wgrać drugi raz. Złą ilość poprawia się ręcznie w Mercalys, a u nas ołówkiem (niżej).
 - **Ilość 0 wolno wpisać.** Mercalys i tak zeruje wszystko, czego nie ujęto.
 - **Bez otwartej inwentury plik czeka**, a kolektor pokazuje dlaczego. Po wpisaniu numeru nic nie rusza samo: „Wgraj do Mercalys” klika człowiek.
 
@@ -20,6 +20,16 @@ Strona `/inwentaryzacja` (menu Magazyn i dane, od 2026-12-27, V329): trwająca i
 - **4-pak = 1, pojedyncza sztuka = 0,25** (multikody Mercalys): tak idzie do pliku i tak liczą się różnice.
 - Kod: `InventorySnapshotService` (nasłuchuje `ProductImportService.CatalogImported`), `store_inventory_snapshots` i `store_inventory_stocks` (artykuły z nazwą, ceną i nomenklaturą z chwili zatrzymania), `component/InventoryComparison` (filtry, sumy, nomenklatury), `InventoryComparisonPdf`.
 - API: `GET .../{id}/articles` (`scope`, `difference`, `minimum` + `measure`, `nomenclatures`, `search`, `sort`), `.../articles/pdf` z tymi samymi filtrami (A4 pionowo), `.../nomenclatures`, `POST .../{id}/freeze` (EDIT).
+
+## Postęp i zmiana ilości (V337, 2026-12-29)
+
+- **Koło nad zakładkami:** ile artykułów ze stanem na plusie albo na minusie jest policzonych, z liczby artykułów (nie z wartości). Osobno „Na stanie” i „Na minusie”. Artykuł ze stanem 0 nie wchodzi, także policzony. Zawsze cały sklep, bez filtrów. Procent zaokrągla się w dół, więc 100% znaczy „wszystko”.
+- **Paski nomenklatur pod kołem**, od najmniej policzonej: klik w rejon pokazuje jego rodziny, w rodzinę podrodziny, a w podrodzinę niepoliczone artykuły w Różnicach. Poziom jest w adresie (`dzial`).
+- **Ołówek w Różnicach** zmienia policzoną ilość, w dwóch krokach: wpisanie i „Na pewno zmienić ilość?”. Tylko w aplikacji, w Mercalys poprawia ją człowiek (plikiem się nie da). Wymaga `INVENTORY:EDIT` i trwającej inwentury.
+- **Zapisana jest zmiana, nie ilość końcowa:** 10 poprawione na 12 to +2, więc lista z 3 sztukami wgrana później daje 15, jak w Mercalys. Gdy w trakcie wpisywania doszła lista, serwer odrzuca zmianę (409).
+- Niepoliczony po wpisaniu ilości, także 0, jest policzony. Przy artykule widać kto, kiedy i z ilu na ile; „Cofnij” cofa ostatnią zmianę.
+- **Filtry ostatniego dostawcy i marki** (kilka naraz, też na wydruku): dostawca z najnowszego przyjęcia PZ, marka z obecnej kartoteki; są też „Bez dostawcy” i „Bez marki” (w API „-”).
+- Kod: `InventoryProgress`, `InventoryCorrection` (`store_inventory_corrections`), front `InventoryProgressPanel`, `CorrectQuantityDialog`. API: `GET .../{id}/progress`, `.../filter-options`, `POST .../{id}/corrections`, `DELETE .../corrections/{id}`.
 
 ## Serwer
 
@@ -54,5 +64,5 @@ Ten sam tryb ma kolektor na Androidzie, tylko bez pytania na podstawce (tam zaws
 
 ## Strona
 
-- Front `features/store-inventory` (`features/inventory` to starsza Lista towarów). Zakładka Listy: skąd, kto, kiedy, ile artykułów, stan makra. Zakładka Różnice: stan, policzono, różnica w ilości i w zł zakupu, na których listach jest artykuł; filtry Policzone / Niepoliczone / Wszystkie, Niezgodne / Brakuje / Nadwyżka / Zgodne, „Różnica co najmniej” w zł albo w ilości (w obie strony), nomenklatura. Filtry są w adresie, wydruk ma dokładnie to, co wybrane. Zakładka Nomenklatury: rejony i rodziny z liczbą policzonych i niepoliczonych, brakiem, nadwyżką i wynikiem z policzonych; klik pokazuje artykuły.
+- Front `features/store-inventory` (`features/inventory` to starsza Lista towarów). Zakładka Listy: skąd, kto, kiedy, ile artykułów, stan makra. Zakładka Różnice: stan, policzono, różnica w ilości i w zł zakupu, na których listach jest artykuł; filtry Policzone / Niepoliczone / Wszystkie, Niezgodne / Brakuje / Nadwyżka / Zgodne, „Różnica co najmniej” w zł albo w ilości (w obie strony), nomenklatura, ostatni dostawca, marka. Filtry są w adresie, wydruk ma dokładnie to, co wybrane. Zakładka Nomenklatury: rejony i rodziny z liczbą policzonych i niepoliczonych, brakiem, nadwyżką i wynikiem z policzonych; klik pokazuje artykuły.
 - Okno wydruku `LoadInventoryDialog` jest wspólne z Kolektory → Inwentaryzacje i z „Zrób teraz” we Wprowadzaniu danych i Danych z kolektorów (`InventoryDialog`). „Na przyszłość” odkłada plik, „Tylko plik” zapisuje go bez makra.

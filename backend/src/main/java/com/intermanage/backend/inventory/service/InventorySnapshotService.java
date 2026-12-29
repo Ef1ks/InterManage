@@ -104,7 +104,7 @@ public class InventorySnapshotService {
     }
 
     List<InventorySnapshotRepository.Compared> compare(StoreInventory inventory, Instant from, Instant to) {
-        return snapshots.compare(inventory.getStoreId(),
+        return snapshots.compare(inventory.getStoreId(), inventory.getId(),
                 inventory.getSnapshot() == null ? null : inventory.getSnapshot().getId(), from, to);
     }
 

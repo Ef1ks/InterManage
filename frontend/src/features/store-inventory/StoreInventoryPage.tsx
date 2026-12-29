@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ChevronRightIcon, PencilIcon } from 'lucide-react'
-import { Link, Route, Routes, useParams, useSearchParams } from 'react-router'
+import { Link, Route, Routes, useLocation, useParams, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 
 import { BackLink } from '@/components/BackLink'
@@ -25,6 +25,7 @@ import { InventoryDifferences } from './InventoryDifferences'
 import { InventoryFileState, LoadInventoryButton } from './InventoryFileState'
 import { InventoryForm } from './InventoryForm'
 import { InventoryNomenclatures } from './InventoryNomenclatures'
+import { InventoryProgressPanel } from './InventoryProgressPanel'
 import { inventoryPath } from './paths'
 import { StockStatus } from './StockStatus'
 
@@ -66,7 +67,7 @@ function Current({ store }: { store: StoreSummary }) {
           steps={[
             'Wpisz numer inwentury założonej w Mercalys, chwilę, od której liczycie, i dzień zatrzymania stanów.',
             'Na kolektorze włącz tryb inwentaryzacji (Menu). Każda policzona lista po odstawieniu na podstawkę wczytuje się do Mercalys sama.',
-            'Listy z różnych kolektorów sumują się w Mercalys. Złą ilość popraw w Mercalys, bo listy nie da się wczytać drugi raz.',
+            'Listy z różnych kolektorów sumują się w Mercalys. Złą ilość popraw w Mercalys i ołówkiem w Różnicach, bo listy nie da się wczytać drugi raz.',
             'W Różnicach sprawdź, czego brakuje, czego jest za dużo i czego nikt nie policzył. Wybrane artykuły wydrukujesz.',
             'Po inwenturze kliknij Zakończ.',
           ]}
@@ -156,6 +157,17 @@ function InventoryView({ storeId, inventory }: { storeId: string; inventory: Sto
   const details = useInventoryDetails(storeId, inventory.id)
   const close = useCloseInventory(storeId)
   const [editing, setEditing] = useState(false)
+  const tabs = useRef<HTMLDivElement>(null)
+  // Panel postępu otwiera listę artykułów pod sobą. Przewijamy dopiero po zmianie adresu, bo ScrollRestoration
+  // przywraca wtedy poprzednie miejsce strony.
+  const { key } = useLocation()
+  const jumping = useRef(false)
+  const [jumped, setJumped] = useState(false)
+  useEffect(() => {
+    if (!jumping.current) return
+    jumping.current = false
+    tabs.current?.scrollIntoView({ block: 'start' })
+  }, [key])
   const [params, setParams] = useSearchParams()
   const view = VIEWS.find((option) => option.view === params.get('widok'))?.view ?? 'pliki'
   const files = details.data?.files ?? []
@@ -224,41 +236,55 @@ function InventoryView({ storeId, inventory }: { storeId: string; inventory: Sto
         )}
       </div>
 
-      <div className="flex flex-wrap gap-1.5">
-        {VIEWS.map((option) => (
-          <Button
-            key={option.view}
-            size="sm"
-            variant={view === option.view ? 'default' : 'outline'}
-            aria-pressed={view === option.view}
-            onClick={() => show(option.view)}
-          >
-            {option.label}
-            {option.view === 'pliki' && details.data && <span className="tabular-nums opacity-70">{files.length}</span>}
-          </Button>
-        ))}
-      </div>
+      <InventoryProgressPanel
+        storeId={storeId}
+        inventoryId={inventory.id}
+        onShowArticles={() => {
+          jumping.current = true
+          setJumped(true)
+        }}
+      />
 
-      {details.isPending ? (
-        <LoadingPanel className="h-60 rounded-xl" />
-      ) : details.isError ? (
-        <FullPageMessage
-          title="Nie udało się wczytać list"
-          action={{ label: 'Spróbuj ponownie', onClick: () => details.refetch() }}
-          inline
-        />
-      ) : view === 'pliki' ? (
-        <Files storeId={storeId} files={files} closed={inventory.closedAt !== null} />
-      ) : (
-        <>
-          <StockStatus storeId={storeId} details={details.data} />
-          {view === 'artykuly' ? (
-            <InventoryDifferences storeId={storeId} inventoryId={inventory.id} files={files} />
-          ) : (
-            <InventoryNomenclatures storeId={storeId} inventoryId={inventory.id} />
-          )}
-        </>
-      )}
+      {/* Wysokość ekranu od razu: lista dopiero się wczytuje, a już trzeba do niej przewinąć. */}
+      <div ref={tabs} className={cn('grid scroll-mt-20 content-start gap-4', jumped && 'min-h-svh')}>
+        <div className="flex flex-wrap gap-1.5">
+          {VIEWS.map((option) => (
+            <Button
+              key={option.view}
+              size="sm"
+              variant={view === option.view ? 'default' : 'outline'}
+              aria-pressed={view === option.view}
+              onClick={() => show(option.view)}
+            >
+              {option.label}
+              {option.view === 'pliki' && details.data && (
+                <span className="tabular-nums opacity-70">{files.length}</span>
+              )}
+            </Button>
+          ))}
+        </div>
+
+        {details.isPending ? (
+          <LoadingPanel className="h-60 rounded-xl" />
+        ) : details.isError ? (
+          <FullPageMessage
+            title="Nie udało się wczytać list"
+            action={{ label: 'Spróbuj ponownie', onClick: () => details.refetch() }}
+            inline
+          />
+        ) : view === 'pliki' ? (
+          <Files storeId={storeId} files={files} closed={inventory.closedAt !== null} />
+        ) : (
+          <>
+            <StockStatus storeId={storeId} details={details.data} />
+            {view === 'artykuly' ? (
+              <InventoryDifferences storeId={storeId} inventory={inventory} files={files} />
+            ) : (
+              <InventoryNomenclatures storeId={storeId} inventoryId={inventory.id} />
+            )}
+          </>
+        )}
+      </div>
 
       <Dialog open={editing} onOpenChange={setEditing}>
         <DialogContent className="sm:max-w-lg">

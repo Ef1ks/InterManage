@@ -182,6 +182,24 @@ export const CHANGELOG: Release[] = [
         kind: 'added',
         area: 'Aplikacja',
         topic: 'Inwentaryzacja',
+        text: 'Wykres kołowy pokazuje, ile procent artykułów ze stanem na plusie albo na minusie jest już policzonych. Pod nim jest pasek każdej nomenklatury: kliknij rejon, żeby zobaczyć jego rodziny, potem podrodziny, a na końcu artykuły do policzenia.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Inwentaryzacja',
+        text: 'W Różnicach zmienisz policzoną ilość ołówkiem, także przy artykule niepoliczonym. Aplikacja pyta, czy na pewno, zapisuje, kto to zmienił, i pozwala to cofnąć. W Mercalys tę samą ilość trzeba poprawić ręcznie.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Inwentaryzacja',
+        text: 'Różnice filtrujesz też po ostatnim dostawcy i po marce, a wydruk ma dokładnie to, co wybierzesz.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Inwentaryzacja',
         text: 'Policzone ilości widać obok stanu, z różnicą w sztukach i w złotych zakupu. Wybierasz dzień zatrzymania stanów: od pierwszego raportu z tego dnia nowsze raporty nie zmieniają już wyniku.',
       },
       {

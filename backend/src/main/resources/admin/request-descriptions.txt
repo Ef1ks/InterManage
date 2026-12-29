@@ -413,6 +413,10 @@ GET /{id}/articles | Różnice inwentury
 GET /{id}/articles/pdf | Wydruk różnic inwentury
 GET /{id}/nomenclatures | Wynik inwentury według nomenklatury
 POST /{id}/freeze | Zatrzymanie stanów inwentury
+GET /{id}/progress | Postęp liczenia inwentury
+GET /{id}/filter-options | Marki i dostawcy do filtrów inwentury
+POST /{id}/corrections | Ręczna zmiana policzonej ilości
+DELETE /{id}/corrections/{correctionId} | Cofnięcie zmiany policzonej ilości
 
 == Listy z kolektora | ~/collector-lists
 GET | Listy

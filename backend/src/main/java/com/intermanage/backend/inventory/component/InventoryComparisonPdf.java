@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -61,9 +62,9 @@ public class InventoryComparisonPdf {
         this.bold = fonts.bold();
     }
 
-    /** {@code nomenclatures}: nazwy po kodzie; {@code rows} są już przefiltrowane i ułożone. */
+    /** {@code nomenclatures} i {@code suppliers}: nazwy po kodzie; {@code rows} są już przefiltrowane i ułożone. */
     public record Sheet(String store, int number, String name, LocalDateTime stockReportAt, boolean frozen,
-            Filter filter, Map<String, String> nomenclatures, List<InventoryComparison.Row> rows, String printedBy) {
+            Filter filter, Map<String, String> nomenclatures, Map<String, String> suppliers, List<InventoryComparison.Row> rows, String printedBy) {
     }
 
     public byte[] pdf(Sheet sheet) {
@@ -118,17 +119,28 @@ public class InventoryComparisonPdf {
                     + (filter.measure() == Measure.VALUE ? " zł" : " szt."));
         }
         if (!filter.nomenclatures().isEmpty()) {
-            List<String> codes = filter.nomenclatures();
-            parts.add(codes.stream().limit(MAX_NAMES)
-                    .map(code -> code + " " + sheet.nomenclatures().getOrDefault(code, "")).map(String::strip)
-                    .collect(Collectors.joining(", "))
-                    + (codes.size() > MAX_NAMES ? " i " + (codes.size() - MAX_NAMES) + " innych" : ""));
+            parts.add(names(filter.nomenclatures(), code -> (code + " "
+                    + sheet.nomenclatures().getOrDefault(code, "")).strip()));
+        }
+        if (!filter.brands().isEmpty()) {
+            parts.add("marka: " + names(filter.brands(),
+                    brand -> brand.equals(InventoryComparison.NONE) ? "bez marki" : brand));
+        }
+        if (!filter.suppliers().isEmpty()) {
+            parts.add("ostatni dostawca: " + names(filter.suppliers(),
+                    code -> code.equals(InventoryComparison.NONE) ? "bez dostawcy"
+                            : (code + " " + sheet.suppliers().getOrDefault(code, "")).strip()));
         }
         if (!filter.search().isEmpty()) {
             parts.add("szukane: " + filter.search());
         }
         parts.add("artykułów: " + sheet.rows().size());
         return String.join(" · ", parts);
+    }
+
+    private static String names(List<String> values, UnaryOperator<String> label) {
+        return values.stream().limit(MAX_NAMES).map(label).collect(Collectors.joining(", "))
+                + (values.size() > MAX_NAMES ? " i " + (values.size() - MAX_NAMES) + " innych" : "");
     }
 
     private PdfPTable table(Sheet sheet, PdfContentByte canvas) throws DocumentException {
