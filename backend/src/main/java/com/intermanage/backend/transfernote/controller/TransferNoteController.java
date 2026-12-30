@@ -191,12 +191,15 @@ public class TransferNoteController {
 
     // --- raport ---
 
-    /** MM wydane i przyjęte przez sklep w okresie, z różnicami. */
+    /**
+     * MM wydane i przyjęte przez sklep w okresie, z różnicami. {@code allStatuses} wysyła aplikacja, która zna wszystkie
+     * stany MM; bez niego pyta stary telefon.
+     */
     @GetMapping("/report")
     @PreAuthorize(VIEW)
     public List<TransferMovement> report(@PathVariable UUID storeId, @RequestParam LocalDate from,
-            @RequestParam LocalDate to) {
-        return reports.report(storeId, from, to);
+            @RequestParam LocalDate to, @RequestParam(defaultValue = "false") boolean allStatuses) {
+        return allStatuses ? reports.report(storeId, from, to) : reports.reportForOldPhones(storeId, from, to);
     }
 
     @GetMapping("/report/unresolved-count")

@@ -2,9 +2,11 @@ import { Stack, useLocalSearchParams } from 'expo-router'
 import { type ReactNode, useState } from 'react'
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
 
+import { ArticleChanges } from '@/components/ArticleChanges'
 import { useDockInset } from '@/components/FloatingDock'
 import { ProductPhoto } from '@/components/ProductPhoto'
 import { SalesChart } from '@/components/SalesChart'
+import { SnackHost } from '@/components/Snackbar'
 import { Badge, Card, ErrorText, Loading, Muted, Row, SectionTitle, Tile } from '@/components/ui'
 import { useAuth } from '@/lib/auth'
 import { addDays, date, dateTime, marginPercent, money, percent, quantity } from '@/lib/format'
@@ -29,6 +31,8 @@ export default function ArticleScreen() {
 function ArticleView({ storeId, itm8 }: { storeId: string; itm8: string }) {
   const t = useTheme()
   const dockInset = useDockInset()
+  const { me } = useAuth()
+  const canEditData = !!me && (me.owner || me.permissions.DATA_ENTRY === 'EDIT')
   const article = useArticle(storeId, itm8)
   const overview = useReportsOverview(storeId)
   const deliveries = useDeliveries(storeId, itm8)
@@ -55,99 +59,107 @@ function ArticleView({ storeId, itm8 }: { storeId: string; itm8: string }) {
   const dailySales = recent.data ? recent.data.total.quantity / Math.max(1, recent.data.days.length) : null
 
   return (
-    <ScrollView
-      contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: dockInset }}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
-    >
-      <Stack.Screen options={{ title: data?.name ?? 'Artykuł' }} />
+    <View style={{ flex: 1 }}>
+      <ScrollView
+        contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: dockInset }}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
+      >
+        <Stack.Screen options={{ title: data?.name ?? 'Artykuł' }} />
 
-      {article.isPending ? (
-        <Loading />
-      ) : article.isError ? (
-        <ErrorText>{article.error.message}</ErrorText>
-      ) : !data ? (
-        <Card>
-          <Text style={{ color: t.text }}>
-            Artykułu nie ma w kartotece sklepu, więc nie znamy jego stanu ani cen. Poniżej zapisana sprzedaż.
-          </Text>
-        </Card>
-      ) : (
-        <ArticleSummary
-          article={data}
-          dailySales={dailySales}
-          deliveries={deliveries.data}
-          photo={<ProductPhoto key={itm8} storeId={storeId} itm8={itm8} name={data.name ?? itm8} />}
-        />
-      )}
-
-      <Card>
-        <SectionTitle>Sprzedaż</SectionTitle>
-        <View style={{ flexDirection: 'row', gap: 6 }}>
-          {RANGES.map((item) => {
-            const active = item.key === rangeKey
-            return (
-              <Pressable
-                key={item.key}
-                onPress={() => setRangeKey(item.key)}
-                accessibilityState={{ selected: active }}
-                style={{
-                  flex: 1,
-                  paddingVertical: 8,
-                  borderRadius: 10,
-                  alignItems: 'center',
-                  backgroundColor: active ? t.primary : t.muted,
-                }}
-              >
-                <Text style={{ color: active ? t.primaryText : t.text, fontWeight: '600', fontSize: 13 }}>
-                  {item.label}
-                </Text>
-              </Pressable>
-            )
-          })}
-        </View>
-        {!lastSaleDate && !overview.isPending ? (
-          <Muted>Brak wgranej sprzedaży w tym sklepie.</Muted>
-        ) : history.data ? (
-          <>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-              <Tile label="Ilość" value={quantity(history.data.total.quantity)} />
-              <Tile label="Sprzedaż brutto" value={money(history.data.total.saleValueGross)} />
-              <Tile
-                label="Marża"
-                value={money(history.data.total.marginValue)}
-                hint={
-                  history.data.total.marginValue != null && history.data.total.saleValueGross > 0
-                    ? percent((history.data.total.marginValue / history.data.total.saleValueGross) * 100)
-                    : null
-                }
-              />
-              <Tile
-                label="Straty (zakup netto)"
-                value={money(history.data.lossValue)}
-                tone={history.data.lossValue > 0 ? 'danger' : undefined}
-                hint={
-                  history.data.total.saleValueGross > 0 && history.data.lossValue > 0
-                    ? `${percent((history.data.lossValue / history.data.total.saleValueGross) * 100)} sprzedaży`
-                    : null
-                }
-              />
-            </View>
-            <SalesChart history={history.data} weekly={range.weekly} />
-            <Muted>
-              {date(history.data.from)} – {date(history.data.to)}
-            </Muted>
-          </>
-        ) : history.isError ? (
-          <ErrorText>{history.error.message}</ErrorText>
-        ) : (
+        {article.isPending ? (
           <Loading />
+        ) : article.isError ? (
+          <ErrorText>{article.error.message}</ErrorText>
+        ) : !data ? (
+          <Card>
+            <Text style={{ color: t.text }}>
+              Artykułu nie ma w kartotece sklepu, więc nie znamy jego stanu ani cen. Poniżej zapisana sprzedaż.
+            </Text>
+          </Card>
+        ) : (
+          <ArticleSummary
+            article={data}
+            dailySales={dailySales}
+            deliveries={deliveries.data}
+            photo={<ProductPhoto key={itm8} storeId={storeId} itm8={itm8} name={data.name ?? itm8} />}
+            changes={
+              canEditData && data.ean ? (
+                <ArticleChanges key={itm8} storeId={storeId} itm8={itm8} plu={data.plu ?? null} />
+              ) : null
+            }
+          />
         )}
-      </Card>
 
-      <DeliveriesCard deliveries={deliveries.data} loading={deliveries.isPending} error={deliveries.error} />
-      <ProtocolsCard storeId={storeId} itm8={itm8} />
-      <PricesCard storeId={storeId} itm8={itm8} />
-    </ScrollView>
+        <Card>
+          <SectionTitle>Sprzedaż</SectionTitle>
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            {RANGES.map((item) => {
+              const active = item.key === rangeKey
+              return (
+                <Pressable
+                  key={item.key}
+                  onPress={() => setRangeKey(item.key)}
+                  accessibilityState={{ selected: active }}
+                  style={{
+                    flex: 1,
+                    paddingVertical: 8,
+                    borderRadius: 10,
+                    alignItems: 'center',
+                    backgroundColor: active ? t.primary : t.muted,
+                  }}
+                >
+                  <Text style={{ color: active ? t.primaryText : t.text, fontWeight: '600', fontSize: 13 }}>
+                    {item.label}
+                  </Text>
+                </Pressable>
+              )
+            })}
+          </View>
+          {!lastSaleDate && !overview.isPending ? (
+            <Muted>Brak wgranej sprzedaży w tym sklepie.</Muted>
+          ) : history.data ? (
+            <>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                <Tile label="Ilość" value={quantity(history.data.total.quantity)} />
+                <Tile label="Sprzedaż brutto" value={money(history.data.total.saleValueGross)} />
+                <Tile
+                  label="Marża"
+                  value={money(history.data.total.marginValue)}
+                  hint={
+                    history.data.total.marginValue != null && history.data.total.saleValueGross > 0
+                      ? percent((history.data.total.marginValue / history.data.total.saleValueGross) * 100)
+                      : null
+                  }
+                />
+                <Tile
+                  label="Straty (zakup netto)"
+                  value={money(history.data.lossValue)}
+                  tone={history.data.lossValue > 0 ? 'danger' : undefined}
+                  hint={
+                    history.data.total.saleValueGross > 0 && history.data.lossValue > 0
+                      ? `${percent((history.data.lossValue / history.data.total.saleValueGross) * 100)} sprzedaży`
+                      : null
+                  }
+                />
+              </View>
+              <SalesChart history={history.data} weekly={range.weekly} />
+              <Muted>
+                {date(history.data.from)} – {date(history.data.to)}
+              </Muted>
+            </>
+          ) : history.isError ? (
+            <ErrorText>{history.error.message}</ErrorText>
+          ) : (
+            <Loading />
+          )}
+        </Card>
+
+        <DeliveriesCard deliveries={deliveries.data} loading={deliveries.isPending} error={deliveries.error} />
+        <ProtocolsCard storeId={storeId} itm8={itm8} />
+        <PricesCard storeId={storeId} itm8={itm8} />
+      </ScrollView>
+      <SnackHost bottom={dockInset} />
+    </View>
   )
 }
 
@@ -156,11 +168,13 @@ function ArticleSummary({
   dailySales,
   deliveries,
   photo,
+  changes,
 }: {
   article: SalesArticle
   dailySales: number | null
   deliveries: ArticleDelivery[] | undefined
   photo: ReactNode
+  changes: ReactNode
 }) {
   const t = useTheme()
   const promo = article.promoPrice != null
@@ -221,6 +235,8 @@ function ArticleSummary({
         ) : null}
       </View>
 
+      {changes}
+
       <Card>
         <SectionTitle>Dane z kartoteki</SectionTitle>
         <View>
@@ -229,6 +245,7 @@ function ArticleSummary({
           <Row label="VAT" value={percent(article.vatPercent)} />
           <Row label="Jednostka" value={article.unit ?? '–'} />
           <Row label="Karton" value={quantity(article.caseSize)} />
+          {article.plu ? <Row label="PLU" value={article.plu} /> : null}
           <Row label="Raport kartoteki" value={dateTime(article.reportGeneratedAt)} />
           {dailySales != null && (
             <Row label="Sprzedaż dziennie (30 dni)" value={quantity(Math.round(dailySales * 100) / 100)} />

@@ -39,7 +39,8 @@ const STATUS: Record<MovementStatus, { label: string; tone: BadgeTone }> = {
 /** Przyjęcie bez wydania zamyka tylko para albo korekta, więc wyjaśnienie go nie zmienia. */
 function badge(movement: TransferMovement): { label: string; tone: BadgeTone } {
   const { status, explanation } = movement
-  const own = STATUS[status]
+  // Stan dodany na serwerze po wydaniu tej wersji nie może zamknąć ekranu.
+  const own = STATUS[status] ?? { label: 'Zaktualizuj aplikację', tone: 'neutral' }
   if (movement.receiptId && status === 'WITHDRAWN') return { label: 'Skorygowana', tone: 'ok' }
   if (status === 'UNISSUED') return movement.correctionId ? { label: 'Korekta w toku', tone: 'info' } : own
   if (explanation) return { label: `${own.label}, wyjaśniona`, tone: 'ok' }

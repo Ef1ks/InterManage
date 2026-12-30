@@ -100,6 +100,12 @@ public record TransferMovement(UUID noteId, UUID documentId, UUID receiptId, UUI
         return status == Status.UNISSUED || explanation == null && status == Status.DIFFERENCE;
     }
 
+    public TransferMovement withStatus(Status other) {
+        return new TransferMovement(noteId, documentId, receiptId, transferId, number, date, fromStoreId, fromStore,
+                toStoreId, toStore, other, since, issue, count, dispute, receipts, corrections, openReceiptId,
+                correctionId, outside, legacy, explanation, dismissal, lines);
+    }
+
     public TransferMovement withoutLines() {
         return new TransferMovement(noteId, documentId, receiptId, transferId, number, date, fromStoreId, fromStore,
                 toStoreId, toStore, status, since, issue, count, dispute, receipts, corrections, openReceiptId,

@@ -11,10 +11,12 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.intermanage.backend.auth.security.AppUserPrincipal;
+import com.intermanage.backend.plucard.dto.PluCardArticle;
 import com.intermanage.backend.plucard.dto.PluCodeBatchRequest;
 import com.intermanage.backend.plucard.dto.PluCodeCreateRequest;
 import com.intermanage.backend.plucard.dto.PluCodeLabelsRequest;
@@ -40,6 +42,13 @@ public class PluCodeController {
 
     public PluCodeController(PluCodeService service) {
         this.service = service;
+    }
+
+    /** Okno „Zmień Kartę PLU” na karcie artykułu: numer, teksty wpisane ostatnio z programu i stan zlecenia. */
+    @GetMapping("/article")
+    @PreAuthorize(VIEW)
+    public PluCardArticle article(@PathVariable UUID storeId, @RequestParam String itm8) {
+        return service.cardArticle(storeId, itm8);
     }
 
     @GetMapping("/{id}")

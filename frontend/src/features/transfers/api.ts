@@ -184,7 +184,11 @@ export function useTransferMovement(storeId: string, id: MovementId) {
 export function useTransferReport(storeId: string, range: DateRange, enabled: boolean) {
   return useQuery({
     queryKey: [...transferNotesKey(storeId), 'report', range],
-    queryFn: () => api<TransferMovement[]>(`${transferNotesPath(storeId)}/report?from=${range.from}&to=${range.to}`),
+    // `allStatuses`: bez niego serwer odpowiada jak starym telefonom, które nie znają części stanów MM.
+    queryFn: () =>
+      api<TransferMovement[]>(
+        `${transferNotesPath(storeId)}/report?from=${range.from}&to=${range.to}&allStatuses=true`,
+      ),
     enabled,
     placeholderData: keepPreviousData,
   })

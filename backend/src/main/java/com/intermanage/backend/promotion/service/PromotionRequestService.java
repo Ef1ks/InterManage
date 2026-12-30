@@ -2,9 +2,11 @@ package com.intermanage.backend.promotion.service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -18,6 +20,7 @@ import java.util.stream.Stream;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.Limit;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.event.TransactionPhase;
@@ -41,10 +44,12 @@ import com.intermanage.backend.dataentry.service.SupplierMarginService;
 import com.intermanage.backend.document.repository.DocumentLineRepository;
 import com.intermanage.backend.nomenclature.service.NomenclatureMarginService;
 import com.intermanage.backend.produce.component.RegularPriceMacro;
+import com.intermanage.backend.product.entity.Product;
 import com.intermanage.backend.product.repository.ProductRepository;
 import com.intermanage.backend.promotion.component.ArticleLookup;
 import com.intermanage.backend.promotion.component.PriceChangeMacro;
 import com.intermanage.backend.promotion.component.PromoEntryMacro;
+import com.intermanage.backend.promotion.dto.PriceChangeArticle;
 import com.intermanage.backend.promotion.dto.PromotionCreateRequest;
 import com.intermanage.backend.promotion.dto.PromotionDraft;
 import com.intermanage.backend.promotion.dto.PromotionRequestResponse;
@@ -73,6 +78,8 @@ public class PromotionRequestService {
     static final String TOPIC = "promotion-requests";
     private static final String LABEL_FORMAT = "PRO_PRO_FOR_67";
     private static final String LABEL_LOGIN = "asystent";
+    /** Ile ostatnich zmian ceny artykułu sprawdzamy, żeby znaleźć tę, która już weszła. */
+    private static final int RECENT_CHANGES = 10;
     private static final int MAX_DAYS = 366;
     private static final BigDecimal MAX_PRICE = new BigDecimal("99999.99");
     private static final Set<AgentMacroStatus> QUEUED = Set.of(AgentMacroStatus.QUEUED, AgentMacroStatus.OFFERED);
@@ -165,7 +172,7 @@ public class PromotionRequestService {
             checkPrice(newPurchasePrice, "zakupu");
         }
         PromotionSetupArticle article = article(storeId, code);
-        BigDecimal current = positive(article.regularPrice());
+        BigDecimal current = transaction.execute(status -> currentPrice(storeId, article));
         BigDecimal changed = price;
         if (price != null && current != null && current.compareTo(price) == 0) {
             if (newPurchasePrice == null) {
@@ -179,8 +186,61 @@ public class PromotionRequestService {
                 : margin(article, sale, newPurchasePrice == null ? lastPurchase : newPurchasePrice);
         BigDecimal required = requiredMargin(storeId, article);
         return new PromotionDraft(article.itm8(), article.ean(), article.name(), article.brand(), changed, null, null,
-                article.regularPrice(), lastPurchase, article.lastPurchaseDate(), margin, required,
+                current, lastPurchase, article.lastPurchaseDate(), margin, required,
                 warning(sale, null, margin, required), newPurchasePrice);
+    }
+
+    /** Okno „Zmień cenę” na karcie artykułu; nic nie zapisuje. */
+    public PriceChangeArticle priceArticle(UUID storeId, String code, UUID userId) {
+        boolean allowed = allowed(storeId, userId);
+        return transaction.execute(status -> {
+            PromotionSetupArticle article = article(storeId, code);
+            PriceChangeArticle.Order order = lines.findPriceChanges(storeId, article.itm8(), Limit.of(1)).stream()
+                    .findFirst().map(line -> {
+                        PromotionRequest request = load(storeId, line.getRequestId());
+                        return new PriceChangeArticle.Order(response(request), line.getPrice(),
+                                line.getNewPurchasePrice(), request.getCreatedAt());
+                    }).orElse(null);
+            return new PriceChangeArticle(article.itm8(), article.ean(), article.name(), article.vatPercent(),
+                    currentPrice(storeId, article), positive(article.lastPurchasePrice()), article.lastPurchaseDate(),
+                    requiredMargin(storeId, article), allowed, order);
+        });
+    }
+
+    /**
+     * Cena zwykła na teraz: z ostatniej udanej zmiany, dopóki nie ma nowszego raportu kartoteki albo cen z kas
+     * (pomyłkę da się wtedy od razu cofnąć na dawną cenę), a bez niej z kartoteki. Wymaga transakcji.
+     */
+    private BigDecimal currentPrice(UUID storeId, PromotionSetupArticle article) {
+        BigDecimal reported = positive(article.regularPrice());
+        Product product = products.findByStoreIdAndItm8(storeId, article.itm8()).orElse(null);
+        if (product == null || product.getLastSeenImport() == null
+                || product.getLastSeenImport().getReportGeneratedAt() == null) {
+            return reported;
+        }
+        Instant reportedAt = Stream.of(product.getLastSeenImport().getReportGeneratedAt(), product.getSalePriceAt())
+                .filter(Objects::nonNull).max(Comparator.naturalOrder()).orElseThrow()
+                .atZone(StoreTime.ZONE).toInstant();
+        for (PromotionRequestLine line : lines.findPriceChanges(storeId, article.itm8(), Limit.of(RECENT_CHANGES))) {
+            PromotionRequest request = load(storeId, line.getRequestId());
+            if (!request.getCreatedAt().isAfter(reportedAt)) {
+                break;
+            }
+            if (line.getPrice() != null && status(request, job(request)).equals("DONE")) {
+                return line.getPrice();
+            }
+        }
+        return reported;
+    }
+
+    /** Z karty artykułu nie zlecamy drugiej zmiany, zanim skończy się pierwsza: wygrałaby ta, która wejdzie później. */
+    private void checkNoChangeInProgress(UUID storeId, PromotionDraft draft) {
+        lines.findPriceChanges(storeId, draft.itm8(), Limit.of(1)).stream().findFirst()
+                .map(line -> load(storeId, line.getRequestId()))
+                .filter(request -> Set.of("WAITING", "RUNNING").contains(status(request, job(request))))
+                .ifPresent(request -> {
+                    throw ApiException.conflict("Cena artykułu " + draft.name() + " jest już zmieniana");
+                });
     }
 
     private static void checkPrice(BigDecimal price, String what) {
@@ -246,6 +306,9 @@ public class PromotionRequestService {
                 PromotionDraft draft = item.dateTo() == null
                         ? priceDraft(storeId, item.code(), item.price(), item.newPurchasePrice())
                         : draft(storeId, item.code(), item.price(), item.dateFrom(), item.dateTo());
+                if (item.proposalId() == null && item.dateTo() == null) {
+                    checkNoChangeInProgress(storeId, draft);
+                }
                 if (draft.warning() != null && !body.confirmed()) {
                     throw ApiException.conflict(question(draft));
                 }
@@ -373,7 +436,9 @@ public class PromotionRequestService {
                     line.getItm8(), line.getName(), line.getPrice(), line.getNewPurchasePrice(),
                     article == null ? null : RegularPriceMacro.vatCode(article.vatPercent()));
         }).toList();
-        String title = items.size() == 1 ? "Zmiana ceny z asystenta: " + found.getFirst().getName()
+        String title = items.size() == 1
+                ? (found.getFirst().getProposalId() == null ? "Zmiana ceny: " : "Zmiana ceny z asystenta: ")
+                        + found.getFirst().getName()
                 : "Zmiany cen z asystenta (" + items.size() + " art.)";
         request.sent(macros.regularPrices(storeId, title,
                 PriceChangeMacro.build(items, LocalDate.now(StoreTime.ZONE)), items.size(), userId).id());

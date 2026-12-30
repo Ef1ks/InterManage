@@ -15,7 +15,8 @@ import jakarta.validation.constraints.Size;
  * w Mercalys bez zmian; serwis czyści je jak w Karcie PLU ze zdjęcia). {@code shelfLifeDays}: termin spożycia z
  * rodzaju towaru (ser 4, wędlina 10), puste = bez zmian. {@code replace}: kod PLU, który już jest,
  * usunąć i założyć od nowa (puste = nie). {@code remove}: tylko usunąć kod PLU, bez nowego. {@code clear}: pola Karty
- * PLU do wyczyszczenia.
+ * PLU do wyczyszczenia. {@code textsOnly}: z karty artykułu, zmienić wolno tylko Kartę PLU, która już jest (artykuł bez
+ * kodu PLU to błąd, a nie nowy kod).
  */
 public record PluCodeCreateRequest(
         UUID proposalId,
@@ -27,10 +28,11 @@ public record PluCodeCreateRequest(
         @Max(value = 999, message = "Termin spożycia to 1-999 dni") Integer shelfLifeDays,
         Boolean replace,
         Boolean remove,
-        Set<PluCardField> clear) {
+        Set<PluCardField> clear,
+        Boolean textsOnly) {
 
     public PluCodeCreateRequest(UUID proposalId, String itm8, String composition, String producer, String storage,
             Integer shelfLifeDays, Boolean replace) {
-        this(proposalId, itm8, composition, producer, storage, shelfLifeDays, replace, null, null);
+        this(proposalId, itm8, composition, producer, storage, shelfLifeDays, replace, null, null, null);
     }
 }

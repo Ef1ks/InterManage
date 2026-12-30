@@ -118,7 +118,10 @@ export function DeliveriesList({ store }: { store: StoreSummary }) {
   )
 }
 
-/** Zdjęcie (na telefonie od razu aparat) albo plik ze skanera; po odczycie przejście do edytora. */
+/** Tyle samo przyjmuje serwer. */
+const MAX_PAGES = 10
+
+/** Zdjęcie (na telefonie od razu aparat) albo pliki jednego dokumentu; po odczycie przejście do edytora. */
 function ScanButtons({ storeId }: { storeId: string }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -128,10 +131,15 @@ function ScanButtons({ storeId }: { storeId: string }) {
   const [preparing, setPreparing] = useState(false)
   const [invoiceOpen, setInvoiceOpen] = useState(false)
 
-  const read = async (file: File | undefined) => {
-    if (!file) return
+  const read = async (files: File[]) => {
+    if (files.length === 0) return
+    if (files.length > MAX_PAGES) {
+      toast.error(`Jeden dokument może mieć najwyżej ${MAX_PAGES} zdjęć`)
+      return
+    }
     setPreparing(true)
-    const prepared = await prepareScan(file)
+    const prepared: File[] = []
+    for (const file of files) prepared.push(await prepareScan(file))
     setPreparing(false)
     scan.mutate(prepared, {
       onSuccess: (result) => {
@@ -151,7 +159,8 @@ function ScanButtons({ storeId }: { storeId: string }) {
         <div className="min-w-0">
           <h2 className="text-base font-semibold">Nowe przyjęcie</h2>
           <p className="mt-0.5 text-sm text-muted-foreground">
-            Zdjęcie albo skan WZ (AI odczyta dostawcę i ceny netto) albo faktura z KSeF.
+            Zdjęcie albo skan WZ (AI odczyta dostawcę i ceny netto) albo faktura z KSeF. Dokument z kilku stron wgraj
+            jednym razem: zaznacz wszystkie jego zdjęcia.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -193,7 +202,7 @@ function ScanButtons({ storeId }: { storeId: string }) {
         className="sr-only"
         tabIndex={-1}
         onChange={(event) => {
-          void read(event.target.files?.[0])
+          void read([...(event.target.files ?? [])])
           event.target.value = ''
         }}
       />
@@ -201,10 +210,11 @@ function ScanButtons({ storeId }: { storeId: string }) {
         ref={fileInput}
         type="file"
         accept="application/pdf,image/jpeg,image/png,image/webp"
+        multiple
         className="sr-only"
         tabIndex={-1}
         onChange={(event) => {
-          void read(event.target.files?.[0])
+          void read([...(event.target.files ?? [])])
           event.target.value = ''
         }}
       />

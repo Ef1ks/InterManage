@@ -52,6 +52,11 @@ public class GeminiMeatScanReader implements MeatScanReader {
             Daty w formacie RRRR-MM-DD: issueDate to data wystawienia, shipDate data wysyłki albo sprzedaży, gdy \
             jest na dokumencie (inaczej puste).""";
 
+    static final String SEVERAL_PAGES = """
+            To %d zdjęć jednego dokumentu (kolejne strony albo części tej samej strony). Odczytaj go jako całość: \
+            dostawca, numer i daty mogą być tylko na jednym ze zdjęć, a pozycje zbierz ze wszystkich, w kolejności \
+            dokumentu. Wiersz widoczny na dwóch zdjęciach to jedna pozycja.""";
+
     private final GeminiJsonClient gemini;
 
     public GeminiMeatScanReader(GeminiJsonClient gemini) {
@@ -59,19 +64,22 @@ public class GeminiMeatScanReader implements MeatScanReader {
     }
 
     @Override
-    public Reading read(byte[] content, String contentType, List<String> articles, List<String> suppliers) {
+    public Reading read(List<Page> pages, List<String> articles, List<String> suppliers) {
         if (!gemini.configured()) {
             throw new Unavailable("Odczyt skanów nie jest skonfigurowany (brak klucza Gemini)");
         }
         String lists = "Mięso z kartoteki sklepu (numer | nazwa | marka):\n" + numbered(articles)
                 + "\nDostawcy sklepu (numer | nazwa | NIP):\n" + numbered(suppliers);
+        List<Map<String, Object>> parts = new ArrayList<>();
+        parts.add(Map.of("text", lists));
+        for (Page page : pages) {
+            parts.add(Map.of("inline_data", Map.of("mime_type", page.contentType(),
+                    "data", Base64.getEncoder().encodeToString(page.content()))));
+        }
+        parts.add(Map.of("text", pages.size() == 1 ? "Odczytaj ten dokument." : SEVERAL_PAGES.formatted(pages.size())));
         Map<String, Object> body = Map.of(
                 "systemInstruction", Map.of("parts", List.of(Map.of("text", INSTRUCTION))),
-                "contents", List.of(Map.of("role", "user", "parts", List.of(
-                        Map.of("text", lists),
-                        Map.of("inline_data", Map.of("mime_type", contentType,
-                                "data", Base64.getEncoder().encodeToString(content))),
-                        Map.of("text", "Odczytaj ten dokument.")))),
+                "contents", List.of(Map.of("role", "user", "parts", parts)),
                 "generationConfig", Map.of(
                         "responseMimeType", "application/json",
                         "responseSchema", SCHEMA,

@@ -139,6 +139,8 @@ function integrationLines() {
       `WEBWAIT|${DIALOG}|Oui|${screen.confirmText}|${PAGE_TIMEOUT_MS}`,
       `WEBCLICK|${DIALOG}|Oui`,
       `WEBPAGE|${WINDOW}|${screen.resultPage}|${screen.result}|${INTEGRATION_TIMEOUT_MS}|${screen.alertWindow}|${screen.emptyText}|${screen.alertButton}|bez-integracji${busy}`,
+      // Treść wyniku na koniec raportu, bo po Powrót znika (RetiloDo od 1.55, starsze pomijają linię).
+      `#WEBTEXT|${WINDOW}|${screen.resultPage}|Wynik integracji plików`,
       `WEBCLICK|${WINDOW}|${screen.result}`,
       'WEBGOTO|bez-integracji',
       `LABEL|${busyLabel}`,

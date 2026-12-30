@@ -40,11 +40,14 @@ import com.intermanage.backend.plucard.component.PluCardMacro;
 import com.intermanage.backend.plucard.component.PluSections;
 import com.intermanage.backend.plucard.component.PluText;
 import com.intermanage.backend.plucard.dto.ArticlePlu;
+import com.intermanage.backend.plucard.dto.PluCardArticle;
 import com.intermanage.backend.plucard.dto.PluCodeCreateRequest;
 import com.intermanage.backend.plucard.dto.PluCodeResponse;
 import com.intermanage.backend.plucard.entity.PluCardField;
 import com.intermanage.backend.plucard.entity.PluCodeRequest;
+import com.intermanage.backend.plucard.entity.PluProductType;
 import com.intermanage.backend.plucard.mapper.PluCodeMapper;
+import com.intermanage.backend.plucard.repository.PluCardRequestRepository;
 import com.intermanage.backend.plucard.repository.PluCodeRequestRepository;
 import com.intermanage.backend.product.component.PendingProduct;
 import com.intermanage.backend.product.entity.Product;
@@ -79,6 +82,7 @@ public class PluCodeService {
     private static final Set<AgentMacroStatus> QUEUED = Set.of(AgentMacroStatus.QUEUED, AgentMacroStatus.OFFERED);
 
     private final PluCodeRequestRepository requests;
+    private final PluCardRequestRepository cardRequests;
     private final ProductRepository products;
     private final ProductImportRepository imports;
     private final ScaleCodeService scaleCodes;
@@ -101,7 +105,9 @@ public class PluCodeService {
             ProductCodeLinkMacroService codeLinkMacros, AgentMacroService macros, AgentMacroJobRepository jobs,
             PendingLabelsMacroService pendingLabels, AppUserRepository users, PluCodeMapper mapper, LiveEvents live,
             TransactionTemplate transaction, PluSections sections, StoreFileQueueService fileQueue,
-            ProductDraftRepository drafts, ProductCodeLinkService codeLinks) {
+            ProductDraftRepository drafts, ProductCodeLinkService codeLinks,
+            PluCardRequestRepository cardRequests) {
+        this.cardRequests = cardRequests;
         this.drafts = drafts;
         this.codeLinks = codeLinks;
         this.requests = requests;
@@ -201,6 +207,10 @@ public class PluCodeService {
             // Makro niczego by nie zmieniło; tak samo wygląda „od nowa” zatwierdzone w programie, który go nie zna.
             throw ApiException.conflict("Artykuł " + product.getName() + " ma już kod PLU. Usunięcie i założenie od "
                     + "nowa zatwierdź w przeglądarce");
+        }
+        if (Boolean.TRUE.equals(body.textsOnly()) && !textsOnly) {
+            throw ApiException.conflict("Artykuł " + product.getName() + " nie ma kodu PLU, więc nie ma Karty PLU "
+                    + "do zmiany");
         }
         ProductCodeLink link = null;
         if (scale == null) {
@@ -561,6 +571,72 @@ public class PluCodeService {
             }
             return result;
         });
+    }
+
+    /**
+     * Okno „Zmień Kartę PLU” na karcie artykułu. Teksty pochodzą z naszych udanych zleceń (z asystenta, karty artykułu
+     * i zdjęcia etykiety): każde pole z najnowszego, które je zmieniło, bo jedno zlecenie zmienia czasem samo jedno pole.
+     */
+    public PluCardArticle cardArticle(UUID storeId, String itm8) {
+        return transaction.execute(status -> {
+            Product product = article(storeId, itm8);
+            List<PluCodeRequest> ordered = requests.findActiveByItm8(storeId, product.getItm8());
+            List<SentTexts> sent = new ArrayList<>();
+            Instant removedAt = null;
+            for (PluCodeRequest request : ordered) {
+                if (!status(request, job(request)).equals("DONE")) {
+                    continue;
+                }
+                if (request.isRemovePlu()) {
+                    // Z kodem PLU zniknęła też jego Karta PLU.
+                    removedAt = request.getCreatedAt();
+                    break;
+                }
+                sent.add(new SentTexts(request.getCreatedAt(), request.getComposition(), request.getProducer(),
+                        request.getStorage(), days(request.getShelfLifeDays()), request.getClearFields()));
+            }
+            if (!product.isPending()) {
+                for (PluCardRequestRepository.SentCard card : cardRequests.findSentCards(storeId, product.getId())) {
+                    if (removedAt == null || card.getSentAt().isAfter(removedAt)) {
+                        sent.add(new SentTexts(card.getSentAt(), card.getComposition(), card.getProducer(),
+                                card.getStorage(), days(card.getProductType() == PluProductType.OTHER
+                                        ? card.getOtherShelfLifeDays() : card.getProductType().shelfLifeDays()),
+                                Set.of()));
+                    }
+                }
+            }
+            sent.sort(Comparator.comparing(SentTexts::sentAt).reversed());
+            ArticlePlu plu = article(storeId, product);
+            return new PluCardArticle(product.getItm8(), product.getName(), plu == null ? null : plu.pluCode(),
+                    scaleCode(storeId, product),
+                    latest(sent, PluCardField.COMPOSITION, SentTexts::composition),
+                    latest(sent, PluCardField.PRODUCER, SentTexts::producer),
+                    latest(sent, PluCardField.STORAGE, SentTexts::storage),
+                    latest(sent, PluCardField.SHELF_LIFE, SentTexts::shelfLifeDays),
+                    ordered.isEmpty() ? null : response(ordered.getFirst()));
+        });
+    }
+
+    private record SentTexts(Instant sentAt, String composition, String producer, String storage, String shelfLifeDays,
+            Set<PluCardField> cleared) {
+    }
+
+    private static String days(Integer days) {
+        return days == null ? null : days.toString();
+    }
+
+    /** Najnowsza wartość pola; {@code null}, gdy pola nikt nie wpisał albo ostatnio je wyczyszczono. */
+    private static PluCardArticle.Sent latest(List<SentTexts> sent, PluCardField field,
+            Function<SentTexts, String> value) {
+        for (SentTexts texts : sent) {
+            if (blank(value.apply(texts)) != null) {
+                return new PluCardArticle.Sent(value.apply(texts), texts.sentAt());
+            }
+            if (texts.cleared().contains(field)) {
+                return null;
+            }
+        }
+        return null;
     }
 
     /** Kod PLU jednego artykułu z kodem 24 z kartoteki; {@code null} = nie ma go w kartotece. */

@@ -188,6 +188,7 @@ sealed partial class Player
             FinishRemote(Ahk.Eq(title, "Makro zakończone") ? "OK" : "ERROR", text);
             return;
         }
+        text = (text + PageNotes).TrimStart('\n');
         if (Ahk.StartsWith(title, "Błąd makra"))
         {
             // Przebieg w nowym oknie Mercalys do wklejenia w zgłoszeniu; w dawnym oknie jest pusty.
@@ -209,6 +210,7 @@ sealed partial class Player
             if (RemoteId == "" || RemoteFinished)
                 return;
             RemoteFinished = true;
+            text = (text + PageNotes).TrimStart('\n');
             // Pierwsza linia opisu, bo agent przycina długi opis od końca; serwer ją zdejmuje.
             if (state == "ERROR" && StepsTotal > 0)
                 text = "#DONE|" + (StepsEnded ? StepsTotal : Math.Max(0, StepIndex - 1)) + "\n" + StepWhere() + text;
@@ -581,6 +583,9 @@ sealed partial class Player
             var newWindowOnly = line.StartsWith("#NEW|", StringComparison.OrdinalIgnoreCase);
             if (newWindowOnly)
                 line = line.Substring(5).Trim();
+            // #WEBTEXT to polecenie zapisane jak komentarz: starsze odtwarzacze je pomijają, a makro działa dalej.
+            if (line.StartsWith("#WEBTEXT|", StringComparison.OrdinalIgnoreCase))
+                line = line.Substring(1);
             if (line == "" || line.StartsWith("#", StringComparison.Ordinal))
                 continue;
             // Tylko nazwy już odczytane: znak % w zwykłej linii zostaje bez zmian.
@@ -647,6 +652,11 @@ sealed partial class Player
                         MacroBox(StopAt(problem), "Błąd makra", MessageBoxIcon.Warning);
                         return "";
                     }
+                    break;
+                case "WEBTEXT":
+                    // #WEBTEXT|okno|fragment adresu|nagłówek: treść strony na koniec raportu makra (od 1.55)
+                    if (parts.Count >= 4)
+                        SavePageText(parts.P(2), parts.P(3), parts.P(4));
                     break;
                 case "WEBTRACE":
                 {
@@ -1630,7 +1640,7 @@ sealed partial class Player
             Pause(50);
         }
 
-        if (report != "")
+        if (report != "" || PageNotes != "" && !PartMode)
             MacroBox(report, "Makro zakończone", MessageBoxIcon.Information);
         else if (!PartMode)
             Notify("Zakończono", "Makro ze schowka zostało wykonane.");

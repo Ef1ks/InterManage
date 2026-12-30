@@ -18,9 +18,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.intermanage.backend.auth.repository.AppUserRepository;
-import com.intermanage.backend.common.component.ScanFiles;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.meat.component.MeatScanReader;
+import com.intermanage.backend.meat.component.MeatScanStore;
 import com.intermanage.backend.meat.dto.MeatScanJob;
 import com.intermanage.backend.meat.dto.MeatScanResult;
 import com.intermanage.backend.meat.entity.MeatDeliveryScan;
@@ -43,6 +43,7 @@ public class MeatScanQueueService {
     static final int PARALLEL = 4;
 
     private final MeatDeliveryScanRepository scans;
+    private final MeatScanStore scanStore;
     private final AppUserRepository users;
     private final MeatDeliveryService deliveries;
     private final MeatPurchaseSettingsService notifier;
@@ -50,10 +51,11 @@ public class MeatScanQueueService {
     private final TransactionTemplate transaction;
     private final Semaphore slots = new Semaphore(PARALLEL);
 
-    public MeatScanQueueService(MeatDeliveryScanRepository scans, AppUserRepository users,
+    public MeatScanQueueService(MeatDeliveryScanRepository scans, MeatScanStore scanStore, AppUserRepository users,
             MeatDeliveryService deliveries, MeatPurchaseSettingsService notifier, JsonMapper json,
             PlatformTransactionManager transactionManager) {
         this.scans = scans;
+        this.scanStore = scanStore;
         this.users = users;
         this.deliveries = deliveries;
         this.notifier = notifier;
@@ -61,22 +63,15 @@ public class MeatScanQueueService {
         this.transaction = new TransactionTemplate(transactionManager);
     }
 
-    /** Zapisuje zdjęcie i zleca odczyt w tle; odpowiedź od razu, ze stanem {@code READING}. */
-    public MeatScanJob upload(UUID storeId, MultipartFile file, UUID userId) {
-        byte[] content = ScanFiles.content(file);
-        String contentType = ScanFiles.contentType(content);
-        if (contentType == null) {
-            throw ApiException.badRequest(MeatDeliveryService.UNSUPPORTED_FILE);
-        }
-        MeatScanJob job = transaction.execute(status -> {
-            MeatDeliveryScan scan = new MeatDeliveryScan(storeId, ScanFiles.fileName(file, contentType), contentType,
-                    content, users.getReferenceById(userId));
+    /** Zapisuje zdjęcia jednego dokumentu (kolejne strony) i zleca odczyt w tle; odpowiedź od razu, ze stanem {@code READING}. */
+    public MeatScanJob upload(UUID storeId, List<MultipartFile> uploaded, UUID userId) {
+        List<MeatScanStore.StoredFile> files = MeatScanStore.read(uploaded);
+        return transaction.execute(status -> {
+            MeatDeliveryScan scan = scanStore.save(storeId, files, users.getReferenceById(userId));
             scan.queue();
-            scans.save(scan);
             startAfterCommit(scan.getId());
             return job(scan);
         });
-        return job;
     }
 
     /** Moja kolejka w sklepie: czytane, gotowe do sprawdzenia i nieudane, od najnowszego. */
@@ -96,7 +91,7 @@ public class MeatScanQueueService {
                 throw ApiException.conflict(scan.getError() != null ? scan.getError()
                         : "Ten skan nie ma odczytu do sprawdzenia");
             }
-            return parse(scan.getResult());
+            return parse(scan.getResult()).withPageTypes(scanStore.pageTypes(scan));
         });
         return deliveries.refreshDuplicate(storeId, result);
     }
@@ -217,8 +212,8 @@ public class MeatScanQueueService {
         MeatScanResult result = scan.getResult() == null ? null : parse(scan.getResult());
         String supplier = result == null ? null
                 : result.supplier() != null ? result.supplier().name() : result.readSupplierName();
-        return new MeatScanJob(scan.getId(), scan.getStatus(), scan.getContentType(), scan.getCreatedAt(),
-                scan.getError(), supplier, result == null ? null : result.documentNumber(),
+        return new MeatScanJob(scan.getId(), scan.getStatus(), scan.getContentType(), scan.getPageCount(),
+                scan.getCreatedAt(), scan.getError(), supplier, result == null ? null : result.documentNumber(),
                 result == null ? null : result.deliveryDate(), result == null ? 0 : result.lines().size(),
                 result == null ? null : result.duplicateId(), scan.isDismissed());
     }

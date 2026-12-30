@@ -21,10 +21,15 @@ export type MeatSupplier = { id: string; code: string | null; name: string; nip:
 /** Skąd przypisanie pozycji: zapamiętane u dostawcy, propozycja AI albo brak. */
 export type MeatLineMatch = 'LINK' | 'MODEL' | 'NONE'
 
+/** Najwięcej zdjęć jednego dokumentu (tyle samo przyjmuje serwer). */
+export const MAX_MEAT_PAGES = 10
+
 /** Odczyt zdjęcia WZ do sprawdzenia przed zapisem. */
 export type MeatScanResult = {
   scanId: string | null
   contentType: string | null
+  /** Typy plików kolejnych stron; bez zdjęcia puste. */
+  pageTypes: string[]
   supplier: MeatSupplier | null
   supplierMatch: 'MARK' | 'NIP' | 'MODEL' | null
   readSupplierName: string | null
@@ -46,11 +51,12 @@ export type MeatScanResult = {
   }[]
 }
 
-/** Zdjęcie WZ w kolejce odczytu na serwerze. */
+/** Dokument WZ (jedno albo kilka zdjęć) w kolejce odczytu na serwerze. */
 export type MeatScanJob = {
   scanId: string
   status: 'READING' | 'DONE' | 'FAILED'
   contentType: string
+  pageCount: number
   createdAt: string
   error: string | null
   supplierName: string | null
@@ -70,6 +76,7 @@ export type MeatDelivery = {
   ksefInvoiceId: string | null
   scanId: string | null
   scanContentType: string | null
+  scanPageTypes: string[]
   lines: {
     id: string
     documentName: string
@@ -144,10 +151,13 @@ const path = (storeId: string) => `/stores/${storeId}/meat-deliveries`
 
 const queueKey = (storeId: string) => [...meatKey(storeId), 'scans'] as const
 
-export const scanImagePath = (storeId: string, scanId: string) => `/api${path(storeId)}/scans/${scanId}`
+/** `page` od 1. */
+export const scanImagePath = (storeId: string, scanId: string, page = 1) =>
+  `/api${path(storeId)}/scans/${scanId}${page > 1 ? `?page=${page}` : ''}`
 
 /** Samo wysłanie zdjęcia (odczyt idzie potem w tle na serwerze); wolne łącze sklepu, więc z zapasem. */
 const UPLOAD_TIMEOUT_MS = 90_000
+const NEXT_PAGE_TIMEOUT_MS = 30_000
 /** Jak często sprawdzać kolejkę, póki AI coś czyta (kilka do kilkunastu sekund na dokument). */
 const QUEUE_POLL_MS = 3_000
 
@@ -238,8 +248,8 @@ export function useMeatScanActions(storeId: string) {
   }
 }
 
-/** Zdjęcie wysyłane na serwer: wysyłki idą równolegle, a w tym czasie można robić kolejne zdjęcia. */
-export type MeatUpload = { key: string; storeId: string; photo: PickedImage; error: string | null }
+/** Dokument wysyłany na serwer (strony po kolei): wysyłki idą równolegle, a w tym czasie można robić następny. */
+export type MeatUpload = { key: string; storeId: string; photos: PickedImage[]; error: string | null }
 
 let uploads: MeatUpload[] = []
 let uploadNumber = 0
@@ -265,8 +275,9 @@ export function useMeatUploads(storeId: string) {
 async function send(queryClient: QueryClient, upload: MeatUpload) {
   try {
     const form = new FormData()
-    form.append('file', filePart(upload.photo.uri, upload.photo.name, upload.photo.type))
-    await api<MeatScanJob>(`${path(upload.storeId)}/scans`, { method: 'POST', form, timeoutMs: UPLOAD_TIMEOUT_MS })
+    for (const photo of upload.photos) form.append('file', filePart(photo.uri, photo.name, photo.type))
+    const timeoutMs = UPLOAD_TIMEOUT_MS + (upload.photos.length - 1) * NEXT_PAGE_TIMEOUT_MS
+    await api<MeatScanJob>(`${path(upload.storeId)}/scans`, { method: 'POST', form, timeoutMs })
     setUploads(uploads.filter((item) => item.key !== upload.key))
     await queryClient.invalidateQueries({ queryKey: queueKey(upload.storeId) })
   } catch (e) {
@@ -275,9 +286,9 @@ async function send(queryClient: QueryClient, upload: MeatUpload) {
   }
 }
 
-/** Wysyła zdjęcia w tle i od razu wraca. */
-export function uploadMeatScans(queryClient: QueryClient, storeId: string, photos: PickedImage[]) {
-  const added = photos.map((photo) => ({ key: `wz-${++uploadNumber}`, storeId, photo, error: null }))
+/** Wysyła dokumenty w tle i od razu wraca; każdy to jego strony po kolei. */
+export function uploadMeatScans(queryClient: QueryClient, storeId: string, documents: PickedImage[][]) {
+  const added = documents.map((photos) => ({ key: `wz-${++uploadNumber}`, storeId, photos, error: null }))
   setUploads([...added, ...uploads])
   added.forEach((upload) => void send(queryClient, upload))
 }
@@ -290,9 +301,33 @@ export function retryMeatUpload(queryClient: QueryClient, key: string) {
   void send(queryClient, again)
 }
 
-/** Niewysłane zdjęcie z telefonu (na serwerze go nie ma). */
+/** Niewysłany dokument z telefonu (na serwerze go nie ma); `restoreMeatUpload` oddaje go na listę. */
 export function dropMeatUpload(key: string) {
   setUploads(uploads.filter((item) => item.key !== key))
+}
+
+export function restoreMeatUpload(upload: MeatUpload) {
+  if (!uploads.some((item) => item.key === upload.key)) setUploads([upload, ...uploads])
+}
+
+const NO_PAGES: PickedImage[] = []
+let pages: Record<string, PickedImage[]> = {}
+const pageListeners = new Set<() => void>()
+
+/** Zdjęcia dokumentu, którego jeszcze nie wysłano; żyją poza ekranem, więc wyjście z niego ich nie gubi. */
+export function useMeatPages(storeId: string) {
+  return useSyncExternalStore(
+    (listener) => {
+      pageListeners.add(listener)
+      return () => pageListeners.delete(listener)
+    },
+    () => pages[storeId] ?? NO_PAGES,
+  )
+}
+
+export function setMeatPages(storeId: string, change: (current: PickedImage[]) => PickedImage[]) {
+  pages = { ...pages, [storeId]: change(pages[storeId] ?? NO_PAGES) }
+  pageListeners.forEach((listener) => listener())
 }
 
 export function useMeatActions(storeId: string) {

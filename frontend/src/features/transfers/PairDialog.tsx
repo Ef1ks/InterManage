@@ -28,7 +28,7 @@ const pairKey = (pair: TransferPair) => pair.noteId ?? pair.documentId ?? pair.r
 export function PairDialog({ open, onClose, ...props }: Props & { open: boolean }) {
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="max-h-[85dvh] gap-5 overflow-y-auto p-6 sm:max-w-lg">
+      <DialogContent className="flex max-h-[85dvh] flex-col gap-5 p-6 sm:max-w-lg">
         {open && <PairForm onClose={onClose} {...props} />}
       </DialogContent>
     </Dialog>
@@ -83,6 +83,7 @@ function PairForm({ storeId, movement, onClose, onLinked }: Props) {
   }
   return (
     <Form
+      className="flex min-h-0 flex-col"
       onSubmit={(event) => {
         event.preventDefault()
         const pair = found.find((one) => pairKey(one) === value)
@@ -102,6 +103,8 @@ function PairForm({ storeId, movement, onClose, onLinked }: Props) {
       {header}
       <RadioGroup
         aria-label="Wydana MM"
+        // Przewija się sama lista: tytuł i przyciski zostają na miejscu.
+        className="min-h-20 overflow-y-auto overscroll-contain pr-1"
         value={value}
         onValueChange={(next) => {
           setPicked(next as string)

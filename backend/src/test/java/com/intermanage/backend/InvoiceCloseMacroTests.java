@@ -52,6 +52,9 @@ class InvoiceCloseMacroTests {
                 assertThat(lines.subList(i + 1, lines.size())).as(lines.get(i)).contains("LABEL|" + parts[label]);
             }
         }
+        // Treść wyniku jest zapisana, zanim Powrót zamknie stronę.
+        assertThat(lines.get(lines.indexOf("WEBCLICK|Mercalys|btnB1_Retour_LnkBouton") - 1))
+                .isEqualTo("#WEBTEXT|Mercalys|na-e015|Wynik integracji plików");
         assertThat(lines.get(lines.indexOf("WEBCLICK|Mercalys|btnB1_Retour_LnkBouton") + 1))
                 .isEqualTo("WEBGOTO|bez-integracji");
     }

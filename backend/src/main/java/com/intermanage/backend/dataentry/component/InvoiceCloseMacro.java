@@ -41,6 +41,8 @@ public final class InvoiceCloseMacro {
     private static final String INTEGRATION_CONFIRM_TEXT = "interacj";
     private static final String INTEGRATION_RESULT_PAGE = "na-e015";
     private static final String INTEGRATION_RESULT = "btnB1_Retour_LnkBouton";
+    /** Nagłówek treści tej strony na końcu raportu makra (RetiloDo od 1.55, starsze pomijają linię). */
+    static final String INTEGRATION_REPORT = "Wynik integracji plików";
     /** Okno komunikatu Mercalys (bez tytułu) na ekranie integracji: brak plików albo zajęta operacja. */
     private static final String INTEGRATION_ALERT_WINDOW = "ahk_class Internet Explorer_TridentDlgFrame";
     private static final String INTEGRATION_EMPTY_TEXT = "brak PZ";
@@ -171,6 +173,8 @@ public final class InvoiceCloseMacro {
             out.add("WEBPAGE|" + WINDOW + "|" + INTEGRATION_RESULT_PAGE + "|" + INTEGRATION_RESULT + "|"
                     + INTEGRATION_TIMEOUT_MS + "|" + INTEGRATION_ALERT_WINDOW + "|" + INTEGRATION_EMPTY_TEXT + "|"
                     + INTEGRATION_ALERT_BUTTON + "|bez-integracji" + busy);
+            // Treść wyniku do raportu: po Powrót znika, a bez niej nie wiadomo, czemu Mercalys odrzucił plik (30.12.2026).
+            out.add("#WEBTEXT|" + WINDOW + "|" + INTEGRATION_RESULT_PAGE + "|" + INTEGRATION_REPORT);
             out.add("WEBCLICK|" + WINDOW + "|" + INTEGRATION_RESULT);
             out.add("WEBGOTO|bez-integracji");
             out.add("LABEL|" + busyLabel);

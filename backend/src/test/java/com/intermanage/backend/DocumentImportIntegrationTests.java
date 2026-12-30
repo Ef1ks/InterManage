@@ -20,7 +20,10 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.MethodOrderer;
+import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestMethodOrder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -41,6 +44,7 @@ import jakarta.servlet.http.Cookie;
 })
 @AutoConfigureMockMvc
 @Import({TestcontainersConfiguration.class, RecordingAccountMailer.Config.class})
+@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class DocumentImportIntegrationTests {
 
     /** Nagłówek jak w raporcie "Statystyka: Wejścia/Wyjścia" (z francuskimi znakami). */
@@ -104,7 +108,9 @@ class DocumentImportIntegrationTests {
                 .andExpect(status().isNotFound());
     }
 
+    /** Pierwszy, bo liczy wszystkie przyjęcia sklepu, a pozostałe testy dodają swoje. */
     @Test
+    @Order(1)
     void importStoresAllDocumentTypesAndMergesLaterReports() throws Exception {
         Cookie owner = login();
         String a = docNumber();
@@ -166,11 +172,11 @@ class DocumentImportIntegrationTests {
                 .andExpect(jsonPath(docA + ".supplierDocumentNumber").value(org.hamcrest.Matchers.contains((Object) null)))
                 .andExpect(jsonPath("$.documents[?(@.number == '" + b + "')].supplierDocumentNumber").value("F/016441/26"));
 
-        // Kolejny raport z nakładającego się okresu: zmieniona linia 1, nowa linia 3, brak linii 2. Raport ma cały
-        // dokument, więc linia 2 już nie obowiązuje (przechodzi do document_lines_replaced).
+        // Kolejny raport z nakładającego się okresu: inna ilość w linii 1, nowy artykuł w linii 3, brak linii 2.
+        // Przyjęcie jest faktem: dochodzi tylko nowy artykuł i brakujący numer dokumentu dostawcy.
         upload(owner, report(STORE_NUMBER,
                 line("PZ", a, "09516048398", 1, "4", "4.49", "17.96"),
-                line("PZ", a, "09516048398", 3, "1", "10", "10"),
+                withItm8(line("PZ", a, "09516048398", 3, "1", "10", "10"), "0000061515427"),
                 line("PZ", b, "F/016441/26", 1, "12", "1.5", "18")))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.createdCount").value(0))
@@ -180,13 +186,13 @@ class DocumentImportIntegrationTests {
                 mvc.perform(get(url("/pz")).cookie(owner)).andReturn().getResponse().getContentAsString(),
                 docA + ".id").getFirst());
         mvc.perform(get(url("/pz/" + idA)).cookie(owner))
-                .andExpect(jsonPath("$.lineCount").value(2))
+                .andExpect(jsonPath("$.lineCount").value(3))
                 .andExpect(jsonPath("$.supplierDocumentNumber").value("09516048398"))
                 .andExpect(jsonPath("$.lines[0].lineNumber").value(1))
-                .andExpect(jsonPath("$.lines[0].quantity").value(4))
+                .andExpect(jsonPath("$.lines[0].quantity").value(3))
                 .andExpect(jsonPath("$.lines[0].marginPercent").value(31.5))
-                .andExpect(jsonPath("$.lines[1].lineNumber").value(3))
-                .andExpect(jsonPath("$.purchaseValue").value(27.96));
+                .andExpect(jsonPath("$.lines[2].lineNumber").value(3))
+                .andExpect(jsonPath("$.purchaseValue").value(23.47));
 
         mvc.perform(get(importsUrl()).cookie(owner))
                 .andExpect(jsonPath("$[0].updatedCount").value(1))
@@ -195,39 +201,120 @@ class DocumentImportIntegrationTests {
 
     /**
      * PZ 1103300 w 10023: nowszy raport przenumerował linie (artykuły z linii 9-10 dostały 8-9), a import dopisywał
-     * je jako nowe linie obok starych, więc artykuły były na bonie dwa razy. Starszy raport wgrany później nie
-     * może zdjąć linii z nowszego.
+     * je jako nowe linie obok starych, więc artykuły były na bonie dwa razy. Przyjęcie zostaje takie, jak w pierwszym
+     * raporcie, także z numerem dokumentu dostawcy, a starszy raport wgrany później też niczego nie zmienia.
      */
     @Test
-    void renumberedLinesInNewerReportReplaceOldOnesAndOlderReportDoesNotRemoveAny() throws Exception {
+    void deliveryStaysAsInFirstReportWhenLaterOneRenumbersOrOmitsLines() throws Exception {
         Cookie owner = login();
         String number = docNumber();
         upload(owner, report(STORE_NUMBER, "16/11/2026 - 10:26:08",
-                withItm8(line("PZ", number, "", 8, "3.38", "22.95", "77.57"), "0000099028362"),
-                withItm8(line("PZ", number, "", 9, "3.28", "22.95", "75.28"), "0000099033526"),
-                withItm8(line("PZ", number, "", 10, "2.4", "22.95", "55.08"), "0000099033858")))
+                withDate(withItm8(line("PZ", number, "", 8, "3.38", "22.95", "77.57"), "0000099028362"), "16/11/2026"),
+                withDate(withItm8(line("PZ", number, "", 9, "3.28", "22.95", "75.28"), "0000099033526"), "16/11/2026"),
+                withDate(withItm8(line("PZ", number, "", 10, "2.4", "22.95", "55.08"), "0000099033858"), "16/11/2026")))
                 .andExpect(status().isCreated());
-        // Nowszy raport: pierwszy artykuł zniknął, pozostałe przesunięte o jeden numer w górę.
+        // Nowszy raport: pierwszy artykuł zniknął (na przyjęciu zostaje), pozostałe przesunięte o jeden numer w górę.
         upload(owner, report(STORE_NUMBER, "17/11/2026 - 07:20:59",
-                withItm8(line("PZ", number, "", 8, "3.28", "22.95", "75.28"), "0000099033526"),
-                withItm8(line("PZ", number, "", 9, "2.4", "22.95", "55.08"), "0000099033858")))
+                withDate(withItm8(line("PZ", number, "", 8, "3.28", "22.95", "75.28"), "0000099033526"), "16/11/2026"),
+                withDate(withItm8(line("PZ", number, "", 9, "2.4", "22.95", "55.08"), "0000099033858"), "16/11/2026")))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.updatedCount").value(1));
+                .andExpect(jsonPath("$.updatedCount").value(0));
+
+        String id = id(storeId, "/pz", number);
+        mvc.perform(get(url("/pz/" + id)).cookie(owner))
+                .andExpect(jsonPath("$.lineCount").value(3))
+                .andExpect(jsonPath("$.lines[*].itm8").value(org.hamcrest.Matchers.containsInAnyOrder(
+                        "0000099028362", "0000099033526", "0000099033858")))
+                .andExpect(jsonPath("$.lines[*].lineNumber").value(org.hamcrest.Matchers.contains(8, 9, 10)))
+                .andExpect(jsonPath("$.purchaseValue").value(207.93));
+
+        // Starszy raport wgrany później tylko dopisuje swoje linie, niczego nie zdejmuje.
+        upload(owner, report(STORE_NUMBER, "15/11/2026 - 08:00:00",
+                withDate(withItm8(line("PZ", number, "", 8, "3.38", "22.95", "77.57"), "0000099028362"), "16/11/2026")))
+                .andExpect(status().isCreated());
+        mvc.perform(get(url("/pz/" + id)).cookie(owner))
+                .andExpect(jsonPath("$.lineCount").value(3));
+    }
+
+    /**
+     * Zbiorczy raport z 11.12.2026 (10023) nie miał części artykułów z przyjęć sprzed tygodni, a były na fakturze.
+     * Artykuł zostaje więc na przyjęciu, a ten sam artykuł pod innym numerem nie dochodzi drugi raz.
+     */
+    @Test
+    void articleMissingInMuchLaterReportStaysOnDelivery() throws Exception {
+        Cookie owner = login();
+        String number = docNumber();
+        upload(owner, report(STORE_NUMBER, "18/11/2026 - 19:15:18",
+                withDate(withItm8(line("PZ", number, "", 1, "50", "20.39", "1019.5"), "0000099027470"), "18/11/2026"),
+                withDate(withItm8(line("PZ", number, "", 2, "40", "18.87", "754.8"), "0000099027471"), "18/11/2026")))
+                .andExpect(status().isCreated());
+        upload(owner, report(STORE_NUMBER, "11/12/2026 - 12:23:05",
+                withDate(withItm8(line("PZ", number, "", 1, "40", "18.87", "754.8"), "0000099027471"), "18/11/2026")))
+                .andExpect(status().isCreated());
 
         String id = id(storeId, "/pz", number);
         mvc.perform(get(url("/pz/" + id)).cookie(owner))
                 .andExpect(jsonPath("$.lineCount").value(2))
-                .andExpect(jsonPath("$.lines.length()").value(2))
-                .andExpect(jsonPath("$.lines[0].itm8").value("0000099033526"))
-                .andExpect(jsonPath("$.lines[1].itm8").value("0000099033858"))
-                .andExpect(jsonPath("$.purchaseValue").value(130.36));
+                .andExpect(jsonPath("$.lines[*].itm8").value(
+                        org.hamcrest.Matchers.containsInAnyOrder("0000099027470", "0000099027471")))
+                .andExpect(jsonPath("$.purchaseValue").value(1774.3));
+    }
 
-        // Starszy raport wgrany później tylko dopisuje swoje linie, niczego nie zdejmuje.
-        upload(owner, report(STORE_NUMBER, "15/11/2026 - 08:00:00",
-                withItm8(line("PZ", number, "", 8, "3.38", "22.95", "77.57"), "0000099028362")))
-                .andExpect(status().isCreated());
-        mvc.perform(get(url("/pz/" + id)).cookie(owner))
-                .andExpect(jsonPath("$.lineCount").value(3));
+    /** Likwidację można wygenerować ponownie, więc artykuł, którego już na niej nie ma, wypada; ze starej nie. */
+    @Test
+    void articleLeavesRegeneratedWriteOffOnlyInFirstDays() throws Exception {
+        Cookie owner = login();
+        for (String[] generated : new String[][] {{"20/11/2026 - 06:00:00", "1"}, {"11/12/2026 - 12:23:05", "2"}}) {
+            String number = "PL" + docNumber();
+            upload(owner, report(STORE_NUMBER, "18/11/2026 - 19:15:18",
+                    withDate(withItm8(line("PL", number, "", 1, "1", "-2", "-2"), "0000099027470"), "18/11/2026"),
+                    withDate(withItm8(line("PL", number, "", 2, "1", "-3", "-3"), "0000099027471"), "18/11/2026")))
+                    .andExpect(status().isCreated());
+            upload(owner, report(STORE_NUMBER, generated[0],
+                    withDate(withItm8(line("PL", number, "", 1, "1", "-3", "-3"), "0000099027471"), "18/11/2026")))
+                    .andExpect(status().isCreated());
+            mvc.perform(get(url("/pl/" + id(storeId, "/pl", number))).cookie(owner))
+                    .andExpect(jsonPath("$.lineCount").value(Integer.parseInt(generated[1])));
+        }
+    }
+
+    /** V344 oddaje artykuły zdjęte z przyjęcia, a likwidacji wygenerowanej ponownie następnego dnia nie rusza. */
+    @Test
+    void migrationRestoresArticlesRemovedByMuchLaterReport() throws Exception {
+        Cookie owner = login();
+        String receipt = docNumber();
+        String writeOff = "PL" + docNumber();
+        for (String number : List.of(receipt, writeOff)) {
+            String type = number.equals(receipt) ? "PZ" : "PL";
+            upload(owner, report(STORE_NUMBER, "19/11/2026 - 06:00:00",
+                    withDate(withItm8(line(type, number, "", 1, "50", "20.39", "1019.5"), "0000099027470"), "18/11/2026"),
+                    withDate(withItm8(line(type, number, "", 2, "40", "18.87", "754.8"), "0000099027471"), "18/11/2026")))
+                    .andExpect(status().isCreated());
+            // Stan sprzed poprawki: pierwszy artykuł zdjęty z dokumentu, sumy bez niego.
+            String columns = "id, document_id, line_number, nomenclature_code, nomenclature_name, itm8, ean, name, brand, "
+                    + "unit, quantity, purchase_price, sale_price_current, sale_price_document, purchase_value, "
+                    + "sale_value_gross, sale_value_net, vat_rate, vat_value, margin_value, margin_percent, "
+                    + "supplier_code, supplier_name";
+            String document = "(select id from documents where number = ? and store_id = ?::uuid)";
+            jdbc.update("insert into document_lines_replaced (" + columns + ", replaced_import_id) select " + columns
+                    + ", (select last_import_id from documents where id = document_id) from document_lines "
+                    + "where line_number = 1 and document_id = " + document, number, storeId);
+            jdbc.update("delete from document_lines where line_number = 1 and document_id = " + document, number, storeId);
+            jdbc.update("update documents set line_count = 1, purchase_value = 754.8 where id = " + document,
+                    number, storeId);
+        }
+
+        jdbc.execute(new org.springframework.core.io.ClassPathResource(
+                "db/migration/V344__restore_document_lines.sql").getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+
+        mvc.perform(get(url("/pz/" + id(storeId, "/pz", receipt))).cookie(owner))
+                .andExpect(jsonPath("$.lines.length()").value(2))
+                .andExpect(jsonPath("$.lineCount").value(2))
+                .andExpect(jsonPath("$.supplierName").value("SCAPR POLSKA SP.Z.O.O."))
+                .andExpect(jsonPath("$.purchaseValue").value(1774.3));
+        mvc.perform(get(url("/pl/" + id(storeId, "/pl", writeOff))).cookie(owner))
+                .andExpect(jsonPath("$.lines.length()").value(1))
+                .andExpect(jsonPath("$.purchaseValue").value(754.8));
     }
 
     @Test
@@ -887,6 +974,11 @@ class DocumentImportIntegrationTests {
 
     private static String[] withItm8(String[] line, String itm8) {
         line[9] = itm8;
+        return line;
+    }
+
+    private static String[] withDate(String[] line, String day) {
+        line[4] = day + " 00:00:00";
         return line;
     }
 

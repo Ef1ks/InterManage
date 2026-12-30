@@ -326,6 +326,37 @@ class AssistantPromotionIntegrationTests {
                         org.hamcrest.Matchers.containsString("pole na karcie jest zablokowane")));
     }
 
+    /** „Zmień cenę” na karcie artykułu: bez propozycji asystenta, jedna zmiana naraz, a pomyłkę da się od razu cofnąć. */
+    @Test
+    void priceChangesFromArticleCard() throws Exception {
+        priceArticle(owner).andExpect(status().isOk()).andExpect(jsonPath("$.salePrice").value(16.49))
+                .andExpect(jsonPath("$.allowed").value(true)).andExpect(jsonPath("$.order").doesNotExist());
+        priceArticle(employee(false)).andExpect(status().isOk()).andExpect(jsonPath("$.allowed").value(false));
+
+        String created = create(owner, "[{\"code\":\"" + BUTTER + "\",\"price\":17.99}]", false)
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String id = JsonPath.read(created, "$[0].id");
+        assertThat(jdbc.queryForObject("select title from agent_macro_jobs where id = ?::uuid", String.class, jobOf(id)))
+                .isEqualTo("Zmiana ceny: MASLO EXTRA 200G");
+        priceArticle(owner).andExpect(jsonPath("$.salePrice").value(16.49))
+                .andExpect(jsonPath("$.order.price").value(17.99))
+                .andExpect(jsonPath("$.order.request.status").value("WAITING"));
+        create(owner, "[{\"code\":\"" + BUTTER + "\",\"price\":18.99}]", true).andExpect(status().isConflict())
+                .andExpect(content -> assertThat(content.getResponse().getContentAsString()).contains("już zmieniana"));
+
+        jdbc.update("update agent_macro_jobs set status = 'DONE', finished_at = now() where id = ?::uuid", jobOf(id));
+        // Raport z ceną sprzed zmiany: obowiązuje cena ze zlecenia, a starą można wpisać z powrotem.
+        priceArticle(owner).andExpect(jsonPath("$.salePrice").value(17.99))
+                .andExpect(jsonPath("$.order.request.status").value("DONE"));
+        create(owner, "[{\"code\":\"" + BUTTER + "\",\"price\":17.99}]", true).andExpect(status().isConflict());
+        create(owner, "[{\"code\":\"" + BUTTER + "\",\"price\":16.49}]", true).andExpect(status().isOk());
+    }
+
+    private ResultActions priceArticle(Cookie cookie) throws Exception {
+        return mvc.perform(get("/api/stores/" + storeId + "/promotion-requests/article").param("itm8", BUTTER)
+                .cookie(cookie));
+    }
+
     @Test
     void onlyManagerAndAboveSetPromotions() throws Exception {
         String items = "[{\"code\":\"61462142\",\"price\":11.54,\"dateTo\":\"" + end + "\"}]";

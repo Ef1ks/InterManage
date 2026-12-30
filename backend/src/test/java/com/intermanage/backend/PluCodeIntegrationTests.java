@@ -389,6 +389,43 @@ class PluCodeIntegrationTests {
         assertThat(other).isNotEqualTo(id);
     }
 
+    /** „Zmień Kartę PLU” na karcie artykułu: teksty wpisane ostatnio z programu i nigdy nowy kod PLU. */
+    @Test
+    void pluCardChangesFromArticleCard() throws Exception {
+        create("{\"itm8\":\"" + CURD + "\",\"shelfLifeDays\":4,\"textsOnly\":true}").andExpect(status().isConflict());
+        cardArticle().andExpect(status().isOk()).andExpect(jsonPath("$.pluCode").doesNotExist());
+
+        jdbc.update("update products set plu = '205' where store_id = ?::uuid and itm8 = ?", storeId, HAM);
+        cardArticle().andExpect(jsonPath("$.pluCode").value("205"))
+                .andExpect(jsonPath("$.scaleEan").value("2405770000000"))
+                .andExpect(jsonPath("$.composition").doesNotExist()).andExpect(jsonPath("$.order").doesNotExist());
+
+        changeCard("\"composition\":\"Mięso, sól\",\"producer\":\"Zakład A\"", false);
+        changeCard("\"producer\":\"Zakład B\",\"shelfLifeDays\":7,\"clear\":[\"COMPOSITION\"]", true);
+        cardArticle().andExpect(jsonPath("$.composition").doesNotExist())
+                .andExpect(jsonPath("$.producer.value").value("Zaklad B"))
+                .andExpect(jsonPath("$.producer.sentAt").isNotEmpty())
+                .andExpect(jsonPath("$.shelfLifeDays.value").value("7"))
+                .andExpect(jsonPath("$.storage").doesNotExist())
+                .andExpect(jsonPath("$.order.status").value("DONE"));
+    }
+
+    private void changeCard(String fields, boolean knownText) throws Exception {
+        if (knownText) {
+            cardArticle().andExpect(jsonPath("$.composition.value").value("Mieso, sol"));
+        }
+        String id = JsonPath.read(create("{\"itm8\":\"" + HAM + "\",\"textsOnly\":true," + fields + "}")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.textsOnly").value(true))
+                .andReturn().getResponse().getContentAsString(), "$.id");
+        cardArticle().andExpect(jsonPath("$.order.status").value("WAITING"));
+        jdbc.update("update agent_macro_jobs set status = 'DONE', finished_at = now() where id = ?::uuid", macroJob(id));
+        jdbc.update("update plu_code_requests set done_at = now() where id = ?::uuid", id);
+    }
+
+    private ResultActions cardArticle() throws Exception {
+        return mvc.perform(get("/api/stores/" + storeId + "/plu-codes/article").param("itm8", HAM).cookie(owner));
+    }
+
     /** „Usuń PLU” bez nowego i „wyczyść Kartę PLU”: obie zmiany z rozmowy do makra. */
     @Test
     void pluIsRemovedOrItsCardCleared() throws Exception {

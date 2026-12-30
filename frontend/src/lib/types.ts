@@ -4379,6 +4379,8 @@ export type MeatScanResult = {
   /** Pusty przy szkicu z faktury KSeF (bez skanu WZ). */
   scanId: string | null
   contentType: string | null
+  /** Typy plików kolejnych stron dokumentu; bez skanu puste. */
+  pageTypes: string[]
   supplier: MeatSupplier | null
   /** MARK: zapamiętany numer weterynaryjny / BDO / NIP, NIP: NIP z dokumentu, MODEL: wybór AI. */
   supplierMatch: 'MARK' | 'NIP' | 'MODEL' | null
@@ -4415,6 +4417,7 @@ export type MeatDelivery = {
   ksefInvoiceId: string | null
   scanId: string | null
   scanContentType: string | null
+  scanPageTypes: string[]
   lines: MeatDeliveryLine[]
   createdBy: string | null
   createdAt: string

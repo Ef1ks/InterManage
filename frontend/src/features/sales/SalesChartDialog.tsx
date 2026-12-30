@@ -24,6 +24,8 @@ import { bonNumber, documentPaths, formatMoney, formatPrice, formatQuantity } fr
 import { findProducts, useProductPrices } from '@/features/inventory/api'
 import { ArticlePriceHistory } from '@/features/inventory/ArticlePriceHistory'
 import { meaDocumentPath } from '@/features/mea/paths'
+import { PluCardChange } from '@/features/inventory/PluCardDialog'
+import { PriceChangeControl, PriceChangeState } from '@/features/inventory/PriceChangeDialog'
 import { PriceMarkdownButton } from '@/features/inventory/PriceMarkdownDialog'
 import { ProductPhoto } from '@/features/inventory/ProductPhoto'
 import { ArticleCodeFields, ArticleCodesCard } from '@/features/sales/ArticleCodes'
@@ -895,6 +897,7 @@ function ArticleFacts({
 }) {
   const cover = useStockCover(storeId, target, lastSaleDate, history, rangeLabel)
   const canMarkDown = useCan('INVENTORY', 'EDIT')
+  const canEditData = useCan('DATA_ENTRY', 'EDIT')
   const deliveries = useArticleDeliveries(storeId, target.itm8)
   const supplier = deliveries.data ? pickSupplier(deliveries.data, todayIso()) : null
   if (isPending) return <LoadingPanel className="h-24 rounded-lg" />
@@ -949,7 +952,14 @@ function ArticleFacts({
         <Fact label="Rotacja">{article.rotation == null ? '—' : formatQuantity(article.rotation)}</Fact>
         <Fact
           label="Cena sprzedaży"
-          action={canMarkDown && article.ean ? <PriceMarkdownButton storeId={storeId} article={article} /> : undefined}
+          action={
+            article.ean && !article.mergedInto ? (
+              <div className="flex flex-wrap items-center gap-x-1.5">
+                {canMarkDown && <PriceMarkdownButton storeId={storeId} article={article} />}
+                {canEditData && <PriceChangeControl storeId={storeId} article={article} />}
+              </div>
+            ) : undefined
+          }
         >
           {article.promoPrice != null ? (
             <>
@@ -1019,6 +1029,7 @@ function ArticleFacts({
         </Fact>
         {article.cadencierCurrent && <CadencierFact price={article.cadencierCurrent} />}
       </div>
+      {canEditData && article.ean && !article.mergedInto && <PriceChangeState storeId={storeId} article={article} />}
       <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
         {supplier && (
           <Detail label={supplier.cheapestOf > 1 ? 'Najtańszy dostawca' : 'Ostatni dostawca'}>
@@ -1052,6 +1063,7 @@ function ArticleFacts({
         {article.plu && (
           <Detail label="PLU">
             <span className="tabular-nums">{article.plu}</span>
+            {canEditData && !article.mergedInto && <PluCardChange storeId={storeId} article={article} />}
           </Detail>
         )}
         {article.vatPercent != null && <Detail label="VAT">{article.vatPercent}%</Detail>}
@@ -1288,7 +1300,7 @@ function ArticleDeliveries({ storeId, itm8 }: { storeId: string; itm8: string })
                 </BeforeCorrection>
               </td>
               <td className="px-3 py-1.5 text-right whitespace-nowrap">
-                <PriceChange delivery={delivery} />
+                <DeliveryPriceChange delivery={delivery} />
                 {delivery.purchasePrice == null ? '—' : `${formatPrice(delivery.purchasePrice)} zł`}
                 {delivery.originalQuantity != null && (
                   <span
@@ -1471,7 +1483,7 @@ function BeforeCorrection({ changed, children }: { changed: boolean; children: R
 }
 
 /** Zmiana ceny względem poprzedniej (starszej) dostawy, także przy innym sortowaniu; bez zmiany nic. */
-function PriceChange({ delivery }: { delivery: ArticleDelivery }) {
+function DeliveryPriceChange({ delivery }: { delivery: ArticleDelivery }) {
   const before = delivery.previousPurchasePrice
   const now = delivery.purchasePrice
   if (before == null || now == null || before === 0 || Math.abs(now - before) < 0.005) return null

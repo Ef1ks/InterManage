@@ -171,6 +171,10 @@ class TransferReceiptIntegrationTests {
                 .andExpect(jsonPath("$.incoming[0].count.receiptId").value(receipt))
                 .andExpect(jsonPath("$.incoming[0].lines[1].issued").value(4))
                 .andExpect(jsonPath("$.incoming[0].lines[1].counted").value(3));
+        // Telefon sprzed kontroli ilości nie zna stanu „przeliczona” i zamykał się na nim, więc dostaje „w toku”.
+        report(to).andExpect(jsonPath("$[0].status").value("UNDERWAY"));
+        read(to, "/report?from=" + today + "&to=" + today + "&allStatuses=true")
+                .andExpect(jsonPath("$[0].status").value("COUNTED"));
         read(to, "/board/counts").andExpect(jsonPath("$.toCount").value(0)).andExpect(jsonPath("$.toEnter").value(1));
         // Przeliczonej MM nie da się już wycofać, a poprawki czekają na wejście przyjęcia do Mercalys.
         act(from, issue, "cancel", "{}").andExpect(status().isConflict());
@@ -333,6 +337,9 @@ class TransferReceiptIntegrationTests {
         act(from, all, "approve", "{\"copies\":0}").andExpect(status().isOk());
         read(to, "/counts").andExpect(jsonPath("$", hasSize(0)));
         board(to).andExpect(jsonPath("$.incoming[0].status").value("WITHDRAWN"));
+        report(to).andExpect(jsonPath("$", hasSize(0)));
+        read(to, "/report?from=" + today + "&to=" + today + "&allStatuses=true")
+                .andExpect(jsonPath("$[0].status").value("WITHDRAWN"));
         send(owner, post(url(to, "/counts")), count(issue, "[]", "[]")).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail").value(containsString("wycofał")));
 

@@ -10,7 +10,11 @@ import java.util.List;
  */
 public interface MeatScanReader {
 
-    Reading read(byte[] content, String contentType, List<String> articles, List<String> suppliers);
+    /** {@code pages}: kolejne strony jednego dokumentu, co najmniej jedna. */
+    Reading read(List<Page> pages, List<String> articles, List<String> suppliers);
+
+    record Page(byte[] content, String contentType) {
+    }
 
     /**
      * {@code supplierNo}: numer z listy dostawców (od 1, 0 = nie wiadomo). Daty jak na dokumencie, {@code null}

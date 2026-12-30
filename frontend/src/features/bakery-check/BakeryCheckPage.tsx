@@ -21,9 +21,11 @@ export function BakeryCheckPage() {
     )
   }
   return (
-    <Routes>
-      <Route index element={<CheckStart storeId={store.id} />} />
-      <Route path=":checkId" element={<CheckEditor key={store.id} storeId={store.id} />} />
-    </Routes>
+    <div data-wide-page>
+      <Routes>
+        <Route index element={<CheckStart storeId={store.id} />} />
+        <Route path=":checkId" element={<CheckEditor key={store.id} storeId={store.id} />} />
+      </Routes>
+    </div>
   )
 }

@@ -62,7 +62,8 @@ type EditorLine = {
 
 type Draft = {
   scanId: string | null
-  scanContentType: string | null
+  /** Typy plików kolejnych stron skanu. */
+  scanPageTypes: string[]
   /** Faktura KSeF, z której powstał szkic (bez skanu). */
   ksefInvoiceId: string | null
   supplierId: string | null
@@ -101,7 +102,7 @@ function lineName(line: EditorLine): string {
 function fromScan(scan: MeatScanResult): Draft {
   return {
     scanId: scan.scanId,
-    scanContentType: scan.contentType,
+    scanPageTypes: scan.pageTypes ?? [],
     ksefInvoiceId: scan.ksefInvoiceId,
     supplierId: scan.supplier?.id ?? null,
     supplierInfo: scan,
@@ -124,7 +125,7 @@ function fromScan(scan: MeatScanResult): Draft {
 function fromDelivery(delivery: MeatDelivery): Draft {
   return {
     scanId: delivery.scanId,
-    scanContentType: delivery.scanContentType,
+    scanPageTypes: delivery.scanPageTypes ?? [],
     ksefInvoiceId: delivery.ksefInvoiceId,
     supplierId: delivery.supplier.id,
     supplierInfo: null,
@@ -202,7 +203,7 @@ export function DeliveryEditor({ store }: { store: StoreSummary }) {
     ? fromScan(scan)
     : {
         scanId: null,
-        scanContentType: null,
+        scanPageTypes: [],
         ksefInvoiceId: null,
         supplierId: null,
         supplierInfo: null,
@@ -339,7 +340,7 @@ function Editor({ store, initial, saved }: { store: StoreSummary; initial: Draft
       )}
 
       <div className={cn('grid gap-6', draft.scanId && 'lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]')}>
-        {draft.scanId && <ScanPreview storeId={store.id} scanId={draft.scanId} contentType={draft.scanContentType} />}
+        {draft.scanId && <ScanPreview storeId={store.id} scanId={draft.scanId} pageTypes={draft.scanPageTypes} />}
 
         <div className="min-w-0 space-y-5">
           <section className="space-y-3 rounded-xl border bg-card p-5">
@@ -466,20 +467,30 @@ function Editor({ store, initial, saved }: { store: StoreSummary; initial: Draft
 }
 
 /**
- * Skan obok formularza: zdjęcie albo PDF w ramce; na telefonie nad formularzem i niższy. PDF idzie przez adres blob,
- * bo backend nie pozwala osadzać swoich odpowiedzi w ramkach (X-Frame-Options), jak przy drukowaniu faktur.
+ * Skan obok formularza, strony jedna pod drugą; na telefonie nad formularzem i niższy.
  */
-function ScanPreview({
-  storeId,
-  scanId,
-  contentType,
-}: {
-  storeId: string
-  scanId: string
-  contentType: string | null
-}) {
-  const url = scanFileUrl(storeId, scanId)
-  const pdf = contentType === 'application/pdf'
+function ScanPreview({ storeId, scanId, pageTypes }: { storeId: string; scanId: string; pageTypes: string[] }) {
+  return (
+    <div className="lg:sticky lg:top-[calc(var(--chrome-top)+1.5rem)] lg:self-start">
+      <div className="max-h-[60svh] space-y-2 overflow-auto rounded-xl border bg-muted lg:max-h-[calc(100svh-7rem)]">
+        {pageTypes.map((type, index) => (
+          <ScanPage
+            key={index}
+            url={scanFileUrl(storeId, scanId, index + 1)}
+            pdf={type === 'application/pdf'}
+            label={pageTypes.length > 1 ? `Skan dokumentu WZ, strona ${index + 1}` : 'Skan dokumentu WZ'}
+          />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Zdjęcie albo PDF w ramce. PDF idzie przez adres blob, bo backend nie pozwala osadzać swoich odpowiedzi w ramkach
+ * (X-Frame-Options), jak przy drukowaniu faktur.
+ */
+function ScanPage({ url, pdf, label }: { url: string; pdf: boolean; label: string }) {
   const [pdfUrl, setPdfUrl] = useState<string | null>(null)
   useEffect(() => {
     if (!pdf) return
@@ -499,33 +510,22 @@ function ScanPreview({
     }
   }, [pdf, url])
 
+  if (!pdf) {
+    return (
+      <a href={url} target="_blank" rel="noreferrer" className="block">
+        <img src={url} alt={label} className="w-full" />
+      </a>
+    )
+  }
+  if (!pdfUrl) return <div className="h-[60svh] w-full loading-shimmer lg:h-[calc(100svh-7rem)]" />
   return (
-    <div className="lg:sticky lg:top-[calc(var(--chrome-top)+1.5rem)] lg:self-start">
-      <div className="overflow-hidden rounded-xl border bg-muted">
-        {pdf ? (
-          pdfUrl ? (
-            // Chrome sam dobiera powiększenie w wąskiej ramce i trafia źle (mała strona, pasek w poziomie):
-            // `view=FitH` dopasowuje stronę do szerokości ramki, `navpanes=0` chowa panel miniatur.
-            <iframe
-              title="Skan dokumentu WZ"
-              src={`${pdfUrl}#view=FitH&navpanes=0`}
-              className="h-[60svh] w-full lg:h-[calc(100svh-7rem)]"
-            />
-          ) : (
-            <div className="h-[60svh] w-full loading-shimmer lg:h-[calc(100svh-7rem)]" />
-          )
-        ) : (
-          <a
-            href={url}
-            target="_blank"
-            rel="noreferrer"
-            className="block max-h-[60svh] overflow-auto lg:max-h-[calc(100svh-7rem)]"
-          >
-            <img src={url} alt="Skan dokumentu WZ" className="w-full" />
-          </a>
-        )}
-      </div>
-    </div>
+    // Chrome sam dobiera powiększenie w wąskiej ramce i trafia źle (mała strona, pasek w poziomie):
+    // `view=FitH` dopasowuje stronę do szerokości ramki, `navpanes=0` chowa panel miniatur.
+    <iframe
+      title={label}
+      src={`${pdfUrl}#view=FitH&navpanes=0`}
+      className="block h-[60svh] w-full lg:h-[calc(100svh-7rem)]"
+    />
   )
 }
 

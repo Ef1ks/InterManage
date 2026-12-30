@@ -85,6 +85,7 @@ MM bez pary (`PAIR`) i dokumenty bez wskazanego sklepu (`STORE`) przypominają s
 
 - **Przyjęcie MM** (`app/transfer-count`, kafelek z licznikiem przy `TRANSFERS`): lista MM, potem wszystkie artykuły z wyszukiwarką u góry i aparatem. Skan przechodzi do ilości; kodu spoza MM nie dopisuje, tylko o tym mówi. Wpisane ilości zapisują się w telefonie po każdej zmianie (`lib/transfer-count-draft.ts`) i wracają po zamknięciu aplikacji.
 - **MM między sklepami** (`app/transfers.tsx`): sam podgląd stanu. Przyjęcie i poprawki są na komputerze.
+- **Starsza aplikacja w telefonie** (zakładki „Do przyjęcia / Raport / Różnice”, sprzed 29.12.2026) zamyka się na stanie, którego nie zna. Dlatego `GET /report` bez `allStatuses=true` oddaje tylko stany znane tamtej wersji: `COUNTED` i `RECOUNT` jako `UNDERWAY`, a wycofanych (`WITHDRAWN`) nie ma wcale (`TransferReportService.reportForOldPhones`). Przeglądarka wysyła `allStatuses=true`. Nowy stan MM trzeba dopisać i tam.
 
 ## Niesprawdzone
 

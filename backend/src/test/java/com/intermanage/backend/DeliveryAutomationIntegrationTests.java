@@ -47,6 +47,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.intermanage.backend.agent.entity.AgentMacroKind;
+import com.intermanage.backend.agent.entity.AgentMacroStatus;
+import com.intermanage.backend.agent.service.AgentMacroService;
 import com.intermanage.backend.agent.service.PriceControlMacroService;
 import com.intermanage.backend.auth.security.JwtService;
 import com.intermanage.backend.common.component.LiveEvents;
@@ -717,6 +720,77 @@ class DeliveryAutomationIntegrationTests {
         assertThat(jdbc.queryForObject("""
                 select count(*) from store_file_queue where store_id = ?::uuid and folder_key = 'data-entry-xml'
                 and removed_at is null""", Integer.class, storeId)).isZero();
+    }
+
+    @Test
+    void enteredDeliveryLeavesNothingToCloseInDataEntry() throws Exception {
+        String invoiceId = invoice(NUMBER);
+        String id = confirmedDelivery(NUMBER);
+        waitFor("select count(*) from deliveries where id = ?::uuid and ksef_invoice_id = ?::uuid", id, invoiceId);
+        jdbc.update("insert into store_agent_settings (store_id, enabled, updated_at) values (?::uuid, true, now())",
+                storeId);
+        mvc.perform(post(path("/" + id + "/entry/preview")).cookie(owner).with(csrf()))
+                .andExpect(status().isOk());
+        mvc.perform(post(path("/" + id + "/entry/accept")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"lines\":[]}"))
+                .andExpect(status().isOk());
+        UUID xmlItem = jdbc.queryForObject("select xml_queue_item_id from deliveries where id = ?::uuid", UUID.class,
+                id);
+        transactions.executeWithoutResult(status -> events.publishEvent(
+                new StoreFileQueueService.FileSavedByAgent(UUID.fromString(storeId), xmlItem, "data-entry-xml")));
+        waitFor("select count(*) from deliveries where id = ?::uuid and close_queued_at is not null", id);
+        // Ta sama faktura zapisana też we Wprowadzaniu danych z innym kodem dostawcy i inna faktura tego sprzedawcy.
+        jdbc.update("""
+                insert into data_entry_invoice_closings (store_id, export_id, supplier_code, document_number,
+                    document_date, net_value)
+                select store_id, export_id, '16538', document_number, document_date, net_value
+                from data_entry_invoice_closings where store_id = ?::uuid and document_number = ?""", storeId, NUMBER);
+        UUID otherExport = jdbc.queryForObject("""
+                insert into data_entry_xml_exports (store_id, file_name, document_number, document_date, line_count,
+                    net_value, content, kind, saved_at)
+                values (?::uuid, 'inna.xml', 'INNA/1', current_date, 1, 1, ''::bytea, 'SAVED', now())
+                returning id""", UUID.class, storeId);
+        jdbc.update("""
+                insert into data_entry_invoice_closings (store_id, export_id, supplier_code, document_number,
+                    document_date, net_value)
+                values (?::uuid, ?, '50', 'INNA/1', current_date, 1)""", storeId, otherExport);
+        mvc.perform(get("/api/stores/" + storeId + "/data-entry/invoice-closings").cookie(owner))
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].documentNumber").value("INNA/1"));
+
+        // Makro skończyło się bez błędu, ale tej faktury nie zamknęło: dostawa ma błąd, a faktura wraca na listę.
+        String stopped = closeJob("Kody utworzone teraz: 0\nBony z listy: 1\n\nBEZ WYNIKU, sprawdź ręcznie:\n"
+                + NUMBER + " (dostawca 50)\n\nKoniec listy.");
+        endClose(id, stopped);
+        waitFor("select count(*) from deliveries where id = ?::uuid and entry_state = 'FAILED'", id);
+        mvc.perform(get("/api/stores/" + storeId + "/data-entry/invoice-closings").cookie(owner))
+                .andExpect(jsonPath("$.length()").value(3));
+
+        // Makro zamknęło fakturę: znika z listy pod każdym kodem dostawcy, też jako wygenerowana.
+        jdbc.update("update data_entry_invoice_closings set generated_at = now() where store_id = ?::uuid"
+                + " and document_number = ? and supplier_code <> '16538'", storeId, NUMBER);
+        endClose(id, closeJob("Bony z listy: 1\n\nNr BL -> Nr Zamów:\n" + NUMBER + " -> 11798\n\nZamknięte: \n11798 "
+                + NUMBER + "\nWszystkie dostawy z listy są zamknięte."));
+        waitFor("select count(*) from deliveries where id = ?::uuid and entry_state = 'ENTERED'", id);
+        mvc.perform(get("/api/stores/" + storeId + "/data-entry/invoice-closings").cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].documentNumber").value("INNA/1"));
+    }
+
+    private String closeJob(String message) {
+        return jdbc.queryForObject("""
+                insert into agent_macro_jobs (id, store_id, kind, title, macro, item_count, status, result_message,
+                    created_at, finished_at)
+                values (gen_random_uuid(), ?::uuid, 'INVOICE_CLOSE', 'Zamknij faktury (1)', '#', 1, 'DONE', ?, now(),
+                    now()) returning id::text""", String.class, storeId, message);
+    }
+
+    private void endClose(String delivery, String job) {
+        jdbc.update("update deliveries set entry_state = 'CLOSING', close_job_id = ?::uuid where id = ?::uuid", job,
+                delivery);
+        transactions.executeWithoutResult(status -> events.publishEvent(new AgentMacroService.MacroEnded(
+                UUID.fromString(storeId), UUID.fromString(job), AgentMacroKind.INVOICE_CLOSE, AgentMacroStatus.DONE)));
     }
 
     @Test

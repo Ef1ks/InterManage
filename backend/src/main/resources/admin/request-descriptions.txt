@@ -932,6 +932,7 @@ POST /{id}/cancel | Anulowanie karty PLU
 POST /{id}/restore | Przywrócenie karty PLU
 
 == Kod PLU z asystenta | ~/plu-codes
+GET /article | Karta PLU artykułu do zmiany
 GET /{id} | Zlecenie kodu PLU
 POST | Założenie kodu PLU
 POST /batch | Założenie kilku kodów PLU
@@ -1464,7 +1465,8 @@ DELETE /conversations/{conversationId} | Usunięcie rozmowy z asystentem AI
 POST /conversations/{conversationId}/restore | Przywrócenie rozmowy z asystentem AI
 
 == Promocje z asystenta | ~/promotion-requests
-POST | Założenie promocji z asystenta AI (makro na komputerze sklepu)
+GET /article | Ceny artykułu do zmiany
+POST | Założenie promocji z asystenta AI albo zmiana ceny artykułu (makro na komputerze sklepu)
 POST /{id}/retry | Ponowienie promocji z asystenta
 POST /{id}/cancel | Anulowanie promocji z asystenta
 POST /{id}/restore | Przywrócenie promocji z asystenta

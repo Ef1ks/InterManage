@@ -135,12 +135,21 @@ public class Document {
         updatedAt = createdAt;
     }
 
-    /** Data i numer dokumentu dostawcy z nowego pliku; {@code true}, gdy coś się zmieniło. */
+    /**
+     * Data i numer dokumentu dostawcy z nowego pliku; {@code true}, gdy coś się zmieniło. Na przyjęciu i korekcie
+     * ({@link DocumentType#isPermanent}) tylko uzupełnia brakujący numer.
+     */
     public boolean applyHeader(DocumentLineRow header, DocumentImport documentImport) {
+        boolean known = lastImport != null;
         lastImport = documentImport;
-        boolean changed = !header.documentDate().equals(documentDate)
+        if (known && type.isPermanent()
+                && (reportSupplierDocumentNumber != null || header.supplierDocumentNumber() == null)) {
+            return false;
+        }
+        LocalDateTime date = known && type.isPermanent() ? documentDate : header.documentDate();
+        boolean changed = !date.equals(documentDate)
                 || !Objects.equals(header.supplierDocumentNumber(), reportSupplierDocumentNumber);
-        documentDate = header.documentDate();
+        documentDate = date;
         reportSupplierDocumentNumber = header.supplierDocumentNumber();
         if (supplierDocumentNumberEditedAt == null) {
             supplierDocumentNumber = reportSupplierDocumentNumber;

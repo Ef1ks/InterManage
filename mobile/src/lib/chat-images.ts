@@ -55,13 +55,18 @@ export async function pickImages(
     quality: 1,
     allowsMultipleSelection: source === 'library' && limit > 1,
     selectionLimit: limit,
+    orderedSelection: source === 'library' && limit > 1,
   }
   const result =
     source === 'camera'
       ? await ImagePicker.launchCameraAsync(options)
       : await ImagePicker.launchImageLibraryAsync(options)
   if (result.canceled) return []
-  return Promise.all(result.assets.slice(0, limit).map((asset, index) => prepare(asset, index, maxSide)))
+  const images: PickedImage[] = []
+  // Po kolei, nie naraz: kilka dużych zdjęć w pamięci zamyka aplikację na słabszych telefonach.
+  for (const [index, asset] of result.assets.slice(0, limit).entries())
+    images.push(await prepare(asset, index, maxSide))
+  return images
 }
 
 /** Wynik wyboru: `null` = brak zgody na aparat; `tooLarge` = filmy i dokumenty, które nie zmieszczą się w wiadomości. */

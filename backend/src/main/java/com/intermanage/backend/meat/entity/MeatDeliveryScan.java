@@ -40,6 +40,10 @@ public class MeatDeliveryScan {
     @Column(nullable = false, updatable = false)
     private byte[] content;
 
+    /** Liczba zdjęć dokumentu; dalsze strony są w {@link MeatDeliveryScanPage}. */
+    @Column(name = "page_count", nullable = false, updatable = false)
+    private int pageCount = 1;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "created_by", updatable = false)
     private AppUser createdBy;
@@ -75,12 +79,14 @@ public class MeatDeliveryScan {
     protected MeatDeliveryScan() {
     }
 
-    public MeatDeliveryScan(UUID storeId, String fileName, String contentType, byte[] content, AppUser createdBy) {
+    public MeatDeliveryScan(UUID storeId, String fileName, String contentType, byte[] content, int pageCount,
+            AppUser createdBy) {
         this.storeId = storeId;
         this.fileName = fileName;
         this.contentType = contentType;
         this.size = content.length;
         this.content = content;
+        this.pageCount = pageCount;
         this.createdBy = createdBy;
     }
 
@@ -107,6 +113,10 @@ public class MeatDeliveryScan {
 
     public byte[] getContent() {
         return content;
+    }
+
+    public int getPageCount() {
+        return pageCount;
     }
 
     public AppUser getCreatedBy() {

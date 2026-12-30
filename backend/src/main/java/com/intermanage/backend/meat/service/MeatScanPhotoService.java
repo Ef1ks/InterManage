@@ -9,6 +9,7 @@ import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 
 import com.intermanage.backend.intake.service.DeliveryIntakeService;
+import com.intermanage.backend.meat.component.MeatScanStore;
 import com.intermanage.backend.meat.entity.MeatDeliveryScan;
 import com.intermanage.backend.meat.repository.MeatDeliveryScanRepository;
 
@@ -22,9 +23,12 @@ public class MeatScanPhotoService {
     private static final Logger log = LoggerFactory.getLogger(MeatScanPhotoService.class);
 
     private final MeatDeliveryScanRepository scans;
+    private final MeatScanStore scanStore;
     private final DeliveryIntakeService intake;
 
-    public MeatScanPhotoService(MeatDeliveryScanRepository scans, DeliveryIntakeService intake) {
+    public MeatScanPhotoService(MeatDeliveryScanRepository scans, MeatScanStore scanStore,
+            DeliveryIntakeService intake) {
+        this.scanStore = scanStore;
         this.scans = scans;
         this.intake = intake;
     }
@@ -49,7 +53,8 @@ public class MeatScanPhotoService {
         for (UUID id : scans.findWithoutDeliveryPhotos()) {
             try {
                 MeatDeliveryScan scan = scans.findById(id).orElseThrow();
-                if (intake.addScannedPages(id, scan.getContentType(), scan.getContent())) {
+                if (intake.addScannedPages(id, scanStore.files(scan).stream()
+                        .map(file -> new DeliveryIntakeService.ScannedFile(file.contentType(), file.content())).toList())) {
                     count++;
                 }
             } catch (RuntimeException e) {

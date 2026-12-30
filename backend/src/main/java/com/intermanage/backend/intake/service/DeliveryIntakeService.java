@@ -240,8 +240,12 @@ public class DeliveryIntakeService {
         return response(saved, attached, principal);
     }
 
-    /** WZ zeskanowany w Zakupie mięsa: id skanu, plik i odczyt (dostawca z listy albo nazwa i NIP z dokumentu). */
-    public record ScannedDocument(UUID id, UUID storeId, byte[] content, String contentType, UUID supplierId,
+    /** Plik skanu: zdjęcie albo PDF. */
+    public record ScannedFile(String contentType, byte[] content) {
+    }
+
+    /** WZ zeskanowany w Zakupie mięsa: id skanu, pliki (strony po kolei) i odczyt (dostawca z listy albo nazwa i NIP z dokumentu). */
+    public record ScannedDocument(UUID id, UUID storeId, List<ScannedFile> files, UUID supplierId,
             String supplierName, String supplierNip, String documentNumber, LocalDate documentDate, UUID userId) {
     }
 
@@ -257,7 +261,7 @@ public class DeliveryIntakeService {
         if (store == null || !store.isTestMode()) {
             return;
         }
-        List<ScannedImage> pages = images(scan.id(), scan.contentType(), scan.content());
+        List<ScannedImage> pages = images(scan.id(), scan.files());
         transaction.executeWithoutResult(status -> {
             if (deliveries.existsById(scan.id())) {
                 return;
@@ -283,8 +287,8 @@ public class DeliveryIntakeService {
      * Zdjęcia do dostawy ze skanu, która powstała bez nich (PDF sprzed 2026-12-19). {@code false} = dostawa ma już
      * zdjęcia albo pliku nie da się pokazać.
      */
-    public boolean addScannedPages(UUID deliveryId, String contentType, byte[] content) {
-        List<ScannedImage> pages = images(deliveryId, contentType, content);
+    public boolean addScannedPages(UUID deliveryId, List<ScannedFile> files) {
+        List<ScannedImage> pages = images(deliveryId, files);
         if (pages.isEmpty()) {
             return false;
         }
@@ -299,6 +303,10 @@ public class DeliveryIntakeService {
     }
 
     private record ScannedImage(String contentType, byte[] content) {
+    }
+
+    private static List<ScannedImage> images(UUID scanId, List<ScannedFile> files) {
+        return files.stream().flatMap(file -> images(scanId, file.contentType(), file.content()).stream()).toList();
     }
 
     /** Skan jako zdjęcia: zdjęcie bez zmian, PDF po stronie. PDF, którego nie da się otworzyć = bez zdjęć. */

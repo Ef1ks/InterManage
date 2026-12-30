@@ -28,8 +28,10 @@ import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.intermanage.backend.agent.dto.AgentMacroApi;
+import com.intermanage.backend.agent.entity.AgentMacroJob;
 import com.intermanage.backend.agent.entity.AgentMacroKind;
 import com.intermanage.backend.agent.entity.AgentMacroStatus;
+import com.intermanage.backend.agent.repository.AgentMacroJobRepository;
 import com.intermanage.backend.agent.service.AgentMacroService;
 import com.intermanage.backend.agent.service.PriceControlMacroService;
 import com.intermanage.backend.agent.service.InvoiceCloseMacroService;
@@ -44,6 +46,7 @@ import com.intermanage.backend.dataentry.component.ArticleName;
 import com.intermanage.backend.dataentry.component.LooseGoods;
 import com.intermanage.backend.dataentry.component.Measure;
 import com.intermanage.backend.dataentry.component.ProductCodeSources;
+import com.intermanage.backend.dataentry.component.InvoiceCloseReport;
 import com.intermanage.backend.dataentry.dto.CatalogListItem;
 import com.intermanage.backend.dataentry.dto.CatalogProduct;
 import com.intermanage.backend.dataentry.dto.DataEntryLine;
@@ -185,6 +188,7 @@ public class DeliveryEntryService {
     private final SubfamilyResolver subfamilyResolver;
     private final SupplierRepository suppliers;
     private final KitchenArticles kitchen;
+    private final AgentMacroJobRepository macroJobs;
 
     public DeliveryEntryService(DeliveryRepository deliveries, IntakeStoreSettingsRepository storeSettings,
             IntakeSupplierSettingsRepository supplierSettings,
@@ -201,9 +205,10 @@ public class DeliveryEntryService {
             AgentMacroService macros, DepositKindRepository depositKinds, NomenclatureRepository nomenclatures,
             PurchaseHistory purchaseHistory, SubfamilyResolver subfamilyResolver, ScaleCodeService scaleCodes,
             ProductCodeLinkService codeLinks,
-            SupplierRepository suppliers, KitchenArticles kitchen, JsonMapper json,
+            SupplierRepository suppliers, KitchenArticles kitchen, AgentMacroJobRepository macroJobs, JsonMapper json,
             TransactionTemplate transaction) {
         this.kitchen = kitchen;
+        this.macroJobs = macroJobs;
         this.suppliers = suppliers;
         this.scaleCodes = scaleCodes;
         this.codeLinks = codeLinks;
@@ -2361,7 +2366,7 @@ public class DeliveryEntryService {
                         dropped.add(new Pending(delivery.getStoreId(), delivery.getXmlQueueItemId(),
                                 delivery.getEntryStartedBy()));
                     }
-                    delivery.entered();
+                    finish(delivery);
                     found++;
                 }
             }
@@ -2375,6 +2380,17 @@ public class DeliveryEntryService {
             }
         }
         return count == null ? 0 : count;
+    }
+
+    /**
+     * Dostawa wprowadzona: jej faktura znika z „Zamknij faktury” (znacznik), żeby nikt nie zamknął jej drugi raz.
+     * Zostawała tam w wygenerowanych, a gdy weszła bez makra dostawy, dalej czekała na zamknięcie (2026-12-30). Nowy
+     * zapis pliku przywraca wpis.
+     */
+    private void finish(Delivery delivery) {
+        delivery.entered();
+        closings.findOfInvoice(delivery.getStoreId(), delivery.getKsefInvoiceId())
+                .forEach(closing -> closing.delete(null));
     }
 
     /** Zmiana cen dostawy nie weszła mimo makr i ponownego zapisu: błąd z opisem zamiast czekania bez końca. */
@@ -2395,13 +2411,23 @@ public class DeliveryEntryService {
                 .forEach(delivery -> delivery.closing(event.jobId()));
     }
 
+    /**
+     * Koniec makra zamknięcia. Zakończone bez błędu nie znaczy, że każda faktura jest zamknięta (10023, 11.12.2026: makro
+     * stanęło na pierwszej, a siedem dostaw zostało „wprowadzonych”), więc liczy się tylko faktura z listy zamkniętych.
+     */
     private void closed(AgentMacroService.MacroEnded event) {
         transaction.executeWithoutResult(status -> deliveries.findByCloseJobId(event.jobId()).forEach(delivery -> {
             if (delivery.getEntryState() == EntryState.ENTERED) {
                 return;
             }
-            if (event.status() == AgentMacroStatus.DONE) {
-                delivery.entered();
+            if (event.status() == AgentMacroStatus.DONE && !InvoiceCloseReport.closed(
+                    macroJobs.findById(event.jobId()).map(AgentMacroJob::getResultMessage).orElse(null),
+                    json.readValue(delivery.getEntryProposal(), EntryProposal.class).invoiceNumber())) {
+                delivery.failed("Makro skończyło się, ale nie zamknęło tej faktury (szczegóły w protokole makra w "
+                        + "Agencie sklepu). Sprawdź ją w programie sklepu: otwartą zamknij przez „Zamknij dostawę”, a "
+                        + "zamknięta sama przejdzie do wprowadzonych po raporcie dokumentów");
+            } else if (event.status() == AgentMacroStatus.DONE) {
+                finish(delivery);
                 ksefInvoices.setEntered(delivery.getStoreId(), delivery.getKsefInvoiceId(), true,
                         delivery.getEntryStartedBy());
             } else {
