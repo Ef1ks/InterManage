@@ -35,6 +35,66 @@ export const CHANGELOG: Release[] = [
     title: 'Szybsze przyjęcie MM',
     changes: [
       {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'MM między sklepami',
+        text: 'Każda MM musi mieć parę w drugim sklepie. Przyjęcie bez wydania zostaje na liście obu sklepów, aż ktoś kliknie „Wskaż wydanie”, sklep wydający utworzy brakującą MM albo przyjęcie zostanie skorygowane. Gdy wydanie pojawi się później, „To ta MM” łączy je z przyjęciem i nic nie wchodzi do Mercalys drugi raz.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'MM między sklepami',
+        text: 'Przyjęcia zrobione prosto w Mercalys są na liście „Przyjęte w Mercalys, wskaż sklep”. O MM bez pary program przypomina po dobie, po dwóch dobach kierownikom, a potem co tydzień.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'MM między sklepami',
+        text: 'Zamiast „Nie dla sklepu” jest „Ruch wewnątrz sklepu”, na przykład gratisy albo przeniesienie stanu. Zamyka go kierownik albo właściciel i musi napisać, co to było. MM odrzucone wcześniej bez opisu wróciły na listę.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Przeniesienie stanu',
+        text: 'Przeniesienie nie zatrzymuje się już, gdy Mercalys wolno zapisuje ilość. Makro czeka, aż pozycja się zapisze, i dopiero wtedy wpisuje następny artykuł.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Magazyn i produkty',
+        text: 'Filtry mają cenę zakupu, cenę sprzedaży i wartość stanu (od i do), a listę można ułożyć według ceny zakupu. Cena zakupu jest wtedy widoczna przy każdym artykule. Pola od i do nie gubią już cyfr przy szybkim pisaniu.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Lista artykułów',
+        text: 'Każdą liczbę można zawęzić polami „większe od” i „mniejsze od”: stan, rotację, ceny, marżę, wartość stanu, promocję, zawartość, karton i DLV. Działa też jedno z dwóch pól, a przełącznik dołącza wartości równe wpisanej.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Nowe dostawy',
+        text: 'Dostawa znajduje refakturę z bazy także wtedy, gdy baza wystawi ją ponad 5 dni po dostawie (np. Waldi). Jedna refaktura może być za kilka WZ z tego samego dnia: druga dostawa pokazuje wtedy „Na fakturze innej dostawy”.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Nowe dostawy',
+        text: 'Lista w oknie „Przypnij fakturę” pokazuje to samo co Faktury KSeF. Przy refakturze widać, za czyj towar jest, z jakiego dnia i dla którego sklepu, a faktura już wprowadzona jest wyraźnie oznaczona na zielono. Fakturę można przypiąć niezależnie od daty: lista nie kończy się już na miesiącu wokół dostawy.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Przyjęcie dostaw',
+        text: 'Podgląd zmian sam oznacza produkty „Na kuchnię”, np. ketchup 5 kg albo olej do garmażu. Nowy produkt na kuchnię dostaje od razu podrodzinę 366006 i marżę 60%. Oznaczenie można włączyć lub zdjąć przyciskiem, a program zapamięta wybór dla tego dostawcy.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Zamówienie garmażu',
+        text: 'Wpisane 0 przy „Utwórz MM” zapisuje się w zamówieniu jako towar, który nie pojechał, a zamówienie jest od razu zrealizowane. Wcześniej zostawało otwarte ze starą ilością.',
+      },
+      {
         kind: 'changed',
         area: 'Aplikacja',
         topic: 'MM między sklepami',

@@ -148,10 +148,12 @@ export function fetchEntryLinePrice(
   no: number,
   subfamily: string | null,
   unitNet: number | null,
+  kitchen: boolean,
 ) {
   const params = new URLSearchParams()
   if (subfamily) params.set('subfamily', subfamily)
   if (unitNet !== null) params.set('unitNet', String(unitNet))
+  if (kitchen) params.set('kitchen', 'true')
   return api<EntryLinePrice>(`${path(storeId)}/${deliveryId}/entry/lines/${no}/price?${params}`)
 }
 

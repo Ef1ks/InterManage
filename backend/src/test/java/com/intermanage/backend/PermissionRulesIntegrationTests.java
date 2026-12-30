@@ -71,6 +71,10 @@ class PermissionRulesIntegrationTests {
             mvc.perform(get(store(path)).cookie(scheduler)).andExpect(status().isOk());
         }
         mvc.perform(get("/api/gus/companies?nip=5260250274").cookie(scheduler)).andExpect(NOT_FORBIDDEN);
+        // Ceny zakupu kartoteki (filtr i sortowanie) są częścią karty artykułu, a nie słownika.
+        for (String query : new String[] {"purchaseFrom=5", "valueTo=100", "sort=purchase"}) {
+            mvc.perform(get(store("/products?" + query)).cookie(scheduler)).andExpect(status().isForbidden());
+        }
 
         // Słownik tylko w swoim sklepie, a zmiana słownika wymaga EDIT narzędzia.
         mvc.perform(get("/api/stores/" + createStore() + "/suppliers").cookie(scheduler))

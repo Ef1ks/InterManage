@@ -3,8 +3,6 @@ import { FileSearchIcon, Link2Icon, LinkIcon, RotateCcwIcon, SparklesIcon } from
 import { Link } from 'react-router'
 import { toast } from 'sonner'
 
-import { SearchInput } from '@/components/SearchInput'
-import { TableSkeletonRows } from '@/components/TableSkeleton'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -16,11 +14,11 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useCan } from '@/features/auth/api'
 import { InvoiceFileActions } from '@/features/data-entry/InvoiceFileActions'
-import { useEntryAction, useInvoiceCandidates, useLinkInvoice } from '@/features/delivery-intake/api'
+import { useEntryAction } from '@/features/delivery-intake/api'
 import { EntryDialog } from '@/features/delivery-intake/EntryDialog'
+import { InvoiceLinkDialog } from '@/features/delivery-intake/InvoiceLinkDialog'
 import { formatPrice } from '@/features/documents/format'
 import { TOOL_ROUTES } from '@/features/tools/categories'
 import { ApiError } from '@/lib/api'
@@ -341,118 +339,5 @@ export function DeliveryProgressPanel({ storeId, delivery }: { storeId: string; 
       <InvoiceLinkDialog storeId={storeId} delivery={delivery} open={linking} onClose={() => setLinking(false)} />
       {reviewing && <EntryDialog storeId={storeId} delivery={delivery} onClose={() => setReviewing(false)} />}
     </div>
-  )
-}
-
-function InvoiceLinkDialog({
-  storeId,
-  delivery,
-  open,
-  onClose,
-}: {
-  storeId: string
-  delivery: IntakeDelivery
-  open: boolean
-  onClose: () => void
-}) {
-  const [query, setQuery] = useState('')
-  const [search, setSearch] = useState('')
-  const candidates = useInvoiceCandidates(storeId, open ? delivery.id : null, search)
-  const link = useLinkInvoice(storeId)
-
-  const choose = (invoiceId: string | null) =>
-    link.mutate(
-      { id: delivery.id, invoiceId },
-      {
-        onSuccess: () => {
-          toast.success(invoiceId ? 'Przypięto fakturę' : 'Odpięto fakturę')
-          onClose()
-        },
-        onError: (error) => toast.error(error instanceof ApiError ? error.message : 'Nie udało się przypiąć faktury'),
-      },
-    )
-
-  return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="sm:max-w-3xl">
-        <DialogHeader>
-          <DialogTitle>Faktura dostawy</DialogTitle>
-          <DialogDescription>
-            Faktury sprzedawcy z miesiąca wokół dostawy. Inną znajdziesz po numerze, nazwie albo NIP-ie. Faktura należy
-            do jednej dostawy.
-          </DialogDescription>
-        </DialogHeader>
-        <SearchInput
-          value={query}
-          onChange={setQuery}
-          onEnter={() => setSearch(query.trim())}
-          placeholder="Numer faktury, sprzedawca albo NIP i Enter"
-        />
-        <div className="overflow-x-auto rounded-lg border">
-          <table className="w-full text-sm">
-            <thead className="bg-muted/60 text-left text-xs text-muted-foreground">
-              <tr>
-                <th className="px-3 py-2 font-medium">Faktura</th>
-                <th className="px-3 py-2 font-medium">Sprzedawca</th>
-                <th className="px-3 py-2 text-right font-medium">Netto</th>
-                <th className="px-3 py-2" />
-              </tr>
-            </thead>
-            <tbody>
-              {candidates.isPending && <TableSkeletonRows rows={4} columns={4} />}
-              {candidates.data?.length === 0 && (
-                <tr>
-                  <td colSpan={4} className="px-3 py-8 text-center text-muted-foreground">
-                    Nie ma faktur. Sprawdź, czy KSeF jest pobrany, albo wyszukaj fakturę po numerze.
-                  </td>
-                </tr>
-              )}
-              {candidates.data?.map((invoice) => {
-                const current =
-                  invoice.id === delivery.progress.invoice?.id || invoice.id === delivery.progress.correction?.id
-                return (
-                  <tr key={invoice.id} className="border-t">
-                    <td className="px-3 py-2">
-                      <span className="block font-medium">{invoice.invoiceNumber}</span>
-                      <span className="block text-xs text-muted-foreground">
-                        {shortDate.format(new Date(invoice.issueDate))}
-                        {invoice.correction && ' · korekta'}
-                        {invoice.baseSupplierInvoice && ` · refaktura bazy za fa ${invoice.baseSupplierInvoice}`}
-                        {invoice.numberMatches && ' · numer jak na dokumencie'}
-                        {invoice.entered && ' · już wprowadzona w sklepie'}
-                        {invoice.takenBy && ` · dostawa z ${shortDate.format(new Date(invoice.takenBy))}`}
-                      </span>
-                    </td>
-                    <td className="px-3 py-2">{invoice.sellerName ?? invoice.sellerNip}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{formatPrice(invoice.netAmount)} zł</td>
-                    <td className="px-3 py-2 text-right">
-                      <Button
-                        size="sm"
-                        variant={current ? 'secondary' : 'outline'}
-                        disabled={current || invoice.takenBy !== null || link.isPending}
-                        onClick={() => choose(invoice.id)}
-                      >
-                        {current ? 'Przypięta' : 'Przypnij'}
-                      </Button>
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
-        {delivery.progress.invoice && (
-          <div className="flex justify-end">
-            <Button
-              variant="outline"
-              loading={link.isPending && link.variables?.invoiceId === null}
-              onClick={() => choose(null)}
-            >
-              Odepnij fakturę
-            </Button>
-          </div>
-        )}
-      </DialogContent>
-    </Dialog>
   )
 }

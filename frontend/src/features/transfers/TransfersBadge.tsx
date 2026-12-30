@@ -8,7 +8,11 @@ export function TransfersBadge() {
   const canEdit = useCan('TRANSFERS', 'EDIT')
   const { data } = useTransferCounts(store?.id ?? '', store !== null)
   if (!data) return null
-  const count = data.toCount + (canEdit ? data.toEnter + data.differences + data.drafts + data.unassigned : 0)
+  const count =
+    data.toCount +
+    (canEdit
+      ? data.toEnter + data.differences + data.drafts + data.unassigned + data.unpaired + data.unassignedReceipts
+      : 0)
   if (count === 0) return null
   return (
     <span

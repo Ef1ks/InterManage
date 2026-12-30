@@ -341,12 +341,20 @@ public class ArticleListService {
                 default -> throw ApiException.badRequest("Nieznany filtr stanu: " + request.stock());
             });
         }
-        range(checks, Item::stock, request.stockFrom(), request.stockTo());
-        range(checks, Item::rotation, request.rotationFrom(), request.rotationTo());
-        range(checks, Item::purchasePrice, request.purchaseFrom(), request.purchaseTo());
-        range(checks, Item::salePrice, request.saleFrom(), request.saleTo());
-        range(checks, Item::marginPercent, request.marginFrom(), request.marginTo());
-        range(checks, Item::stockValue, request.valueFrom(), request.valueTo());
+        boolean exclusive = Boolean.TRUE.equals(request.exclusive());
+        range(checks, Item::stock, request.stockFrom(), request.stockTo(), exclusive);
+        range(checks, Item::rotation, request.rotationFrom(), request.rotationTo(), exclusive);
+        range(checks, Item::purchasePrice, request.purchaseFrom(), request.purchaseTo(), exclusive);
+        range(checks, Item::salePrice, request.saleFrom(), request.saleTo(), exclusive);
+        range(checks, Item::marginPercent, request.marginFrom(), request.marginTo(), exclusive);
+        range(checks, Item::stockValue, request.valueFrom(), request.valueTo(), exclusive);
+        range(checks, Item::stockSaleValue, request.saleValueFrom(), request.saleValueTo(), exclusive);
+        range(checks, Item::netContent, request.contentFrom(), request.contentTo(), exclusive);
+        range(checks, Item::caseSize, request.caseFrom(), request.caseTo(), exclusive);
+        range(checks, Item::cadencierPrice, request.cadencierPriceFrom(), request.cadencierPriceTo(), exclusive);
+        range(checks, Item::promoPrice, request.promoPriceFrom(), request.promoPriceTo(), exclusive);
+        range(checks, item -> item.dlv() == null ? null : BigDecimal.valueOf(item.dlv()),
+                request.dlvFrom(), request.dlvTo(), exclusive);
         flag(checks, request.cadencier(), Item::cadencier, "cadencier");
         flag(checks, request.promotion(), item -> item.promoPrice() != null, "promocji");
         flag(checks, request.deposit(), ArticleListService::hasDeposit, "kaucji");
@@ -373,12 +381,14 @@ public class ArticleListService {
     }
 
     private static void range(List<Predicate<Item>> checks, Function<Item, BigDecimal> value, BigDecimal from,
-            BigDecimal to) {
+            BigDecimal to, boolean exclusive) {
+        // Przy ścisłych granicach wartość równa granicy odpada: porównanie musi dać co najmniej 1.
+        int least = exclusive ? 1 : 0;
         if (from != null) {
-            checks.add(item -> value.apply(item) != null && value.apply(item).compareTo(from) >= 0);
+            checks.add(item -> value.apply(item) != null && value.apply(item).compareTo(from) >= least);
         }
         if (to != null) {
-            checks.add(item -> value.apply(item) != null && value.apply(item).compareTo(to) <= 0);
+            checks.add(item -> value.apply(item) != null && to.compareTo(value.apply(item)) >= least);
         }
     }
 
@@ -546,12 +556,22 @@ public class ArticleListService {
                 default -> "Stan ujemny";
             });
         }
-        rangeNote(notes, "Stan", request.stockFrom(), request.stockTo(), "");
-        rangeNote(notes, "Rotacja", request.rotationFrom(), request.rotationTo(), "");
-        rangeNote(notes, "Cena zakupu", request.purchaseFrom(), request.purchaseTo(), " zł");
-        rangeNote(notes, "Cena sprzedaży", request.saleFrom(), request.saleTo(), " zł");
-        rangeNote(notes, "Marża", request.marginFrom(), request.marginTo(), "%");
-        rangeNote(notes, "Wartość stanu", request.valueFrom(), request.valueTo(), " zł");
+        boolean exclusive = Boolean.TRUE.equals(request.exclusive());
+        rangeNote(notes, "Stan", request.stockFrom(), request.stockTo(), "", exclusive);
+        rangeNote(notes, "Rotacja", request.rotationFrom(), request.rotationTo(), "", exclusive);
+        rangeNote(notes, "Cena zakupu", request.purchaseFrom(), request.purchaseTo(), " zł", exclusive);
+        rangeNote(notes, "Cena sprzedaży", request.saleFrom(), request.saleTo(), " zł", exclusive);
+        rangeNote(notes, "Marża", request.marginFrom(), request.marginTo(), "%", exclusive);
+        rangeNote(notes, "Wartość stanu", request.valueFrom(), request.valueTo(), " zł", exclusive);
+        rangeNote(notes, "Wartość stanu w cenach sprzedaży", request.saleValueFrom(), request.saleValueTo(),
+                " zł", exclusive);
+        rangeNote(notes, "Zawartość", request.contentFrom(), request.contentTo(), "", exclusive);
+        rangeNote(notes, "Karton", request.caseFrom(), request.caseTo(), "", exclusive);
+        rangeNote(notes, "CENA_CAD", request.cadencierPriceFrom(), request.cadencierPriceTo(), " zł",
+                exclusive);
+        rangeNote(notes, "Promocja z kasy", request.promoPriceFrom(), request.promoPriceTo(), " zł",
+                exclusive);
+        rangeNote(notes, "DLV", request.dlvFrom(), request.dlvTo(), "", exclusive);
         flagNote(notes, request.cadencier(), "Z cadencier", "Spoza cadencier");
         flagNote(notes, request.promotion(), "W promocji", "Bez promocji");
         flagNote(notes, request.deposit(), "Z kaucją", "Bez kaucji");
@@ -582,12 +602,13 @@ public class ArticleListService {
         }
     }
 
-    private static void rangeNote(List<String> notes, String label, BigDecimal from, BigDecimal to, String unit) {
+    private static void rangeNote(List<String> notes, String label, BigDecimal from, BigDecimal to, String unit,
+            boolean exclusive) {
         if (from == null && to == null) {
             return;
         }
-        notes.add(label + (from != null ? " od " + from.toPlainString() + unit : "")
-                + (to != null ? " do " + to.toPlainString() + unit : ""));
+        notes.add(label + (from != null ? (exclusive ? " powyżej " : " od ") + from.toPlainString() + unit : "")
+                + (to != null ? (exclusive ? " poniżej " : " do ") + to.toPlainString() + unit : ""));
     }
 
     private static void flagNote(List<String> notes, String mode, String with, String without) {

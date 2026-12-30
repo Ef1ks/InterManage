@@ -7,13 +7,16 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.intermanage.backend.auth.entity.AppUser;
 import com.intermanage.backend.auth.repository.AppUserRepository;
 import com.intermanage.backend.common.component.StoreTime;
 import com.intermanage.backend.common.exception.ApiException;
@@ -23,18 +26,19 @@ import com.intermanage.backend.document.repository.DocumentTransferTargetReposit
 import com.intermanage.backend.document.service.DocumentTransferService;
 import com.intermanage.backend.store.entity.Store;
 import com.intermanage.backend.transfernote.component.TransferDocuments;
+import com.intermanage.backend.transfernote.component.TransferGoods;
 import com.intermanage.backend.transfernote.component.TransferLedger;
 import com.intermanage.backend.transfernote.component.TransferNotices;
 import com.intermanage.backend.transfernote.component.TransferStores;
 import com.intermanage.backend.transfernote.dto.TransferManual;
 import com.intermanage.backend.transfernote.dto.TransferMovement;
 import com.intermanage.backend.transfernote.entity.TransferDismissedDocument;
-import com.intermanage.backend.transfernote.entity.TransferNoteKind;
+import com.intermanage.backend.transfernote.entity.TransferNote;
 import com.intermanage.backend.transfernote.repository.TransferControlStartRepository;
 import com.intermanage.backend.transfernote.repository.TransferDismissedDocumentRepository;
 import com.intermanage.backend.transfernote.repository.TransferNoteRepository;
 
-/** „Wystawione w Mercalys, wskaż sklep”: wydania z raportu, o których drugi sklep jeszcze nie wie. */
+/** „Wskaż sklep”: wydania i przyjęcia zrobione prosto w Mercalys, o których drugi sklep jeszcze nie wie. */
 @Service
 public class TransferUnassignedService {
 
@@ -47,6 +51,8 @@ public class TransferUnassignedService {
     private final DocumentTransferTargetRepository targets;
     private final DocumentTransferService transfers;
     private final TransferNoteService service;
+    private final TransferManualService manual;
+    private final TransferReceiptService receipts;
     private final TransferNotices notices;
     private final AppUserRepository users;
     private final TransactionTemplate transaction;
@@ -54,8 +60,9 @@ public class TransferUnassignedService {
     public TransferUnassignedService(TransferDocuments documents, TransferStores stores, TransferLedger ledger,
             TransferNoteRepository notes, TransferDismissedDocumentRepository dismissed,
             TransferControlStartRepository controlStart, DocumentTransferTargetRepository targets,
-            DocumentTransferService transfers, TransferNoteService service, TransferNotices notices,
-            AppUserRepository users, TransactionTemplate transaction) {
+            DocumentTransferService transfers, TransferNoteService service, TransferManualService manual,
+            TransferReceiptService receipts, TransferNotices notices, AppUserRepository users,
+            TransactionTemplate transaction) {
         this.documents = documents;
         this.stores = stores;
         this.ledger = ledger;
@@ -65,6 +72,8 @@ public class TransferUnassignedService {
         this.targets = targets;
         this.transfers = transfers;
         this.service = service;
+        this.manual = manual;
+        this.receipts = receipts;
         this.notices = notices;
         this.users = users;
         this.transaction = transaction;
@@ -73,14 +82,22 @@ public class TransferUnassignedService {
     private record Found(List<Document> open, Map<Document, TransferDismissedDocument> dismissed) {
     }
 
-    /** Wydania od początku kontroli ilości (najwyżej 60 dni wstecz), od najnowszego. */
-    private Found found(UUID storeId) {
+    /** Kierunek dokumentu w sklepie, który go zrobił. */
+    private enum Side {
+        ISSUE, RECEIPT
+    }
+
+    /** Dokumenty od początku kontroli ilości, od najnowszego; dopóki nie mają pary, nie znikają z wiekiem. */
+    private Found found(UUID storeId, Side side) {
+        return found(storeId, side, controlStart.day());
+    }
+
+    private Found found(UUID storeId, Side side, LocalDate from) {
         if (stores.allowed(storeId).isEmpty()) {
             return new Found(List.of(), Map.of());
         }
-        LocalDate start = controlStart.day();
-        LocalDate recent = LocalDate.now(StoreTime.ZONE).minusDays(TransferDocuments.SEARCH_DAYS);
-        List<Document> issues = documents.issues(storeId, start.isAfter(recent) ? start : recent);
+        List<Document> issues = side == Side.ISSUE ? documents.issues(storeId, from)
+                : documents.receipts(storeId, from);
         if (issues.isEmpty()) {
             return new Found(List.of(), Map.of());
         }
@@ -91,8 +108,8 @@ public class TransferUnassignedService {
                 .collect(Collectors.toMap(TransferDismissedDocument::getDocumentId, one -> one));
         // MM z aplikacji, której dokumentu raport nie rozpoznał na pewno, to nie jest nowa MM.
         List<Map<String, BigDecimal>> own = notes.findApproved(storeId,
-                        TransferNoteService.daysAgo(TransferDocuments.SEARCH_DAYS)).stream()
-                .filter(note -> note.getKind() == TransferNoteKind.ISSUE && note.getDocumentId() == null)
+                        from.atStartOfDay(StoreTime.ZONE).toInstant()).stream()
+                .filter(note -> note.getDocumentId() == null)
                 .map(documents::quantities).toList();
         List<Document> open = new ArrayList<>();
         Map<Document, TransferDismissedDocument> hidden = new HashMap<>();
@@ -109,63 +126,114 @@ public class TransferUnassignedService {
         return new Found(open, hidden);
     }
 
-    int count(UUID storeId) {
-        return found(storeId).open().size();
+    int countIssues(UUID storeId) {
+        return found(storeId, Side.ISSUE).open().size();
+    }
+
+    int countReceipts(UUID storeId) {
+        return found(storeId, Side.RECEIPT).open().size();
+    }
+
+    /** Wydania bez wskazanego sklepu od podanego dnia. Wołać w transakcji. */
+    List<Document> issues(UUID storeId, LocalDate from) {
+        return found(storeId, Side.ISSUE, from).open();
+    }
+
+    /** Wszystko, przy czym trzeba wskazać sklep. Wołać w transakcji. */
+    List<Document> open(UUID storeId) {
+        return Stream.concat(found(storeId, Side.ISSUE).open().stream(),
+                found(storeId, Side.RECEIPT).open().stream()).toList();
+    }
+
+    /** Druga strona MM w innym sklepie, z której bierze się podpowiedź. */
+    private record Other(Store store, String number, Map<String, BigDecimal> goods) {
     }
 
     public TransferManual.Unassigned list(UUID storeId) {
         return transaction.execute(status -> {
-            Found found = found(storeId);
-            record Received(Store store, Document document, Map<String, BigDecimal> quantities) {
-            }
-            List<Received> received = new ArrayList<>();
-            if (!found.open().isEmpty()) {
-                // Przyjęcie bywa wprowadzone dzień przed wydaniem.
-                LocalDate from = found.open().getLast().getDocumentDate().toLocalDate().minusDays(1);
-                for (Store store : stores.allowed(storeId)) {
-                    documents.receipts(store.getId(), from).forEach(document -> received.add(new Received(store,
-                            document, TransferDocuments.byEan(document, true))));
-                }
-            }
-            List<TransferManual.IssuedDocument> open = found.open().stream().map(document -> {
-                Map<String, BigDecimal> wanted = TransferDocuments.byEan(document, false);
-                List<Received> same = received.stream().filter(one -> one.quantities().equals(wanted)).toList();
-                // Dwa sklepy z tym samym towarem: podpowiedź byłaby zgadywaniem.
-                Received one = same.stream().map(match -> match.store().getId()).distinct().count() == 1
-                        ? same.getFirst() : null;
-                return response(document, one == null ? null : one.store(),
-                        one == null ? null : one.document().getNumber(), null);
-            }).toList();
-            return new TransferManual.Unassigned(open, found.dismissed().entrySet().stream()
-                    .sorted(Comparator.comparing((Map.Entry<Document, TransferDismissedDocument> entry) -> entry
-                            .getKey().getDocumentDate()).reversed())
-                    .map(entry -> response(entry.getKey(), null, null,
-                            entry.getValue().getCreatedBy().getDisplayName())).toList());
+            Found issues = found(storeId, Side.ISSUE);
+            Found received = found(storeId, Side.RECEIPT);
+            List<Other> receiving = issues.open().isEmpty() ? List.of() : receiving(storeId, from(issues.open()));
+            List<Other> issuing = received.open().isEmpty() ? List.of() : issuing(storeId, from(received.open()));
+            return new TransferManual.Unassigned(
+                    issues.open().stream().map(document -> suggested(document, false, receiving)).toList(),
+                    received.open().stream().map(document -> suggested(document, true, issuing)).toList(),
+                    Stream.concat(dismissed(issues, false), dismissed(received, true)).sorted(Comparator.comparing(
+                            TransferManual.IssuedDocument::date).reversed()).toList());
         });
     }
 
-    private static TransferManual.IssuedDocument response(Document document, Store store, String number,
-            String dismissedBy) {
+    /** Druga strona bywa wprowadzona dzień wcześniej. */
+    private static LocalDate from(List<Document> open) {
+        return open.getLast().getDocumentDate().toLocalDate().minusDays(1);
+    }
+
+    private List<Other> receiving(UUID storeId, LocalDate from) {
+        List<Other> result = new ArrayList<>();
+        for (Store store : stores.allowed(storeId)) {
+            documents.receipts(store.getId(), from).forEach(document -> result.add(new Other(store,
+                    document.getNumber(), TransferGoods.of(document, true))));
+        }
+        for (TransferLedger.Movement movement : ledger.unpaired(storeId)) {
+            store(storeId, movement.summary().toStoreId()).ifPresent(store -> result.add(new Other(store,
+                    movement.summary().number(), TransferGoods.of(movement.items(), TransferLedger.Item::received))));
+        }
+        return result;
+    }
+
+    private List<Other> issuing(UUID storeId, LocalDate from) {
+        List<Other> result = new ArrayList<>();
+        for (Store store : stores.allowed(storeId)) {
+            issues(store.getId(), from).forEach(document -> result.add(new Other(store, document.getNumber(),
+                    TransferGoods.of(document, false))));
+        }
+        for (TransferLedger.Movement movement : ledger.waiting(storeId)) {
+            store(storeId, movement.summary().fromStoreId()).ifPresent(store -> result.add(new Other(store,
+                    movement.summary().number(), TransferGoods.of(movement.items(), TransferLedger.Item::issued))));
+        }
+        return result;
+    }
+
+    private Optional<Store> store(UUID storeId, UUID other) {
+        return stores.allowed(storeId).stream().filter(store -> store.getId().equals(other)).findFirst();
+    }
+
+    private static TransferManual.IssuedDocument suggested(Document document, boolean receipt, List<Other> others) {
+        Map<String, BigDecimal> wanted = TransferGoods.of(document, receipt);
+        List<Other> same = others.stream().filter(one -> one.goods().equals(wanted)).toList();
+        // Dwa sklepy z tym samym towarem: podpowiedź byłaby zgadywaniem.
+        Other one = same.stream().map(match -> match.store().getId()).distinct().count() == 1 ? same.getFirst() : null;
+        return response(document, receipt, one, null);
+    }
+
+    private static Stream<TransferManual.IssuedDocument> dismissed(Found found, boolean receipt) {
+        return found.dismissed().entrySet().stream()
+                .map(entry -> response(entry.getKey(), receipt, null, entry.getValue()));
+    }
+
+    private static TransferManual.IssuedDocument response(Document document, boolean receipt, Other suggested,
+            TransferDismissedDocument dismissed) {
         return new TransferManual.IssuedDocument(document.getId(), document.getNumber(),
                 document.getDocumentDate().toLocalDate(), document.getLines().stream()
                         .filter(line -> line.getQuantity() != null)
                         .map(line -> new TransferManual.Line(line.getItm8(), line.getEan(), line.getName(),
-                                line.getUnit(), line.getQuantity())).toList(),
-                store == null ? null : store.getId(), store == null ? null : TransferLedger.label(store), number,
-                dismissedBy);
+                                line.getUnit(), receipt ? line.getQuantity().negate() : line.getQuantity())).toList(),
+                suggested == null ? null : suggested.store().getId(),
+                suggested == null ? null : TransferLedger.label(suggested.store()),
+                suggested == null ? null : suggested.number(),
+                dismissed == null ? null : dismissed.getCreatedBy().getDisplayName(),
+                dismissed == null ? null : dismissed.getDescription(), receipt);
     }
 
     /** Sklep dla MM wystawionej w Mercalys: od razu jest u niego do przeliczenia. */
     public void assign(UUID storeId, UUID documentId, UUID targetStoreId, UUID userId) {
         TransferMovement movement = transaction.execute(status -> {
             service.lock(storeId);
-            if (found(storeId).open().stream().noneMatch(document -> document.getId().equals(documentId))) {
+            if (issues(storeId, controlStart.day()).stream()
+                    .noneMatch(document -> document.getId().equals(documentId))) {
                 throw ApiException.conflict("Ta MM ma już wskazany sklep albo jest odrzucona. Odśwież listę");
             }
-            if (stores.allowed(storeId).stream().noneMatch(store -> store.getId().equals(targetStoreId))) {
-                throw ApiException.badRequest("Tego sklepu nie można wybrać: MM jest tylko między sklepami tej samej "
-                        + "firmy");
-            }
+            requireAllowed(storeId, targetStoreId);
             transfers.setTarget(storeId, DocumentType.MM.name(), documentId, targetStoreId, userId);
             return ledger.find(storeId, null, documentId, null).summary();
         });
@@ -177,6 +245,47 @@ public class TransferUnassignedService {
         } else {
             notices.changed(targetStoreId);
         }
+    }
+
+    private Store requireAllowed(UUID storeId, UUID other) {
+        return store(storeId, other).orElseThrow(() -> ApiException.badRequest(
+                "Tego sklepu nie można wybrać: MM jest tylko między sklepami tej samej firmy"));
+    }
+
+    /** Sklep, od którego przyszedł towar przyjęty prosto w Mercalys: teraz ma wskazać albo zrobić swoje wydanie. */
+    public TransferMovement assignReceipt(UUID storeId, UUID documentId, UUID fromStoreId, UUID userId) {
+        UUID id = transaction.execute(status -> {
+            service.lockAll(storeId, fromStoreId);
+            Document document = found(storeId, Side.RECEIPT).open().stream()
+                    .filter(one -> one.getId().equals(documentId)).findFirst().orElseThrow(() -> ApiException.conflict(
+                            "To przyjęcie ma już wskazany sklep albo jest zamknięte. Odśwież listę"));
+            Store from = requireAllowed(storeId, fromStoreId);
+            if (TransferDocuments.quantities(document).values().stream().anyMatch(value -> value.signum() > 0)) {
+                throw ApiException.conflict("Na tym dokumencie towar i wchodzi, i schodzi ze stanu, więc to ruch "
+                        + "wewnątrz sklepu");
+            }
+            return manual.receiptOnly(storeId, document, from, userId);
+        });
+        receipts.settle(id, true, false);
+        notices.changed(storeId, fromStoreId);
+        return transaction.execute(status -> ledger.find(storeId, null, null, id).summary());
+    }
+
+    /** Cofnięcie sklepu przy przyjęciu, dopóki nie ma ono pary ani korekty. */
+    public void unassignReceipt(UUID storeId, UUID documentId, UUID userId) {
+        UUID other = transaction.execute(status -> {
+            service.lock(storeId);
+            TransferNote note = notes.findReceiptsByDocument(storeId, documentId).stream()
+                    .filter(one -> one.isUnissued() && one.isDocumentChosen()).findFirst()
+                    .orElseThrow(() -> ApiException.conflict("To przyjęcie ma już swoją MM, więc sklepu nie można "
+                            + "zmienić"));
+            AppUser user = users.getReferenceById(userId);
+            manual.requireUncorrected(note, user);
+            notes.findDraftsForReceipt(note.getTargetStoreId(), note.getId()).forEach(draft -> draft.cancel(user));
+            note.cancel(user);
+            return note.getTargetStoreId();
+        });
+        notices.changed(storeId, other);
     }
 
     /** Cofnięcie wskazania sklepu, dopóki nikt nie przeliczył towaru. */
@@ -196,23 +305,25 @@ public class TransferUnassignedService {
         notices.changed(storeId, other);
     }
 
-    /** „To nie jest MM dla sklepu” i cofnięcie tego. */
-    public void dismiss(UUID storeId, UUID documentId, boolean value, UUID userId) {
+    /** „Ruch wewnątrz sklepu”: MM, która nie ma i nie będzie miała drugiego sklepu. */
+    public void dismiss(UUID storeId, UUID documentId, String description, UUID userId) {
         transaction.executeWithoutResult(status -> {
             service.lock(storeId);
-            Found found = found(storeId);
-            if (value) {
-                if (found.dismissed().keySet().stream().anyMatch(document -> document.getId().equals(documentId))) {
-                    return;
-                }
-                if (found.open().stream().noneMatch(document -> document.getId().equals(documentId))) {
-                    throw ApiException.conflict("Ta MM ma już wskazany sklep. Odśwież listę");
-                }
-                dismissed.save(new TransferDismissedDocument(documentId, users.getReferenceById(userId)));
-            } else {
-                found.dismissed().entrySet().stream().filter(entry -> entry.getKey().getId().equals(documentId))
-                        .forEach(entry -> entry.getValue().remove(users.getReferenceById(userId)));
+            if (open(storeId).stream().noneMatch(document -> document.getId().equals(documentId))) {
+                throw ApiException.conflict("Ta MM ma już wskazany sklep albo jest zamknięta. Odśwież listę");
             }
+            dismissed.save(new TransferDismissedDocument(documentId, description.strip(),
+                    users.getReferenceById(userId)));
+        });
+        notices.changed(storeId);
+    }
+
+    public void restore(UUID storeId, UUID documentId, UUID userId) {
+        transaction.executeWithoutResult(status -> {
+            service.lock(storeId);
+            Stream.of(Side.values()).flatMap(side -> found(storeId, side).dismissed().entrySet().stream())
+                    .filter(entry -> entry.getKey().getId().equals(documentId))
+                    .forEach(entry -> entry.getValue().remove(users.getReferenceById(userId)));
         });
         notices.changed(storeId);
     }

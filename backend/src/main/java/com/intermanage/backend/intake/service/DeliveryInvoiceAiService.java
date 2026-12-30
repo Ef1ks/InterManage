@@ -6,9 +6,12 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 import java.util.UUID;
 
 import org.slf4j.Logger;
@@ -30,6 +33,7 @@ import com.intermanage.backend.ksef.component.KsefInvoiceReader;
 import com.intermanage.backend.ksef.entity.KsefInvoice;
 import com.intermanage.backend.ksef.repository.KsefInvoiceRepository;
 import com.intermanage.backend.ksef.repository.KsefInvoiceXmlRepository;
+import com.intermanage.backend.ksef.service.KsefInvoiceService;
 
 /**
  * Faktura dostawy wybrana przez AI, gdy numer i data nie wystarczą (kilka dostaw od jednego dostawcy, WZ bez numeru na
@@ -64,13 +68,14 @@ public class DeliveryInvoiceAiService {
     private final KsefInvoiceRepository invoices;
     private final KsefInvoiceXmlRepository xmlFiles;
     private final KsefInvoiceReader reader;
+    private final KsefInvoiceService ksefInvoices;
     private final DeliveryInvoicePicker picker;
     private final DeliveryPhotoContent photoContent;
     private final TransactionTemplate transaction;
 
     public DeliveryInvoiceAiService(DeliveryInvoiceService invoiceService, DeliveryRepository deliveries,
             DeliveryPhotoRepository photos, KsefInvoiceRepository invoices, KsefInvoiceXmlRepository xmlFiles,
-            KsefInvoiceReader reader, DeliveryInvoicePicker picker, DeliveryPhotoContent photoContent,
+            KsefInvoiceReader reader, KsefInvoiceService ksefInvoices, DeliveryInvoicePicker picker, DeliveryPhotoContent photoContent,
             TransactionTemplate transaction) {
         this.invoiceService = invoiceService;
         this.deliveries = deliveries;
@@ -78,6 +83,7 @@ public class DeliveryInvoiceAiService {
         this.invoices = invoices;
         this.xmlFiles = xmlFiles;
         this.reader = reader;
+        this.ksefInvoices = ksefInvoices;
         this.picker = picker;
         this.photoContent = photoContent;
         this.transaction = transaction;
@@ -150,7 +156,11 @@ public class DeliveryInvoiceAiService {
         return Boolean.TRUE.equals(linked) ? Outcome.MATCHED : Outcome.NO_MATCH;
     }
 
-    /** Zdjęcie dokumentu i wolne faktury sprzedawcy najbliższe dacie dostawy; {@code null}, gdy nie ma o co pytać. */
+    /**
+     * Zdjęcie dokumentu i faktury sprzedawcy najbliższe dacie dostawy; {@code null}, gdy nie ma o co pytać. Wolne, a
+     * z refaktur bazy także przypięta już do innej dostawy z tego dnia: baza zbiera kilka WZ w jedną fakturę i nie
+     * podaje ich numerów.
+     */
     private Question question(UUID deliveryId) {
         Delivery delivery = deliveries.findById(deliveryId).orElse(null);
         if (delivery == null || delivery.getKsefInvoiceId() != null || delivery.isCancelled() || !delivery.isForEntry()
@@ -163,13 +173,33 @@ public class DeliveryInvoiceAiService {
             return null;
         }
         LocalDate day = DeliveryInvoiceService.day(delivery);
-        List<KsefInvoice> found = invoiceService.ofSeller(delivery.getStoreId(), companyNip, sellerNip,
-                day.minusDays(DAYS_BEFORE),
-                day.plusDays(DAYS_AFTER)).stream().filter(invoice -> !invoice.isCorrection()).toList();
+        List<KsefInvoice> found = Stream.concat(
+                invoiceService.ofSeller(delivery.getStoreId(), companyNip, sellerNip, day.minusDays(DAYS_BEFORE),
+                        day.plusDays(DAYS_AFTER)).stream().filter(invoice -> !invoice.isCorrection()),
+                invoiceService.lateRebilled(delivery.getStoreId(), companyNip, sellerNip, day, DAYS_AFTER).stream())
+                .toList();
+        // Refaktura bazy ma adres sklepu, więc cudzej nie ma co porównywać.
+        Map<UUID, KsefInvoiceService.BuyerStore> buyers = ksefInvoices.buyerStores(delivery.getStoreId(), found);
+        found = found.stream().filter(invoice -> !DeliveryInvoiceService.rebilledByBase(invoice, sellerNip)
+                || !buyers.containsKey(invoice.getId())
+                || buyers.get(invoice.getId()).id().equals(delivery.getStoreId())).toList();
         Set<UUID> taken = invoiceService.taken(found);
-        List<KsefInvoice> free = found.stream().filter(invoice -> !taken.contains(invoice.getId()))
-                .sorted(Comparator.comparingLong((KsefInvoice invoice) -> Math.abs(invoice.getIssueDate()
-                        .toEpochDay() - day.toEpochDay())).thenComparing(KsefInvoice::getInvoiceNumber))
+        Map<UUID, LocalDate> supplyDates = new HashMap<>();
+        for (KsefInvoice invoice : found) {
+            LocalDate supply = DeliveryInvoiceService.rebilledByBase(invoice, sellerNip)
+                    ? invoiceService.supplyDate(invoice) : null;
+            if (supply != null) {
+                supplyDates.put(invoice.getId(), supply);
+            }
+        }
+        List<KsefInvoice> free = found.stream()
+                .filter(invoice -> !taken.contains(invoice.getId())
+                        || DeliveryInvoiceService.rebilledByBase(invoice, sellerNip)
+                        && day.equals(supplyDates.get(invoice.getId())))
+                .sorted(Comparator.comparingLong((KsefInvoice invoice) -> DeliveryInvoiceService.daysFrom(day,
+                        DeliveryInvoiceService.rebilledByBase(invoice, sellerNip)
+                                ? supplyDates.getOrDefault(invoice.getId(), invoice.getIssueDate())
+                                : invoice.getIssueDate())).thenComparing(KsefInvoice::getInvoiceNumber))
                 .limit(CANDIDATES).toList();
         if (free.isEmpty()) {
             return null;
@@ -180,7 +210,7 @@ public class DeliveryInvoiceAiService {
         if (pages.isEmpty()) {
             return null;
         }
-        String key = key(pages, free);
+        String key = key(pages, free, taken);
         if (key.equals(delivery.getInvoiceAiKey())) {
             return null;
         }
@@ -196,7 +226,8 @@ public class DeliveryInvoiceAiService {
         for (int i = 0; i < free.size(); i++) {
             KsefInvoice invoice = free.get(i);
             candidates.add(new DeliveryInvoicePicker.Candidate(i + 1, invoice.getInvoiceNumber(),
-                    invoice.getIssueDate(), invoice.getDeliveryNotes().stream().sorted().toList(),
+                    invoice.getIssueDate(), invoiceService.supplyDate(invoice), taken.contains(invoice.getId()),
+                    invoice.getDeliveryNotes().stream().sorted().toList(),
                     invoice.getNetAmount(), invoice.getGrossAmount(), lines(invoice.getId())));
         }
         return new Question(delivery.getStoreId(), key, files,
@@ -218,7 +249,14 @@ public class DeliveryInvoiceAiService {
         }
         UUID invoiceId = question.invoiceIds().get(pick.no() - 1);
         List<KsefInvoice> chosen = invoices.findAllById(List.of(invoiceId));
-        if (chosen.isEmpty() || !invoiceService.taken(chosen).isEmpty()) {
+        if (chosen.isEmpty()) {
+            return false;
+        }
+        if (!invoiceService.taken(chosen).isEmpty()) {
+            // Refaktura innej dostawy z tego dnia obejmuje też tę WZ: wejdzie razem z tamtą.
+            if (question.candidates().get(pick.no() - 1).taken()) {
+                delivery.sharedInvoice(invoiceId);
+            }
             return false;
         }
         delivery.invoiceByAi(invoiceId, pick.reason());
@@ -243,9 +281,10 @@ public class DeliveryInvoiceAiService {
     }
 
     /** Zdjęcia i zestaw faktur, o które pytamy: nowa faktura albo zajęcie jednej przez inną dostawę zmienia klucz. */
-    private static String key(List<DeliveryPhoto> pages, List<KsefInvoice> free) {
+    private static String key(List<DeliveryPhoto> pages, List<KsefInvoice> free, Set<UUID> taken) {
         String text = String.join(",", pages.stream().map(page -> page.getId().toString()).toList()) + ":" + String.join(",",
-                free.stream().map(invoice -> invoice.getId().toString()).sorted().toList());
+                free.stream().map(invoice -> invoice.getId() + (taken.contains(invoice.getId()) ? "*" : ""))
+                        .sorted().toList());
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                     .digest(text.getBytes(StandardCharsets.UTF_8)));

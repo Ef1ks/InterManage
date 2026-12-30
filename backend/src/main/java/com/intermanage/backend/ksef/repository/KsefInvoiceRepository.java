@@ -147,4 +147,17 @@ public interface KsefInvoiceRepository extends JpaRepository<KsefInvoice, UUID>,
             select i from KsefInvoice i where i.nip = :nip and i.baseSupplierCode is not null
             and i.issueDate between :from and :to order by i.issueDate desc""")
     List<KsefInvoice> findBaseRebilled(String nip, java.time.LocalDate from, java.time.LocalDate to);
+
+    /**
+     * Faktury sprzedawcy i refaktury bazy z jego kodami (bez zer wiodących, lista niepusta) z całej historii,
+     * wystawione najbliżej podanego dnia.
+     */
+    @Query(value = """
+            select * from ksef_invoices i where i.nip = :nip
+            and (i.seller_nip = :sellerNip
+                or (i.base_supplier_code is not null and ltrim(btrim(i.base_supplier_code), '0') in (:codes)))
+            order by abs(i.issue_date - cast(:day as date)), i.issue_date desc, i.id
+            limit :size""", nativeQuery = true)
+    List<KsefInvoice> findClosestOfSeller(String nip, String sellerNip, Collection<String> codes,
+            java.time.LocalDate day, int size);
 }

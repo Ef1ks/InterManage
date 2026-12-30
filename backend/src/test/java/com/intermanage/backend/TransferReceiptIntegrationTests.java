@@ -623,8 +623,14 @@ class TransferReceiptIntegrationTests {
                 .andExpect(jsonPath("$.documents[0].suggestedNumber").value("MM0000620261229"));
 
         String path = "/unassigned/" + document;
-        send(owner, post(url(from, path + "/dismissal")), "{}").andExpect(status().isOk());
+        // Bez drugiego sklepu zostaje tylko ruch wewnątrz sklepu: z opisem i u kierownika.
+        String reason = "{\"description\":\"Gratisy na regał\"}";
+        send(owner, post(url(from, path + "/dismissal")), "{}").andExpect(status().isBadRequest());
+        send(worker("{\"TRANSFERS\":\"EDIT\"}"), post(url(to, path + "/dismissal")), reason)
+                .andExpect(status().isForbidden());
+        send(owner, post(url(from, path + "/dismissal")), reason).andExpect(status().isOk());
         read(from, "/unassigned").andExpect(jsonPath("$.documents", hasSize(0)))
+                .andExpect(jsonPath("$.dismissed[0].dismissedNote").value("Gratisy na regał"))
                 .andExpect(jsonPath("$.dismissed[0].dismissedBy").isNotEmpty());
         send(owner, post(url(from, path + "/store")), "{\"storeId\":\"" + to + "\"}").andExpect(status().isConflict());
         send(owner, delete(url(from, path + "/dismissal")), "{}").andExpect(status().isOk());
@@ -637,6 +643,145 @@ class TransferReceiptIntegrationTests {
         send(owner, delete(url(from, path + "/store")), "{}").andExpect(status().isOk());
         read(to, "/counts").andExpect(jsonPath("$", hasSize(0)));
         read(from, "/unassigned").andExpect(jsonPath("$.documents", hasSize(1)));
+    }
+
+    /** Przyjęcie zrobione w Mercalys przed wydaniem: sklep wskazuje osoba, a późniejsze wydanie dołącza „To ta MM”. */
+    @Test
+    void receiptMadeBeforeIssueIsLinkedWhenIssueAppears() throws Exception {
+        String document = document(to, "MM0000620261229", "50", olejTo, "-10", kawaTo, "-4");
+        String receipt = receiptFrom(document);
+        read(to, "/unassigned").andExpect(jsonPath("$.receipts", hasSize(0)));
+        for (String store : List.of(from, to)) {
+            read(store, "/board/counts").andExpect(jsonPath("$.unpaired").value(1))
+                    .andExpect(jsonPath("$.unassignedReceipts").value(0));
+        }
+        board(from).andExpect(jsonPath("$.outgoing[0].status").value("UNISSUED"));
+        read(from, "/pairs?receiptId=" + receipt).andExpect(jsonPath("$", hasSize(0)));
+        // Wyjaśnienie nie zastąpi właściciela towaru.
+        send(owner, post(url(from, "/explanations")), "{\"receiptId\":\"" + receipt + "\",\"description\":\"Było\"}")
+                .andExpect(status().isConflict());
+
+        String issued = document(from, "MM0000520261229", "-45", olej, "10", kawa, "3");
+        read(to, "/pairs?receiptId=" + receipt).andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].documentId").value(issued)).andExpect(jsonPath("$[0].common").value(2))
+                .andExpect(jsonPath("$[0].same").value(false));
+        String link = "{\"receiptId\":\"" + receipt + "\",\"documentId\":\"" + issued + "\"}";
+        send(worker("{\"TRANSFERS\":\"VIEW\"}"), post(url(to, "/pairs")), link).andExpect(status().isForbidden());
+        send(owner, post(url(to, "/pairs")), link).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("DIFFERENCE"))
+                .andExpect(jsonPath("$.lines", hasSize(2)))
+                .andExpect(jsonPath("$.lines[1].difference").value(1))
+                .andExpect(jsonPath("$.receipts[0].linkedAt").isNotEmpty());
+        send(owner, post(url(to, "/pairs")), link).andExpect(status().isNotFound());
+        assertThat(jobs(to, "QUEUED") + jobs(to, "OFFERED") + jobs(from, "QUEUED") + jobs(from, "OFFERED")).isZero();
+        read(from, "/unassigned").andExpect(jsonPath("$.documents", hasSize(0)));
+        read(to, "/counts").andExpect(jsonPath("$", hasSize(0)));
+        read(to, "/board/counts").andExpect(jsonPath("$.unpaired").value(0));
+        send(owner, delete(url(to, "/unassigned/" + document + "/sender")), "{}").andExpect(status().isConflict());
+
+        // Cofnięcie rozdziela obie strony i zdejmuje sklep wskazany razem z połączeniem.
+        send(owner, delete(url(from, "/pairs/" + receipt)), "{}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UNISSUED"));
+        read(from, "/unassigned").andExpect(jsonPath("$.documents", hasSize(1)));
+        send(owner, delete(url(to, "/unassigned/" + document + "/sender")), "{}").andExpect(status().isOk());
+        read(to, "/unassigned").andExpect(jsonPath("$.receipts", hasSize(1)));
+        read(from, "/board/counts").andExpect(jsonPath("$.unpaired").value(0));
+    }
+
+    @Test
+    void receiptWithoutIssueIsCorrectedOnlyWhole() throws Exception {
+        String receipt = receiptFrom(document(to, "MM0000620261229", "50", olejTo, "-10", kawaTo, "-4"));
+        send(owner, post(url(from, "/pairs/" + receipt + "/correction")), "{}").andExpect(status().isConflict());
+        String draft = body(send(owner, post(url(to, "/pairs/" + receipt + "/correction")), "{}")
+                .andExpect(jsonPath("$.receiptCorrection").value(true)).andExpect(jsonPath("$.lines", hasSize(2)))
+                .andExpect(jsonPath("$.lines[0].quantity").value(10)));
+        String correction = JsonPath.read(draft, "$.id");
+        send(owner, post(url(to, "/pairs/" + receipt + "/correction")), "{}")
+                .andExpect(jsonPath("$.id").value(correction));
+        line(to, correction, draft, 0, "{\"quantity\":7}");
+        act(to, correction, "approve", "{\"copies\":0}").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(containsString("w całości")));
+        line(to, correction, draft, 0, "{\"quantity\":10}");
+        act(to, correction, "approve", "{\"copies\":0}").andExpect(status().isOk());
+        assertThat(export(to, correction, "proto")).contains(olej.ean() + "000010000", kawa.ean() + "000004000");
+        read(to, "/movement?receiptId=" + receipt).andExpect(jsonPath("$.status").value("UNISSUED"))
+                .andExpect(jsonPath("$.correctionId").value(correction));
+        read(from, "/board/counts").andExpect(jsonPath("$.unpaired").value(0));
+        send(owner, post(url(from, "/pairs/" + receipt + "/issue")), "{}").andExpect(status().isConflict());
+        macroDone(to, correction);
+        read(from, "/movement?receiptId=" + receipt).andExpect(jsonPath("$.status").value("WITHDRAWN"))
+                .andExpect(jsonPath("$.corrections", hasSize(1)));
+
+        // Dokument korekty z raportu to nie jest nowe wydanie do wskazania.
+        document(to, "MM0000720261229", "-50", olejTo, "10", kawaTo, "4");
+        read(to, "/unassigned").andExpect(jsonPath("$.documents", hasSize(0)));
+        events.publishEvent(new DocumentService.DocumentsImported(UUID.fromString(to)));
+        read(to, "/unassigned").andExpect(jsonPath("$.documents", hasSize(0)));
+        assertThat(pdf(to, "/movement/pdf?receiptId=" + receipt)).contains("skorygowane");
+    }
+
+    /** Sklep, który wydał towar bez MM, dorabia ją do przyjęcia; nikt nie liczy towaru drugi raz. */
+    @Test
+    void missingIssueIsMadeFromReceipt() throws Exception {
+        String receipt = receiptFrom(document(to, "MM0000620261229", "50", olejTo, "-10", kawaTo, "-4"));
+        send(owner, post(url(to, "/pairs/" + receipt + "/issue")), "{}").andExpect(status().isConflict());
+        String issue = JsonPath.read(body(send(owner, post(url(from, "/pairs/" + receipt + "/issue")), "{}")
+                .andExpect(jsonPath("$.targetStoreId").value(to))
+                .andExpect(jsonPath("$.lines[0].itm8").value(olej.itm8()))
+                .andExpect(jsonPath("$.lines[1].itm8").value(kawa.itm8()))), "$.id");
+        send(owner, put(url(from, "/" + issue + "/target")), "{\"storeId\":\"" + store() + "\"}")
+                .andExpect(status().isConflict());
+        act(from, issue, "approve", "{\"copies\":0}").andExpect(status().isOk());
+        read(to, "/counts").andExpect(jsonPath("$", hasSize(0)));
+        board(from).andExpect(jsonPath("$.outgoing", hasSize(1)))
+                .andExpect(jsonPath("$.outgoing[0].noteId").value(issue))
+                .andExpect(jsonPath("$.outgoing[0].status").value("RECEIVED"));
+        // Połączonej MM nie anuluje się bez rozdzielenia.
+        act(from, issue, "cancel", "{}").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(containsString("cofnij połączenie")));
+        send(owner, delete(url(from, "/pairs/" + receipt)), "{}").andExpect(status().isOk());
+        act(from, issue, "cancel", "{}").andExpect(status().isOk());
+        read(from, "/board/counts").andExpect(jsonPath("$.unpaired").value(1));
+    }
+
+    /** Magazynier przeliczył MM, którą sklep przyjął już wcześniej prosto w Mercalys. */
+    @Test
+    void acceptingGoodsAlreadyReceivedAsksInsteadOfEnteringTwice() throws Exception {
+        String receipt = receiptFrom(document(to, "MM0000620261229", "50", olejTo, "-10", kawaTo, "-4"));
+        String issue = issue("10", "4", null);
+        read(to, "/pairs?noteId=" + issue).andExpect(jsonPath("$[0].receiptId").value(receipt))
+                .andExpect(jsonPath("$[0].same").value(true));
+        String counted = countAll(owner, issue, "10", "4");
+        act(to, counted, "approve", "{\"copies\":0}").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.existing[0].id").value(receipt));
+        act(to, counted, "approve", "{\"copies\":0,\"documentId\":\"" + receipt + "\"}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(receipt));
+        assertThat(jobs(to, "QUEUED") + jobs(to, "OFFERED")).isZero();
+        report(to).andExpect(jsonPath("$", hasSize(1))).andExpect(jsonPath("$[0].status").value("RECEIVED"));
+        read(to, "/board/counts").andExpect(jsonPath("$.unpaired").value(0)).andExpect(jsonPath("$.toEnter").value(0));
+    }
+
+    @Test
+    void notesWithoutPairAreRemindedEveryWeek() throws Exception {
+        String document = document(to, "MM0000620261229", "50", olejTo, "-10");
+        reminders.remind(Instant.now().plus(Duration.ofHours(25)));
+        reminders.remind(Instant.now().plus(Duration.ofHours(49)));
+        assertThat(reminded(document)).containsExactly("STORE 24", "STORE 48");
+        String receipt = receiptFrom(document);
+        for (int hours : new int[] {25, 49, 50, 49 + 7 * 24, 49 + 21 * 24}) {
+            reminders.remind(Instant.now().plus(Duration.ofHours(hours)));
+        }
+        assertThat(reminded(receipt)).containsExactly("PAIR 24", "PAIR 48", "PAIR 216", "PAIR 552");
+        assertThat(reminded(document)).hasSize(2);
+    }
+
+    /** Przyjęcie z Mercalys, przy którym osoba wskazała sklep {@code from}; zwraca przyjęcie z aplikacji. */
+    private String receiptFrom(String document) throws Exception {
+        read(to, "/unassigned").andExpect(jsonPath("$.receipts[0].id").value(document))
+                .andExpect(jsonPath("$.receipts[0].lines[0].quantity").value(10));
+        read(to, "/board/counts").andExpect(jsonPath("$.unassignedReceipts").value(1));
+        return JsonPath.read(body(send(owner, post(url(to, "/unassigned/" + document + "/sender")), "{\"storeId\":\""
+                + from + "\"}").andExpect(jsonPath("$.status").value("UNISSUED"))), "$.receiptId");
     }
 
     /** Kod wagi jest w każdym sklepie innym towarem: podobna nazwa nie wystarcza, decyduje osoba. */

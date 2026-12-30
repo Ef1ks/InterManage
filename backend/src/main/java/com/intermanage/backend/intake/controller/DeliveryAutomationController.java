@@ -99,9 +99,10 @@ public class DeliveryAutomationController {
     @GetMapping("/{id}/entry/lines/{no}/price")
     @PreAuthorize(VIEW)
     public EntryPriceResponse linePrice(@PathVariable UUID storeId, @PathVariable UUID id, @PathVariable int no,
-            @RequestParam(required = false) String subfamily, @RequestParam(required = false) BigDecimal unitNet) {
+            @RequestParam(required = false) String subfamily, @RequestParam(required = false) BigDecimal unitNet,
+            @RequestParam(defaultValue = "false") boolean kitchen) {
         intake.testStore(storeId);
-        return entries.linePrice(storeId, id, no, subfamily, unitNet);
+        return entries.linePrice(storeId, id, no, subfamily, unitNet, kitchen);
     }
 
     /** Artykuł z kartoteki dla pozycji bez EAN-u, której AI nie przypięło (albo przypięło źle). */

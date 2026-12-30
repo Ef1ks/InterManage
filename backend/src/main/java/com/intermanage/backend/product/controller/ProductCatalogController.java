@@ -6,6 +6,7 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -45,11 +46,17 @@ public class ProductCatalogController {
         this.photos = photos;
     }
 
-    /** Wyszukiwarka kartoteki to słownik: korzysta z niej każde narzędzie, więc wystarczy dostęp do sklepu. */
+    /**
+     * Wyszukiwarka kartoteki to słownik: korzysta z niej każde narzędzie, więc wystarczy dostęp do sklepu. Ceny zakupu
+     * (na liście i w filtrach) tylko dla tych, którzy widzą kartę artykułu.
+     */
     @GetMapping
     @PreAuthorize(Access.STORE)
-    public ProductListPage list(@PathVariable UUID storeId, @ModelAttribute ProductListRequest request) {
-        return service.list(storeId, request);
+    public ProductListPage list(@PathVariable UUID storeId, @ModelAttribute ProductListRequest request,
+            Authentication authentication) {
+        boolean withPurchase = authentication.getAuthorities().stream()
+                .anyMatch(authority -> Access.ARTICLE_STATS_CATEGORIES.contains(authority.getAuthority()));
+        return service.list(storeId, request, withPurchase);
     }
 
     /** Historia cen jest częścią karty artykułu (też okno statystyk z raportów i wprowadzania danych). */

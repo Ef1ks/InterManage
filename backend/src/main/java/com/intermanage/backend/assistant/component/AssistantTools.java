@@ -2157,8 +2157,7 @@ public class AssistantTools {
     }
 
     private ProductListPage search(UUID storeId, String query) {
-        return catalog.list(storeId,
-                new ProductListRequest(query, 0, null, null, null, null, null, null, null, null, null));
+        return catalog.list(storeId, ProductListRequest.ofQuery(query), false);
     }
 
     /**

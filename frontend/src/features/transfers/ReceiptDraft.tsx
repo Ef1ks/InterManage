@@ -26,10 +26,18 @@ const total = (note: TransferNote, line: TransferNoteLine) =>
       : line.quantity
 
 /** „Przyjmij MM”: ilości magazyniera obok wydanych; ołówek pozwala je poprawić przed wysłaniem na komputer. */
-export function ReceiptDraft({ storeId, note }: { storeId: string; note: TransferNote }) {
+export function ReceiptDraft({
+  storeId,
+  note,
+  onReplaced,
+}: {
+  storeId: string
+  note: TransferNote
+  onReplaced: (id: string) => void
+}) {
   const canEdit = useCanEditTransferNotes()
   const administers = useAdministersStore()
-  const { approve, existingDialog, cancel, enter } = useTransferNoteActions(storeId)
+  const { approve, existingDialog, cancel, enter } = useTransferNoteActions(storeId, onReplaced)
   const [copies, setCopies] = useTransferCopies()
   const [editing, setEditing] = useState(false)
   const lines = note.lines.filter((line) => !line.removed)

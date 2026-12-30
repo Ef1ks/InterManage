@@ -44,8 +44,11 @@ public final class StockTransferMacro {
     private static final int PAGE_TIMEOUT_MS = 30000;
     /** Po kliku w menu na otwartym już ekranie: bez przerwy kod trafiłby na starą stronę. */
     private static final int AFTER_MENU_MS = 1500;
-    /** Dłużej niż w makrze ze schowka (300 ms): przy komputerze nikt nie widzi, że wolny program zgubił wpis. */
-    private static final int AFTER_FIELD_MS = 1000;
+    /**
+     * Po wczytaniu strony z następnym polem. Samej przerwy nie wystarczy: 30.12.2026 Mercalys zapisywał ilość prawie 3 s
+     * i następny kod szedł w starą stronę, dlatego najpierw czekamy na nową.
+     */
+    private static final int AFTER_PAGE_MS = 300;
     private static final String PRINT_LINE = "PDFPRINTALL|" + PDF_WINDOW + "|" + PDF_TIMEOUT_MS;
     private static final Pattern EAN = Pattern.compile("\\d{1,13}");
 
@@ -86,10 +89,14 @@ public final class StockTransferMacro {
                 if (problem != null) {
                     throw new IllegalArgumentException(problem);
                 }
+                out.add("WEBMARK|" + WINDOW + "|" + EAN_FIELD);
                 out.add("WEBKEY|" + WINDOW + "|" + EAN_FIELD + "|^a" + item.ean() + "{Enter}");
-                out.add("SLEEP|" + AFTER_FIELD_MS);
+                out.add("WEBRELOAD|" + WINDOW + "|" + EAN_FIELD + "|" + PAGE_TIMEOUT_MS);
+                out.add("SLEEP|" + AFTER_PAGE_MS);
                 out.add("WEBKEY|" + WINDOW + "|" + QUANTITY_FIELD + "|^a" + decimal(item.quantity()) + "{Enter}");
-                out.add("SLEEP|" + AFTER_FIELD_MS);
+                // Przyjęta ilość czyści pole kodu; bez tego makro staje, zamiast zgubić pozycję.
+                out.add("WEBVALUE|" + WINDOW + "|" + EAN_FIELD + "|^$|" + PAGE_TIMEOUT_MS);
+                out.add("SLEEP|" + AFTER_PAGE_MS);
             }
             out.add("WEBCLICK|" + WINDOW + "|" + TRANSFER_BUTTON);
             out.add("WEBWAIT|" + DIALOG + "|Oui|" + CONFIRM_TEXT + "|" + PAGE_TIMEOUT_MS);

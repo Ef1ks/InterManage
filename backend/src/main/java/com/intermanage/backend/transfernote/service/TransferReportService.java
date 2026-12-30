@@ -108,6 +108,9 @@ public class TransferReportService {
             UUID userId) {
         TransferMovement result = transaction.execute(status -> {
             TransferMovement movement = ledger.find(storeId, noteId, documentId, receiptId).summary();
+            if (movement.receiptId() != null) {
+                throw ApiException.conflict("Przyjęcie bez wydania zamyka tylko MM drugiego sklepu albo korekta");
+            }
             if (movement.explanation() != null) {
                 throw ApiException.conflict("Tę różnicę ktoś już wyjaśnił: " + movement.explanation().description());
             }

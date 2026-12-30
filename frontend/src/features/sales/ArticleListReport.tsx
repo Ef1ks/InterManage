@@ -194,14 +194,32 @@ const FLAGS = [
 const DEPOSIT_FLAG = 'kaucja'
 const DEPOSIT_CODES = 'kaucja_kod'
 
-/** Zakresy od-do: parametry w adresie i nazwy w API. */
+/** Zakresy „większe od” / „mniejsze od”: parametry w adresie i nazwy w API. */
 const RANGES = [
   { label: 'Stan', from: 'stan_od', to: 'stan_do', apiFrom: 'stockFrom', apiTo: 'stockTo' },
   { label: 'Rotacja', from: 'rot_od', to: 'rot_do', apiFrom: 'rotationFrom', apiTo: 'rotationTo' },
-  { label: 'Cena zakupu (zł)', from: 'zakup_od', to: 'zakup_do', apiFrom: 'purchaseFrom', apiTo: 'purchaseTo' },
-  { label: 'Cena sprzedaży (zł)', from: 'cena_od', to: 'cena_do', apiFrom: 'saleFrom', apiTo: 'saleTo' },
+  { label: 'Cena zakupu netto (zł)', from: 'zakup_od', to: 'zakup_do', apiFrom: 'purchaseFrom', apiTo: 'purchaseTo' },
+  { label: 'Cena sprzedaży brutto (zł)', from: 'cena_od', to: 'cena_do', apiFrom: 'saleFrom', apiTo: 'saleTo' },
   { label: 'Marża %', from: 'marza_od', to: 'marza_do', apiFrom: 'marginFrom', apiTo: 'marginTo' },
-  { label: 'Wartość stanu (zł)', from: 'wartosc_od', to: 'wartosc_do', apiFrom: 'valueFrom', apiTo: 'valueTo' },
+  { label: 'Wartość stanu, zakup (zł)', from: 'wartosc_od', to: 'wartosc_do', apiFrom: 'valueFrom', apiTo: 'valueTo' },
+  {
+    label: 'Wartość stanu, sprzedaż (zł)',
+    from: 'wartosc_sp_od',
+    to: 'wartosc_sp_do',
+    apiFrom: 'saleValueFrom',
+    apiTo: 'saleValueTo',
+  },
+  { label: 'Promocja z kasy (zł)', from: 'promo_od', to: 'promo_do', apiFrom: 'promoPriceFrom', apiTo: 'promoPriceTo' },
+  {
+    label: 'CENA_CAD (zł)',
+    from: 'cad_od',
+    to: 'cad_do',
+    apiFrom: 'cadencierPriceFrom',
+    apiTo: 'cadencierPriceTo',
+  },
+  { label: 'Zawartość', from: 'zaw_od', to: 'zaw_do', apiFrom: 'contentFrom', apiTo: 'contentTo' },
+  { label: 'Karton', from: 'karton_od', to: 'karton_do', apiFrom: 'caseFrom', apiTo: 'caseTo' },
+  { label: 'DLV', from: 'dlv_od', to: 'dlv_do', apiFrom: 'dlvFrom', apiTo: 'dlvTo' },
 ] as const
 
 const GROUPINGS = [
@@ -210,6 +228,9 @@ const GROUPINGS = [
   { value: 'FAMILY', label: 'Rodziny', param: 'rodziny', depth: 2 },
   { value: 'SUBFAMILY', label: 'Podrodziny', param: 'podrodziny', depth: 3 },
 ] as const
+
+/** Wartość równa wpisanej granicy też pasuje; domyślnie granice są ścisłe, jak mówią etykiety pól. */
+const INCLUSIVE = 'rowne'
 
 const ALL = 'wszystkie'
 const OTHER = 'pozostale'
@@ -234,6 +255,7 @@ const FILTER_PARAMS = [
   DEPOSIT_CODES,
   ...FLAGS.map((flag) => flag.param),
   ...RANGES.flatMap((range) => [range.from, range.to]),
+  INCLUSIVE,
 ]
 
 const decimal = (text: string | null) => {
@@ -292,12 +314,14 @@ export function ArticleListReport({ storeId }: { storeId: string }) {
     query[range.apiFrom] = decimal(params.get(range.from))
     query[range.apiTo] = decimal(params.get(range.to))
   })
+  const ranged = RANGES.some((range) => query[range.apiFrom] != null || query[range.apiTo] != null)
+  query.exclusive = ranged && params.get(INCLUSIVE) !== 'tak'
   const fileQuery: ArticleListQuery = { ...query, columns: columnKeys, articles: withArticles ? null : 'false' }
 
   const report = useArticleList(storeId, query)
   const files = useArticleListFiles(storeId)
   const options = report.data?.options
-  const activeFilters = FILTER_PARAMS.filter((key) => params.has(key)).length
+  const activeFilters = FILTER_PARAMS.filter((key) => key !== INCLUSIVE && params.has(key)).length
   const onFileError = (error: unknown) =>
     toast.error(error instanceof ApiError ? error.message : 'Nie udało się przygotować pliku')
   const onSort = (column: ColumnKey) => {
@@ -383,12 +407,6 @@ export function ArticleListReport({ storeId }: { storeId: string }) {
 
         <div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-3">
           <ParamTextField param="dost_kart" label="Dostawca w kartotece (fragment nazwy)" />
-          {RANGES.map((range) => (
-            <div key={range.from} className="grid grid-cols-2 gap-2">
-              <ParamTextField param={range.from} label={`${range.label} od`} numeric />
-              <ParamTextField param={range.to} label={`${range.label} do`} numeric />
-            </div>
-          ))}
           <div className="grid grid-cols-2 gap-2">
             <DateField
               label="Ostatnia dostawa od"
@@ -413,6 +431,17 @@ export function ArticleListReport({ storeId }: { storeId: string }) {
               onChange={(next) => update({ kategoria: next === ALL ? null : next })}
             />
           )}
+        </div>
+
+        <div className="grid items-start gap-x-3 gap-y-4 sm:grid-cols-2 xl:grid-cols-4">
+          {RANGES.map((range) => (
+            <FilterGroup key={range.from} legend={range.label}>
+              <div className="grid grid-cols-2 gap-2">
+                <ParamTextField param={range.from} label="większe od" ariaLabel={`${range.label} większe od`} numeric />
+                <ParamTextField param={range.to} label="mniejsze od" ariaLabel={`${range.label} mniejsze od`} numeric />
+              </div>
+            </FilterGroup>
+          ))}
         </div>
 
         <ReportFilterRow>
@@ -474,6 +503,7 @@ export function ArticleListReport({ storeId }: { storeId: string }) {
         </ReportFilterRow>
 
         <ReportSwitches>
+          <ParamSwitch param={INCLUSIVE} label="„Większe od” i „mniejsze od” także z wartością równą wpisanej" />
           <ParamSwitch
             param="bez_nom"
             label="Tylko artykuły bez nomenklatury"
@@ -620,12 +650,23 @@ function SearchField() {
   return <SearchInput value={field.text} onChange={field.setText} placeholder="Szukaj: nazwa, marka, EAN, ITM8" />
 }
 
-function ParamTextField({ param, label, numeric }: { param: string; label: string; numeric?: boolean }) {
+function ParamTextField({
+  param,
+  label,
+  ariaLabel,
+  numeric,
+}: {
+  param: string
+  label: string
+  ariaLabel?: string
+  numeric?: boolean
+}) {
   const field = useSearchParamText(param)
   const error = numeric && field.text.trim() !== '' && decimal(field.text) == null ? 'Podaj liczbę.' : undefined
   return (
     <TextField
       label={label}
+      aria-label={ariaLabel}
       inputMode={numeric ? 'decimal' : undefined}
       value={field.text}
       onChange={(event) => field.setText(event.target.value)}

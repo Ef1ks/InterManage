@@ -100,6 +100,13 @@ public class TransferReceiptService {
             if (note.getKind() == TransferNoteKind.ISSUE || !states.done(note)) {
                 return;
             }
+            boolean corrects = note.getKind() == TransferNoteKind.REVERSAL && note.getSourceNoteId() != null
+                    && notes.findById(note.getSourceNoteId()).filter(source -> source.getKind()
+                            == TransferNoteKind.RECEIPT).isPresent();
+            if (corrects) {
+                // Korekta przyjęcia bez wydania zamyka je, a drugi sklep nie ma czego poprawiać.
+                return;
+            }
             boolean unissued = note.getSourceNoteId() == null && note.getSourceDocumentId() == null;
             TransferLedger.Movement movement = !unissued
                     ? ledger.find(note.getStoreId(), note.getSourceNoteId(), note.getSourceDocumentId(), null)
@@ -156,7 +163,7 @@ public class TransferReceiptService {
                 : summary.documentId() != null ? summary.documentId() : summary.receiptId();
         notices.send(summary.fromStoreId(), TransferNotices.Audience.OFFICE, subject,
                 unissued ? "Przyjęta MM bez wydania" : "Różnica na " + TransferLedger.named(summary.number()),
-                unissued ? summary.toStore() + " przyjął towar, a nie ma do niego wydanej MM"
+                unissued ? summary.toStore() + " przyjął towar bez wydania. Wskaż swoją MM albo ją utwórz"
                         : summary.toStore() + " przyjął inną ilość, pozycji: " + wrong
                                 + ". Wprowadź poprawki albo poproś o ponowne przeliczenie",
                 movement.note() == null || unissued ? List.of()

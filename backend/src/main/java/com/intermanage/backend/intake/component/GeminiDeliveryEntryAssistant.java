@@ -81,6 +81,16 @@ public class GeminiDeliveryEntryAssistant implements DeliveryEntryAssistant {
             napisz, dlaczego ta podrodzina, a nie pozostałe. Gdy dwie opcje pasują tak samo albo żadna nie pasuje,
             pomiń pozycję: wybierze człowiek. Pomyłka kosztuje więcej niż brak odpowiedzi.""";
 
+    static final String KITCHEN_INSTRUCTION = """
+            Supermarket Intermarché kupuje od dostawcy (supplier) towar na półkę, a także produkty na własną kuchnię,
+            która robi z nich dania gotowe. Dostajesz listę artykułów, które sklep kupuje od tego dostawcy na kuchnię
+            (kitchen), i nowe pozycje z faktury (items). Zwróć tylko te pozycje, które są na kuchnię. Wskazują na to:
+            ten sam rodzaj produktu co na liście kitchen, opakowanie gastronomiczne (np. przyprawa, sos, ketchup,
+            olej, warzywa mrożone od kilku kilogramów albo litrów), składnik do gotowania w ilości, jakiej klient nie
+            kupuje. Duże opakowanie samo nie przesądza, a małe nie wyklucza, gdy taki produkt jest na liście. Towar
+            detaliczny (lody, frytki 450 g, pierogi, gotowe dania w opakowaniu dla klienta) pomiń. W reason napisz
+            krótko po polsku, co o tym zdecydowało. Gdy nie masz pewności, pomiń pozycję: wybierze człowiek.""";
+
     private static final Map<String, Object> INTEGER = Map.of("type", "INTEGER");
     private static final Map<String, Object> STRING = Map.of("type", "STRING");
 
@@ -232,6 +242,36 @@ public class GeminiDeliveryEntryAssistant implements DeliveryEntryAssistant {
             if (allowed.getOrDefault(no, Set.of()).contains(code)) {
                 String reason = item.path("reason").isString() ? item.path("reason").asString().strip() : "";
                 result.put(no, new SubfamilyChoice(code, reason.length() > 200 ? reason.substring(0, 200) : reason));
+            }
+        }
+        return result;
+    }
+
+    @Override
+    public Map<Integer, String> kitchen(String supplierName, List<String> examples,
+            List<KitchenQuestion> questions) {
+        if (questions.isEmpty() || examples.isEmpty()) {
+            return Map.of();
+        }
+        StringBuilder text = new StringBuilder("supplier=").append(supplierName == null ? "" : supplierName)
+                .append("\nkitchen:\n");
+        examples.forEach(example -> text.append("- ").append(example).append('\n'));
+        text.append("items:\n");
+        for (KitchenQuestion q : questions) {
+            text.append("no=").append(q.no()).append("; invoiceName=").append(q.invoiceName())
+                    .append("; name=").append(q.name() == null ? "" : q.name())
+                    .append("; invoiceUnit=").append(q.invoiceUnit() == null ? "" : q.invoiceUnit())
+                    .append("; unitNet=").append(plain(q.unitNet())).append('\n');
+        }
+        JsonNode node = gemini.generate(AiFeature.DELIVERY_ENTRY, body(KITCHEN_INSTRUCTION, text.toString(),
+                Map.of("no", INTEGER, "reason", STRING)));
+        Set<Integer> asked = new HashSet<>(questions.stream().map(KitchenQuestion::no).toList());
+        Map<Integer, String> result = new HashMap<>();
+        for (JsonNode item : node.path("items")) {
+            int no = item.path("no").asInt(-1);
+            if (asked.contains(no)) {
+                String reason = item.path("reason").isString() ? item.path("reason").asString().strip() : "";
+                result.put(no, reason.length() > 200 ? reason.substring(0, 200) : reason);
             }
         }
         return result;

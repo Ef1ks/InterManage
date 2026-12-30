@@ -33,6 +33,7 @@ import com.intermanage.backend.document.service.DocumentTransferService;
 import com.intermanage.backend.product.entity.Product;
 import com.intermanage.backend.product.repository.ProductRepository;
 import com.intermanage.backend.store.component.DefaultFolders;
+import com.intermanage.backend.store.entity.Store;
 import com.intermanage.backend.store.service.StoreFileQueueService;
 import com.intermanage.backend.transfernote.component.NameSimilarity;
 import com.intermanage.backend.transfernote.component.TransferArticles;
@@ -176,6 +177,12 @@ public class TransferManualService {
             }
             AppUser user = users.getReferenceById(userId);
             if (note.getKind() == TransferNoteKind.RECEIPT) {
+                if (note.getLinkedAt() != null) {
+                    throw ApiException.conflict("Najpierw cofnij połączenie tego przyjęcia z MM");
+                }
+                if (note.isUnissued()) {
+                    requireUncorrected(note, user);
+                }
                 requireUntouched(note);
                 releaseTarget(note, userId);
             }
@@ -202,8 +209,16 @@ public class TransferManualService {
         return service.get(storeId, id);
     }
 
+    /** Przyjęcie bez wydania, którego nikt jeszcze nie koryguje; zaczęte szkice korekty odpadają. */
+    void requireUncorrected(TransferNote receipt, AppUser user) {
+        if (!notes.findReversals(receipt.getStoreId(), receipt.getId(), null).isEmpty()) {
+            throw ApiException.conflict("To przyjęcie jest skorygowane albo jego korekta czeka na komputer sklepu");
+        }
+        notes.findUnconfirmedReversals(List.of(receipt.getId()), List.of()).forEach(draft -> draft.cancel(user));
+    }
+
     /** Po poprawce, sporze albo „Wyjaśnione” cofnięcie przyjęcia zostawiłoby rozliczenie bez podstawy. */
-    private void requireUntouched(TransferNote receipt) {
+    void requireUntouched(TransferNote receipt) {
         List<UUID> noteIds = Stream.of(receipt.getSourceNoteId()).filter(Objects::nonNull).toList();
         List<UUID> documentIds = Stream.of(receipt.getSourceDocumentId()).filter(Objects::nonNull).toList();
         if (noteIds.isEmpty() && documentIds.isEmpty()) {
@@ -227,7 +242,7 @@ public class TransferManualService {
     }
 
     /** Wpis w Dokumentach przyjmującego znowu czeka. */
-    private void releaseTarget(TransferNote receipt, UUID userId) {
+    void releaseTarget(TransferNote receipt, UUID userId) {
         UUID documentId = receipt.getSourceDocumentId() != null ? receipt.getSourceDocumentId()
                 : receipt.getSourceNoteId() == null ? null
                         : notes.findById(receipt.getSourceNoteId()).map(TransferNote::getDocumentId).orElse(null);
@@ -377,6 +392,19 @@ public class TransferManualService {
         notices.changed(storeId);
         return transaction.execute(status -> ledger.find(storeId, request.noteId(), request.documentId(), null)
                 .summary());
+    }
+
+    /** Przyjęcie zrobione prosto w Mercalys, do którego osoba wskazała sklep: czeka na jego wydanie. */
+    UUID receiptOnly(UUID storeId, Document document, Store from, UUID userId) {
+        AppUser user = users.getReferenceById(userId);
+        TransferNote note = TransferNote.confirmation(storeId, null, user);
+        note.target(from.getId(), TransferLedger.label(from));
+        note.choose(document.getId(), document.getNumber(), user);
+        UUID saved = notes.saveAndFlush(note).getId();
+        List<TransferNoteLine> found = lines(storeId, new TransferLedger.Movement(null, null, List.of(), null), document);
+        found.forEach(line -> line.note(saved));
+        lines.saveAllAndFlush(found);
+        return saved;
     }
 
     private List<TransferNoteLine> lines(UUID storeId, TransferLedger.Movement movement, Document document) {

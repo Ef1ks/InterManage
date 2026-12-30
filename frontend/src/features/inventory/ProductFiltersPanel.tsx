@@ -12,11 +12,13 @@ import {
   type StockSign,
 } from '@/features/inventory/filters'
 import { useSalesNomenclatures } from '@/features/sales/api'
+import { useSearchParamText } from '@/lib/use-search-param-text'
 
 const SORTS: { value: ProductSort; label: string }[] = [
   { value: 'name', label: 'Nazwa' },
   { value: 'stock', label: 'Stan' },
   { value: 'rotation', label: 'Rotacja' },
+  { value: 'purchase', label: 'Cena zakupu' },
   { value: 'price', label: 'Cena sprzedaży' },
   { value: 'itm8', label: 'ITM8' },
 ]
@@ -35,8 +37,8 @@ const CADENCIER: { value: CadencierFilter; label: string }[] = [
 ]
 
 /**
- * Rozwijany panel filtrów nad listą artykułów: sortowanie z kierunkiem, stan (znak i przedział), rotacja, nomenklatura
- * i obecność na liście cadencier. Każda zmiana od razu zawęża listę (zapis w adresie).
+ * Rozwijany panel filtrów nad listą artykułów: sortowanie z kierunkiem, cena zakupu i sprzedaży, stan (znak
+ * i przedział), wartość stanu, rotacja, nomenklatura i obecność na liście cadencier. Każda zmiana od razu zawęża listę (zapis w adresie).
  */
 export function ProductFiltersPanel({
   storeId,
@@ -73,6 +75,14 @@ export function ProductFiltersPanel({
         </div>
       </Group>
 
+      <Group label="Cena zakupu netto (zł)">
+        <Range label="Cena zakupu" param="zakup" />
+      </Group>
+
+      <Group label="Cena sprzedaży brutto (zł)">
+        <Range label="Cena sprzedaży" param="cena" />
+      </Group>
+
       <Group label="Stan">
         <SegmentedField
           label="Stan"
@@ -81,21 +91,15 @@ export function ProductFiltersPanel({
           onChange={(stock) => update({ stock })}
           className="w-full [&>*]:flex-1"
         />
-        <Range
-          label="Stan"
-          from={filters.stockFrom}
-          to={filters.stockTo}
-          onChange={(stockFrom, stockTo) => update({ stockFrom, stockTo })}
-        />
+        <Range label="Stan" param="stan" />
+      </Group>
+
+      <Group label="Wartość stanu w cenach zakupu (zł)">
+        <Range label="Wartość stanu" param="wartosc" />
       </Group>
 
       <Group label="Rotacja">
-        <Range
-          label="Rotacja"
-          from={filters.rotationFrom}
-          to={filters.rotationTo}
-          onChange={(rotationFrom, rotationTo) => update({ rotationFrom, rotationTo })}
-        />
+        <Range label="Rotacja" param="rot" />
       </Group>
 
       <NomenclatureTreeField
@@ -136,33 +140,28 @@ function Group({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-function Range({
-  label,
-  from,
-  to,
-  onChange,
-}: {
-  label: string
-  from: string
-  to: string
-  onChange: (from: string, to: string) => void
-}) {
+/**
+ * Przedział od-do zapisany w adresie jako `{param}_od` i `{param}_do`. Pola mają własny stan (do adresu trafia po
+ * chwili): sterowane prosto z adresu gubiły cyfry przy szybkim pisaniu.
+ */
+function Range({ label, param }: { label: string; param: string }) {
   return (
     <div className="grid grid-cols-2 gap-2">
-      <TextField
-        label="od"
-        aria-label={`${label} od`}
-        inputMode="decimal"
-        value={from}
-        onChange={(event) => onChange(event.target.value, to)}
-      />
-      <TextField
-        label="do"
-        aria-label={`${label} do`}
-        inputMode="decimal"
-        value={to}
-        onChange={(event) => onChange(from, event.target.value)}
-      />
+      <RangeInput label="od" ariaLabel={`${label} od`} param={`${param}_od`} />
+      <RangeInput label="do" ariaLabel={`${label} do`} param={`${param}_do`} />
     </div>
+  )
+}
+
+function RangeInput({ label, ariaLabel, param }: { label: string; ariaLabel: string; param: string }) {
+  const field = useSearchParamText(param)
+  return (
+    <TextField
+      label={label}
+      aria-label={ariaLabel}
+      inputMode="decimal"
+      value={field.text}
+      onChange={(event) => field.setText(event.target.value)}
+    />
   )
 }

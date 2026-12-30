@@ -14,6 +14,8 @@ import com.intermanage.backend.transfernote.entity.TransferNoteKind;
  * {@code countedByName}: magazynier, który przeliczył przyjęcie. {@code recount}: ponowne liczenie, więc ilości linii
  * są zmianami ze znakiem wobec {@code orderedQuantity}. {@code withdrawal}: szkic wycofania MM, której drugi sklep
  * jeszcze nie przeliczył, więc tylko w całości. {@code authorName}: osoba albo kolektor.
+ * {@code receiptCorrection}: korekta przyjęcia bez wydania, zawsze w całości.
+ * {@code forReceipt}: wydanie do towaru, który drugi sklep już przyjął, więc sklepu nie można zmienić.
  * {@code fileName} puste = nie ma plików do pobrania (szkic albo przyjęcie, na którym nic nie przyszło).
  * {@code enteredAt}: „Wprowadzone ręcznie”, bez makra ({@code documentChosen}: dokument z Mercalys wskazała osoba).
  * {@code warnings}: co sprawdzić przed utworzeniem (tylko szkic). {@code documentNumber}: numer z raportu dokumentów.
@@ -37,6 +39,8 @@ public record TransferNoteResponse(
         String documentNumber,
         boolean recount,
         boolean withdrawal,
+        boolean receiptCorrection,
+        boolean forReceipt,
         String authorName,
         UUID countedById,
         String countedByName,

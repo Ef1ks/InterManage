@@ -27,10 +27,14 @@ public class GeminiDeliveryInvoicePicker implements DeliveryInvoicePicker {
             więc same nazwy nie wystarczą. Porównuj po kolei:
             1. numer WZ albo zamówienia ze zdjęcia z polem "WZ" i numerem faktury,
             2. ilości pozycji (ten sam towar, ta sama ilość), liczbę pozycji i sumę, jeśli jest na zdjęciu,
-            3. datę.
+            3. datę: "data dostawy" z faktury ma być datą dokumentu ze zdjęcia, a sama "data" (wystawienia) bywa
+               o kilka dni późniejsza.
+            Jedna faktura może obejmować kilka WZ z tego samego dnia. Wtedy na fakturze są wszystkie pozycje ze zdjęcia
+            z tymi samymi ilościami i jeszcze inne pozycje, a data dostawy się zgadza: to też jest pewny wybór, nawet gdy
+            na zdjęciu jest jedna pozycja. Faktura oznaczona "przypięta do innej WZ z tego dnia" pasuje tylko wtedy.
             Ilość na zdjęciu bywa poprawiona długopisem; ilość na fakturze może się wtedy różnić przy jednej pozycji.
             - invoice: numer "no" wybranej faktury albo 0, gdy żadna nie pasuje.
-            - certain: true tylko, gdy numer WZ się zgadza albo ilości prawie wszystkich pozycji się zgadzają,
+            - certain: true tylko, gdy numer WZ się zgadza albo ilości prawie wszystkich pozycji ze zdjęcia się zgadzają,
               a żadna inna faktura z listy nie pasuje równie dobrze. W każdym innym przypadku false.
             - reason: jedno krótkie zdanie po polsku, np. "WZ 14803 na fakturze, ilości zgodne" albo
               "dwie faktury mają te same ilości".""";
@@ -87,6 +91,12 @@ public class GeminiDeliveryInvoicePicker implements DeliveryInvoicePicker {
         for (Candidate candidate : candidates) {
             text.append("no ").append(candidate.no()).append(": faktura ").append(candidate.invoiceNumber())
                     .append(", data ").append(candidate.issueDate());
+            if (candidate.supplyDate() != null) {
+                text.append(", data dostawy ").append(candidate.supplyDate());
+            }
+            if (candidate.taken()) {
+                text.append(", przypięta do innej WZ z tego dnia");
+            }
             if (!candidate.deliveryNotes().isEmpty()) {
                 text.append(", WZ: ").append(String.join("; ", candidate.deliveryNotes()));
             }

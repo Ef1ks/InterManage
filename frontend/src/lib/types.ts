@@ -4630,6 +4630,8 @@ export type ProductListItem = {
   rotation: number | null
   salePrice: number | null
   promoPrice: number | null
+  /** Cena zakupu netto; pusta bez dostępu do karty artykułu. */
+  purchasePrice: number | null
   active: boolean | null
   /** Był w najnowszym raporcie kartoteki; bez tego ITM8 zniknął z systemu sklepu (np. połączony z innym). */
   inLastReport: boolean
@@ -7849,6 +7851,13 @@ export type DeliveryInvoiceCandidate = {
   entered: boolean
   /** Refaktura bazy: numer faktury dostawcy (ucięty do 10 znaków), za którego towar baza fakturuje. */
   baseSupplierInvoice: string | null
+  /** Data dostawy z faktury; baza wystawia refaktury kilka dni po niej. */
+  supplyDate: string | null
+  /** Sklep firmy z adresu dostawy faktury („10023 · nazwa”), gdy pasuje dokładnie jeden. */
+  buyerStore: string | null
+  otherStore: boolean
+  /** Ta faktura jak w wierszu Faktur KSeF. */
+  summary: KsefInvoice
 }
 
 /** Cena pozycji podglądu po zmianie podrodziny albo opakowania: sugerowana i do ustawienia (wyższa obecna zostaje). */
@@ -7908,6 +7917,8 @@ export type EntryProposalLine = {
    * wyższa, z trzech środkowa); pusta lista = `previousPurchase` z kartoteki; w podglądach sprzed 11.12.2026 `null`.
    */
   recentPurchases?: EntryRecentPurchase[] | null
+  /** „Na kuchnię”: produkt zużywa kuchnia, klient go nie kupuje; puste = zwykły towar (i starsze podglądy). */
+  kitchen?: { marked: boolean; reason: string | null } | null
 }
 
 export type EntryRecentPurchase = { date: string | null; supplierName: string | null; price: number }
@@ -7946,6 +7957,8 @@ export type EntryLineEdit = {
   depositCode?: number | null
   /** Potwierdzenie, że nowy EAN to artykuł z kartoteki wskazany przez AI. */
   sameArticle?: boolean
+  /** Przełącznik „Na kuchnię”, zapamiętany dla kodu EAN u dostawcy. */
+  kitchen?: boolean
 }
 
 export type IntakeSupplierSetting = {

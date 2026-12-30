@@ -177,6 +177,8 @@ export type TransferMovement = {
   /** Sklep przyjmujący usunął czekającą MM z listy. */
   dismissal?: { by: string | null; at: string } | null
   legacy: boolean
+  /** Poprawka albo korekta, której nie ma jeszcze w Mercalys. */
+  correctionId: string | null
   issue: { status: 'WAITING' | 'RUNNING' | 'DONE' | 'FAILED'; failure: string | null } | null
   count: { by: string | null; at: string } | null
   dispute: { description: string; by: string | null; outcome: 'CONFIRMED' | 'CORRECTED' | null } | null

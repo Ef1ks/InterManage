@@ -81,6 +81,37 @@ class ArticleListIntegrationTests {
     }
 
     @Test
+    void filtersByNumericRanges() throws Exception {
+        // Granice włącznie: ceny zakupu 1, 2 i 10.
+        mvc.perform(get(url()).param("purchaseFrom", "1").param("purchaseTo", "2").cookie(owner))
+                .andExpect(jsonPath("$.items[*].name", contains("BUDYN", "CHLEB")));
+        // Większe od 1 i mniejsze od 10: wartości równe granicom odpadają.
+        mvc.perform(get(url()).param("purchaseFrom", "1").param("purchaseTo", "10").param("exclusive", "true")
+                        .cookie(owner))
+                .andExpect(jsonPath("$.items[*].name", contains("CHLEB")));
+        mvc.perform(get(url()).param("stockTo", "0").param("exclusive", "true").cookie(owner))
+                .andExpect(jsonPath("$.items[*].name", contains("SER")));
+        // Wartość stanu w cenach sprzedaży: 5 × 2,99 = 14,95.
+        mvc.perform(get(url()).param("saleValueFrom", "14").param("saleValueTo", "15").cookie(owner))
+                .andExpect(jsonPath("$.items[*].name", contains("BUDYN")));
+        // Bez wartości (karton nieznany) artykuł nie mieści się w zakresie.
+        mvc.perform(get(url()).param("caseFrom", "0").cookie(owner))
+                .andExpect(jsonPath("$.itemCount").value(0));
+    }
+
+    @Test
+    void inventoryListFiltersByPurchasePriceAndStockValue() throws Exception {
+        String products = "/api/stores/" + store + "/products";
+        mvc.perform(get(products).param("purchaseFrom", "1.5").param("purchaseTo", "10").param("sort", "purchase")
+                        .param("direction", "desc").cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[*].name", contains("SER", "CHLEB")))
+                .andExpect(jsonPath("$.items[0].purchasePrice").value(10.0));
+        mvc.perform(get(products).param("saleTo", "3").param("valueFrom", "3").cookie(owner))
+                .andExpect(jsonPath("$.items[*].name", contains("BUDYN")));
+    }
+
+    @Test
     void printsPdfAndExcel() throws Exception {
         byte[] pdf = mvc.perform(get(url() + "/pdf").param("groupBy", "SUBFAMILY")
                         .param("columns", "ITM8", "NAME", "SUBFAMILY", "STOCK", "MARGIN").cookie(owner))

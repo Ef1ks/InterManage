@@ -16,6 +16,7 @@ import { TransferReceiptSection } from '@/features/documents/TransferReceipt'
 import { type MovementId, useTransferMovement } from './api'
 import { FilesMenu } from './FilesMenu'
 import { isIssuer, MovementActions, MovementFacts, MovementLines, MovementStatusPill } from './MovementView'
+import { PairNotice } from './PairDialog'
 import { transferPaths } from './paths'
 
 /** Jedna MM: stan, kto co zrobił, akcje i artykuły. `kind` mówi, czyje jest id w adresie. */
@@ -46,7 +47,11 @@ export function TransferDetail({ storeId, kind }: { storeId: string; kind: keyof
       <div className="mb-4 grid gap-3">
         <div className="grid gap-1">
           <h2 className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xl font-semibold tracking-tight">
-            {issuer ? `Wydana do ${movement.toStore}` : `Od ${movement.fromStore}`}
+            {movement.receiptId && issuer
+              ? `Przyjęta w ${movement.toStore}`
+              : issuer
+                ? `Wydana do ${movement.toStore}`
+                : `Od ${movement.fromStore}`}
             <MovementStatusPill movement={movement} />
           </h2>
           <p className="text-sm text-muted-foreground tabular-nums">
@@ -60,6 +65,7 @@ export function TransferDetail({ storeId, kind }: { storeId: string; kind: keyof
             {movement.issue?.by && ` · ${movement.issue.by}`}
           </p>
         </div>
+        <PairNotice storeId={storeId} movement={movement} />
         <MovementFacts movement={movement} />
         <div className="flex flex-wrap items-center gap-2">
           <MovementActions storeId={storeId} movement={movement} />

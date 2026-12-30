@@ -497,6 +497,32 @@ public class KsefInvoiceService {
         return found.stream().filter(invoice -> KsefInvoiceSearch.visibleInStore(invoice, own)).toList();
     }
 
+    /** Sklep firmy, dla którego jest faktura; {@code label} „10023 · nazwa”. */
+    public record BuyerStore(UUID id, String label) {
+    }
+
+    /**
+     * Sklep firmy z adresu dostawy faktury (baza podaje go na refakturach, IDWew nie). Tylko gdy pasuje dokładnie jeden
+     * sklep; faktura bez rozpoznanego adresu nie trafia do wyniku. Wynik: id faktury → sklep.
+     */
+    @Transactional(readOnly = true)
+    public Map<UUID, BuyerStore> buyerStores(UUID storeId, List<KsefInvoice> found) {
+        Map<UUID, BuyerStore> result = new HashMap<>();
+        if (found.stream().allMatch(invoice -> invoice.getDeliveryAddress() == null)) {
+            return result;
+        }
+        List<Store> company = stores.findAllById(companyStores(storeId));
+        for (KsefInvoice invoice : found) {
+            List<Store> matching = company.stream().filter(store -> DeliveryAddress.matches(
+                    invoice.getDeliveryAddress(), DeliveryAddress.storeKey(store.getAddress()))).toList();
+            if (matching.size() == 1) {
+                result.put(invoice.getId(),
+                        new BuyerStore(matching.getFirst().getId(), storeLabel(matching.getFirst())));
+            }
+        }
+        return result;
+    }
+
     private Set<String> ownInternalIds(UUID storeId) {
         return internalIds.findActive(storeId).stream().map(KsefInternalId::getInternalId)
                 .collect(Collectors.toSet());

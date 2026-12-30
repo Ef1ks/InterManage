@@ -5,6 +5,7 @@ import java.time.LocalDate;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -134,8 +135,9 @@ public class TransferDocuments {
         return plain(result);
     }
 
+    /** W kolejności dokumentu. */
     public static Map<String, BigDecimal> quantities(Document document) {
-        Map<String, BigDecimal> result = new HashMap<>();
+        Map<String, BigDecimal> result = new LinkedHashMap<>();
         for (DocumentLine line : document.getLines()) {
             if (line.getQuantity() != null) {
                 result.merge(line.getItm8(), line.getQuantity(), BigDecimal::add);

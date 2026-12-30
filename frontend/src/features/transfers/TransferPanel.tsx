@@ -19,6 +19,7 @@ import { cn } from '@/lib/utils'
 import {
   movementQuery,
   needsCorrection,
+  needsPair,
   type TransferBoard,
   type TransferMovement,
   useTransferBoard,
@@ -39,6 +40,11 @@ function incomingGroups({ incoming }: TransferBoard): Group[] {
     incoming.filter(({ status, dismissal }) => !dismissal && statuses.includes(status))
   return [
     {
+      title: 'Przyjęte bez wydania',
+      hint: 'Towar jest na stanie, a drugi sklep go nie wydał. Wskaż wydanie, gdy się pojawi, albo skoryguj przyjęcie.',
+      movements: having('UNISSUED'),
+    },
+    {
       title: 'Do przyjęcia na komputerze',
       hint: 'Magazynier przeliczył towar. Sprawdź ilości i kliknij „Przyjmij MM”.',
       movements: having('COUNTED'),
@@ -56,7 +62,7 @@ function incomingGroups({ incoming }: TransferBoard): Group[] {
       hint: 'Wydane, zanim ruszyła kontrola ilości. Nie trzeba ich liczyć: Aderon sklepu wskazuje dokument przyjęcia albo opisuje, jak towar przyjęto.',
       movements: incoming.filter(({ legacy, dismissal }) => legacy && !dismissal),
     },
-    { title: 'Zakończone w ostatnich 30 dniach', movements: having('RECEIVED', 'DIFFERENCE', 'UNISSUED', 'WITHDRAWN') },
+    { title: 'Zakończone w ostatnich 30 dniach', movements: having('RECEIVED', 'DIFFERENCE', 'WITHDRAWN') },
     {
       title: 'Usunięte z listy',
       hint: 'Bez przeliczania. Po 30 dniach są już tylko w Raporcie MM.',
@@ -67,7 +73,8 @@ function incomingGroups({ incoming }: TransferBoard): Group[] {
 
 function outgoingGroups({ outgoing, drafts }: TransferBoard): Group[] {
   const failed = outgoing.filter(({ issue }) => issue?.status === 'FAILED')
-  const rest = outgoing.filter((movement) => !failed.includes(movement))
+  const unissued = outgoing.filter(({ status }) => status === 'UNISSUED')
+  const rest = outgoing.filter((movement) => !failed.includes(movement) && !unissued.includes(movement))
   const differences = rest.filter(needsCorrection)
   const underway = rest.filter(
     (movement) =>
@@ -75,6 +82,11 @@ function outgoingGroups({ outgoing, drafts }: TransferBoard): Group[] {
       (movement.correctionId !== null && !movement.explanation),
   )
   return [
+    {
+      title: 'Drugi sklep przyjął towar bez wydania',
+      hint: 'Wskaż MM, którą ten towar wyszedł. Jeśli jej nie było, utwórz ją.',
+      movements: unissued,
+    },
     {
       title: 'Do dokończenia',
       hint: 'MM bez sklepu albo z nierozpoznanym towarem. Drugi sklep jeszcze ich nie widzi.',
@@ -134,14 +146,18 @@ export function TransferPanel({ storeId }: { storeId: string }) {
   const data = board.data
   const open = {
     incoming:
-      data?.incoming.filter(
-        ({ status, legacy, dismissal }) => !legacy && !dismissal && ['COUNTED', 'WAITING', 'RECOUNT'].includes(status),
-      ).length ?? 0,
+      (counts.data?.unassignedReceipts ?? 0) +
+      (data?.incoming.filter(
+        (movement) =>
+          needsPair(movement) ||
+          (!movement.legacy && !movement.dismissal && ['COUNTED', 'WAITING', 'RECOUNT'].includes(movement.status)),
+      ).length ?? 0),
     outgoing:
       (data?.drafts.length ?? 0) +
       (counts.data?.unassigned ?? 0) +
-      (data?.outgoing.filter((movement) => movement.issue?.status === 'FAILED' || needsCorrection(movement)).length ??
-        0),
+      (data?.outgoing.filter(
+        (movement) => movement.issue?.status === 'FAILED' || needsCorrection(movement) || needsPair(movement),
+      ).length ?? 0),
   }
   const groups = data && (view === 'incoming' ? incomingGroups(data) : outgoingGroups(data))
   const searching = deferredQuery.trim() !== ''
@@ -169,6 +185,7 @@ export function TransferPanel({ storeId }: { storeId: string }) {
           'Magazynier drugiego sklepu liczy towar w telefonie i obok widzi ilości z dokumentu.',
           'Potem ktoś klika tu „Przyjmij MM”, może to być ta sama osoba, a komputer sklepu wprowadza przyjęcie do Mercalys.',
           'Gdy ilości się różnią, sklep wydający wprowadza poprawki albo prosi o ponowne przeliczenie.',
+          'Każda MM musi mieć parę w drugim sklepie. Przyjęcie bez wydania zostaje na liście, aż ktoś wskaże wydanie albo skoryguje przyjęcie.',
         ]}
       />
       <div className="mb-6 flex flex-wrap items-center gap-3">
@@ -198,7 +215,7 @@ export function TransferPanel({ storeId }: { storeId: string }) {
           Raport MM
         </Button>
       </div>
-      {view === 'outgoing' && <UnassignedTransfers storeId={storeId} query={deferredQuery} />}
+      <UnassignedTransfers key={view} storeId={storeId} receipts={view === 'incoming'} query={deferredQuery} />
       {!shown ? (
         <LoadingPanel className="h-72 rounded-xl" />
       ) : shown.length === 0 ? (
@@ -266,7 +283,9 @@ function MovementRow({
   // Czas otwarcia listy wystarcza: opóźnienie liczymy w dniach.
   const [now] = useState(() => Date.now())
   const waits =
-    !movement.dismissal && (OPEN.includes(movement.status) || (issuer && needsCorrection(movement))) && movement.since
+    !movement.dismissal &&
+    (OPEN.includes(movement.status) || (issuer && needsCorrection(movement)) || needsPair(movement)) &&
+    movement.since
   const late = waits && now - new Date(movement.since!).getTime() > DAY
   return (
     <Row

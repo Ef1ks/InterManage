@@ -122,8 +122,11 @@ class StockTransferIntegrationTests {
                 .andExpect(jsonPath("$.status").value("WAITING")).andExpect(jsonPath("$.lines", hasSize(2)))
                 .andReturn().getResponse().getContentAsString(), "$.id");
         create(owner, items).andExpect(status().isConflict());
-        assertThat(macro(id)).containsSubsequence("#STEP|", "txtZ1_CodeArticle_TxtBox|^a5901752110083{Enter}",
-                "txnZ2_Quantite_TxtBox|^a-1{Enter}", "txtZ1_CodeArticle_TxtBox|^a5900000000001{Enter}",
+        assertThat(macro(id)).containsSubsequence("#STEP|", "WEBMARK|Mercalys|txtZ1_CodeArticle_TxtBox",
+                "txtZ1_CodeArticle_TxtBox|^a5901752110083{Enter}",
+                "WEBRELOAD|Mercalys|txtZ1_CodeArticle_TxtBox|30000", "txnZ2_Quantite_TxtBox|^a-1{Enter}",
+                // Wolny zapis ilości: następny kod dopiero na nowej stronie, z pustym polem.
+                "WEBVALUE|Mercalys|txtZ1_CodeArticle_TxtBox|^$|30000", "txtZ1_CodeArticle_TxtBox|^a5900000000001{Enter}",
                 "txnZ2_Quantite_TxtBox|^a20{Enter}", "btnB4_TranfertStock_LnkBouton", "|zmieni|", "#STEP|",
                 "WEBCLICK|Les Mousquetaires|Oui", "|wydrukowa|", "WEBCLICK|Les Mousquetaires|Non",
                 "#STEP|", "^a-3{Enter}", "^a3{Enter}",

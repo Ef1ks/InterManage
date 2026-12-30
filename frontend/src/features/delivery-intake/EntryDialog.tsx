@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { AlertTriangleIcon, Link2Icon, SparklesIcon } from 'lucide-react'
+import { AlertTriangleIcon, ChefHatIcon, Link2Icon, SparklesIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { SubfamilyTreePicker } from '@/components/form'
@@ -44,6 +44,8 @@ type Draft = {
   brand?: string
   /** Potwierdzone, że nowy EAN to artykuł wskazany przez AI. */
   sameArticle?: boolean
+  /** Przełącznik „Na kuchnię”. */
+  kitchen?: boolean
   /** 0 = bez kaucji. */
   depositCode?: number
   /** Cena przeliczona po zmianie podrodziny albo opakowania (zastępuje sugerowaną z podglądu). */
@@ -81,6 +83,9 @@ const matchedByAi = (line: EntryProposalLine) =>
 /** EAN z faktury do podpowiedzi przy nowym artykule (z nazwy pozycji nie bierzemy). */
 const invoiceEan = (line: EntryProposalLine) =>
   line.extraEan ?? (!line.known && line.ean && /^\d{8,14}$/.test(line.ean) ? line.ean : null)
+
+/** Podrodzina produktów na kuchnię (jak `KitchenArticles.SUBFAMILY`). */
+const KITCHEN_SUBFAMILY = '366006'
 
 /** Najdłuższa nazwa artykułu w programie sklepu. */
 const NAME_LIMIT = 30
@@ -154,6 +159,7 @@ export function EntryDialog({
     () => new Set(lines.map((line) => line.ean?.replace(/^0+/, '') ?? '').filter(Boolean)),
     [lines],
   )
+  const kitchenCount = lines.filter((line) => line.forKitchen).length
   const priceChanges = lines.filter(
     (line) => line.known && line.salePrice !== null && line.salePrice !== line.currentSalePrice,
   ).length
@@ -167,9 +173,14 @@ export function EntryDialog({
    * Przelicza cenę pozycji dla podrodziny i ceny zakupu sztuki. {@code apply}: wpisuje cenę do pola; bez niego tylko
    * wtedy, gdy pole jest puste i nikt w nim nie pisał.
    */
-  const recalcPrice = (line: ReturnType<typeof withDraft>, subfamily: string | null, apply: boolean) => {
+  const recalcPrice = (
+    line: ReturnType<typeof withDraft>,
+    subfamily: string | null,
+    apply: boolean,
+    kitchen = line.forKitchen,
+  ) => {
     setPricing(line.no)
-    fetchEntryLinePrice(storeId, delivery.id, line.no, subfamily, line.unitNet)
+    fetchEntryLinePrice(storeId, delivery.id, line.no, subfamily, line.unitNet, kitchen)
       .then((price) => {
         setDrafts((current) => {
           const draft = current[line.no] ?? {}
@@ -188,6 +199,26 @@ export function EntryDialog({
       .finally(() => setPricing((current) => (current === line.no ? null : current)))
   }
 
+  /**
+   * „Na kuchnię” przy nowym artykule ustawia podrodzinę kuchni i cenę z jej marży, a po zdjęciu wraca podrodzina z
+   * podglądu (bez niej do wyboru). Artykuł z kartoteki dostaje samo oznaczenie.
+   */
+  const setKitchen = (line: ReturnType<typeof withDraft>, kitchen: boolean) => {
+    if (line.known) {
+      edit(line.no, { kitchen })
+      return
+    }
+    const before = data?.lines.find((item) => item.no === line.no)?.subfamilyCode ?? ''
+    const subfamilyCode = kitchen ? KITCHEN_SUBFAMILY : before === KITCHEN_SUBFAMILY ? '' : before
+    // Bez podrodziny nie ma z czego policzyć ceny: cena kuchni nie może zostać przy zwykłym towarze.
+    edit(line.no, {
+      kitchen,
+      subfamilyCode,
+      ...(subfamilyCode ? {} : { salePrice: '', price: { suggestedPrice: null, salePrice: null, source: null } }),
+    })
+    if (subfamilyCode) recalcPrice(line, subfamilyCode, true, kitchen)
+  }
+
   const submit = () => {
     const edits: EntryLineEdit[] = []
     for (const line of lines) {
@@ -203,6 +234,7 @@ export function EntryDialog({
       if (!line.known && draft.brand !== undefined) item.brand = draft.brand.trim()
       if (draft.depositCode !== undefined) item.depositCode = draft.depositCode
       if (draft.sameArticle) item.sameArticle = true
+      if (draft.kitchen !== undefined) item.kitchen = draft.kitchen
       if (Object.keys(item).length > 1) edits.push(item)
     }
     accept.mutate(
@@ -314,6 +346,7 @@ export function EntryDialog({
               <span>Pozycje: {lines.length}</span>
               <span>Z uwagami: {flagged}</span>
               <span>Zmiany cen: {priceChanges}</span>
+              {kitchenCount > 0 && <span>Na kuchnię: {kitchenCount}</span>}
               {data.invoiceNet !== null && <span>Netto faktury: {formatPrice(data.invoiceNet)} zł</span>}
               {data.invoiceDeposit !== null && (data.invoiceDeposit !== 0 || header.expectedDeposit !== 0) && (
                 <span>
@@ -418,6 +451,29 @@ export function EntryDialog({
                                 </span>
                               </span>
                             ))}
+                          {!line.manual && line.ean && (
+                            <span className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
+                              <Button
+                                variant="outline"
+                                size="xs"
+                                aria-pressed={line.forKitchen}
+                                onClick={() => setKitchen(line, !line.forKitchen)}
+                                className={cn(
+                                  line.forKitchen &&
+                                    'border-violet-400 bg-violet-200 text-violet-950 hover:bg-violet-300 hover:text-violet-950 dark:border-violet-600 dark:bg-violet-800 dark:text-violet-50 dark:hover:bg-violet-700 dark:hover:text-violet-50',
+                                )}
+                              >
+                                <ChefHatIcon />
+                                Na kuchnię
+                              </Button>
+                              {line.forKitchen && draft.kitchen === undefined && line.kitchen?.reason && (
+                                <span className="text-muted-foreground">{line.kitchen.reason}</span>
+                              )}
+                              {draft.kitchen !== undefined && (
+                                <span className="text-muted-foreground">Zapamiętamy dla tego dostawcy</span>
+                              )}
+                            </span>
+                          )}
                           {line.manual && (
                             <Button size="sm" className="mt-1.5" onClick={() => setPicking(line.no)}>
                               <Link2Icon />
@@ -483,11 +539,19 @@ export function EntryDialog({
                                   // Towar na luz nie ma gramatury w nazwie.
                                   const name = draft.name ?? line.name
                                   const loose = name && isLooseGoods(code, line.invoiceUnit, name, line.invoiceName)
+                                  // Inna podrodzina niż kuchni zdejmuje „Na kuchnię”.
+                                  const kitchen = line.forKitchen && code === KITCHEN_SUBFAMILY
                                   edit(line.no, {
                                     subfamilyCode: code,
+                                    ...(line.forKitchen && !kitchen ? { kitchen: false } : {}),
                                     ...(loose ? { name: withoutMeasure(name) } : {}),
                                   })
-                                  recalcPrice(line, code, false)
+                                  recalcPrice(
+                                    line,
+                                    code,
+                                    (line.forKitchen && !kitchen) || draft.salePrice === '',
+                                    kitchen,
+                                  )
                                 }}
                                 proposals={line.subfamilyProposals}
                                 invalid={!line.subfamilyCode}
@@ -775,12 +839,14 @@ function withDraft(line: EntryProposalLine, draft: Draft | undefined, fresh: boo
     line.flags.some((flag) => flag.startsWith(HIGH_MARGIN_FLAG)) &&
     liveMargin !== null &&
     (line.margin === null || liveMargin >= line.margin - 0.01)
+  const forKitchen = draft?.kitchen ?? line.kitchen?.marked ?? false
   const flags = liveFlags(
     line,
     {
       packSize: draft?.packSize !== undefined && !packInvalid,
       pack: packSize,
       subfamily: draft?.subfamilyCode !== undefined,
+      kitchen: forKitchen,
       unitNet,
       salePrice,
       subfamilyCode,
@@ -803,6 +869,7 @@ function withDraft(line: EntryProposalLine, draft: Draft | undefined, fresh: boo
     priceSource,
     liveMargin,
     highMargin,
+    forKitchen,
     invalid,
     nameInvalid,
   }

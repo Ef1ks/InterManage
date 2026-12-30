@@ -134,6 +134,14 @@ export function AttentionCard({ storeId }: { storeId: string }) {
         count: transfers.data?.unassigned ?? 0,
         pending: transfers.isPending,
       },
+      {
+        key: 'transfer-unpaired',
+        label: 'Przyjęcia MM bez wydania',
+        to: transferPaths.panel,
+        icon: TruckIcon,
+        count: (transfers.data?.unpaired ?? 0) + (transfers.data?.unassignedReceipts ?? 0),
+        pending: transfers.isPending,
+      },
     )
   }
   if (canPartners) {

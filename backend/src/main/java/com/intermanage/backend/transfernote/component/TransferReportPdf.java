@@ -97,9 +97,10 @@ public class TransferReportPdf {
         table.setSpacingBefore(14);
         table.setSplitRows(false);
         Phrase head = new Phrase(movement.fromStore() + "  →  " + movement.toStore() + "\n", font(bold, 11));
-        head.add(new Phrase((movement.status() == Status.UNISSUED ? "przyjęcie nr " : "nr ") + movement.number() + " · "
-                + DATE.format(movement.date()) + " · " + label(movement.status()), font(regular, 9.5f)));
-        for (TransferMovement.Receipt receipt : movement.status() == Status.UNISSUED
+        head.add(new Phrase((movement.receiptId() != null ? "przyjęcie nr " : "nr ") + movement.number() + " · "
+                + DATE.format(movement.date()) + " · " + (movement.receiptId() != null
+                        && movement.status() == Status.WITHDRAWN ? "skorygowane" : label(movement.status())), font(regular, 9.5f)));
+        for (TransferMovement.Receipt receipt : movement.receiptId() != null
                 ? List.<TransferMovement.Receipt>of() : movement.receipts()) {
             head.add(new Phrase("\nPrzyjęto " + DATE.format(receipt.date())
                     + (receipt.number() == null ? "" : " · nr " + receipt.number())

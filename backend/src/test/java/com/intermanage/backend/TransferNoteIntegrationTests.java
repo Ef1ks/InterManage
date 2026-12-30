@@ -206,6 +206,25 @@ class TransferNoteIntegrationTests {
     }
 
     @Test
+    void zeroInOrderClosesItWithoutLineOnNote() throws Exception {
+        List<String> items = jdbc.queryForList("""
+                select i.id::text from deli_order_items i join products p on p.id = i.product_id
+                where i.order_id = ?::uuid order by p.name""", String.class, orderId);
+        String request = "{\"orderId\":\"" + orderId + "\",\"copies\":0,\"lines\":[{\"code\":\"" + kabanosy.ean()
+                + "\",\"quantity\":1}],\"orderItems\":[{\"id\":\"" + items.get(0) + "\",\"quantity\":1},{\"id\":\""
+                + items.get(1) + "\",\"quantity\":%s}]}";
+        send(owner, post(url("/issue")), request.formatted("-1")).andExpect(status().isBadRequest());
+        String note = JsonPath.read(body(send(owner, post(url("/issue")), request.formatted("0"))
+                .andExpect(jsonPath("$.orderMessage").isEmpty())
+                .andExpect(jsonPath("$.order.fulfilled").value(true))), "$.id");
+        assertThat(export(note, "proto")).isEqualTo(kabanosy.ean() + "000001000\r\n");
+        assertThat(jdbc.queryForObject("""
+                select string_agg(i.ordered_quantity || '/' || i.quantity, ',' order by p.name) from deli_order_items i
+                join products p on p.id = i.product_id where i.order_id = ?::uuid""", String.class, orderId))
+                .isEqualTo("1.250/1.000,2.000/0.000");
+    }
+
+    @Test
     void codesFromPersonMakeNoteWithoutForm() throws Exception {
         String reply = ask("update_transfer_note", "{\"note\":\"\",\"direction\":\"issue\",\"store\":\"" + shopNumber + "\",\"items\":[{\"code\":\""
                 + kabanosy.ean() + "\",\"quantity\":2.5},{\"code\":\"1234\",\"quantity\":1},{\"code\":\""

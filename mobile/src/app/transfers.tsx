@@ -33,7 +33,19 @@ const STATUS: Record<MovementStatus, { label: string; tone: BadgeTone }> = {
   RECOUNT: { label: 'Do ponownego przeliczenia', tone: 'warn' },
   RECEIVED: { label: 'Zakończona', tone: 'ok' },
   DIFFERENCE: { label: 'Zakończona, różnica', tone: 'danger' },
-  UNISSUED: { label: 'Przyjęta bez wydania', tone: 'promo' },
+  UNISSUED: { label: 'Przyjęta bez wydania', tone: 'danger' },
+}
+
+/** Przyjęcie bez wydania zamyka tylko para albo korekta, więc wyjaśnienie go nie zmienia. */
+function badge(movement: TransferMovement): { label: string; tone: BadgeTone } {
+  const { status, explanation } = movement
+  const own = STATUS[status]
+  if (movement.receiptId && status === 'WITHDRAWN') return { label: 'Skorygowana', tone: 'ok' }
+  if (status === 'UNISSUED') return movement.correctionId ? { label: 'Korekta w toku', tone: 'info' } : own
+  if (explanation) return { label: `${own.label}, wyjaśniona`, tone: 'ok' }
+  if (movement.dismissal) return { label: 'Usunięta z listy', tone: own.tone }
+  if (movement.legacy) return { label: 'Zaległa', tone: own.tone }
+  return own
 }
 
 /** Stan MM w obu kierunkach. Tylko do podglądu: towar przelicza się w „Przyjęciu MM”, a resztę robi się na komputerze. */
@@ -88,7 +100,8 @@ const MovementCard = memo(function MovementCard({
   incoming: boolean
 }) {
   const t = useTheme()
-  const { status, issue, count, dispute, explanation, lines } = movement
+  const { issue, count, dispute, explanation, lines } = movement
+  const { label, tone } = badge(movement)
   const [expanded, setExpanded] = useState(false)
   const failed = !incoming && issue?.status === 'FAILED'
   return (
@@ -101,7 +114,7 @@ const MovementCard = memo(function MovementCard({
         style={({ pressed }) => ({ gap: 6, opacity: pressed ? 0.7 : 1 })}
       >
         <Text style={{ color: t.text, fontSize: 16, fontWeight: '700' }}>
-          {incoming ? `Od ${movement.fromStore}` : `Do ${movement.toStore}`}
+          {incoming ? `Od ${movement.fromStore}` : `${movement.receiptId ? 'Przyjęta w' : 'Do'} ${movement.toStore}`}
         </Text>
         <Muted style={styles.numbers}>
           {date(movement.date)} · {positions(lines.length)}
@@ -109,15 +122,7 @@ const MovementCard = memo(function MovementCard({
           {movement.number}
         </Muted>
         <View style={styles.badges}>
-          <Badge tone={explanation ? 'ok' : STATUS[status].tone}>
-            {explanation
-              ? `${STATUS[status].label}, wyjaśniona`
-              : movement.dismissal
-                ? 'Usunięta z listy'
-                : movement.legacy
-                  ? 'Zaległa'
-                  : STATUS[status].label}
-          </Badge>
+          <Badge tone={tone}>{label}</Badge>
           {failed ? <Badge tone="danger">Nie weszła do Mercalys</Badge> : null}
         </View>
       </Pressable>

@@ -77,6 +77,7 @@ import com.intermanage.backend.intake.component.DepositCheck;
 import com.intermanage.backend.intake.component.DepositMacro;
 import com.intermanage.backend.intake.component.PackCount;
 import com.intermanage.backend.intake.component.SameArticle;
+import com.intermanage.backend.intake.component.KitchenArticles;
 import com.intermanage.backend.intake.component.PurchaseHistory;
 import com.intermanage.backend.intake.component.SubfamilyResolver;
 import com.intermanage.backend.intake.component.WeighedGoods;
@@ -183,6 +184,7 @@ public class DeliveryEntryService {
     private final PurchaseHistory purchaseHistory;
     private final SubfamilyResolver subfamilyResolver;
     private final SupplierRepository suppliers;
+    private final KitchenArticles kitchen;
 
     public DeliveryEntryService(DeliveryRepository deliveries, IntakeStoreSettingsRepository storeSettings,
             IntakeSupplierSettingsRepository supplierSettings,
@@ -199,7 +201,9 @@ public class DeliveryEntryService {
             AgentMacroService macros, DepositKindRepository depositKinds, NomenclatureRepository nomenclatures,
             PurchaseHistory purchaseHistory, SubfamilyResolver subfamilyResolver, ScaleCodeService scaleCodes,
             ProductCodeLinkService codeLinks,
-            SupplierRepository suppliers, JsonMapper json, TransactionTemplate transaction) {
+            SupplierRepository suppliers, KitchenArticles kitchen, JsonMapper json,
+            TransactionTemplate transaction) {
+        this.kitchen = kitchen;
         this.suppliers = suppliers;
         this.scaleCodes = scaleCodes;
         this.codeLinks = codeLinks;
@@ -300,7 +304,13 @@ public class DeliveryEntryService {
 
     /** Ceny i progi dostawcy do ceny sugerowanej (kolejność jak w autouzupełnieniu tabeli). */
     private record Pricing(BigDecimal fixedPrice, BigDecimal supplierDefault, Map<String, BigDecimal> supplierRules,
-            Map<String, BigDecimal> nomenclature, List<PriceRoundingRule> rules) {
+            Map<String, BigDecimal> nomenclature, List<PriceRoundingRule> rules, boolean kitchen) {
+
+        /** Nowy artykuł na kuchnię: stała marża, bez cen i marż dostawcy. */
+        Pricing forKitchen() {
+            return new Pricing(null, null, Map.of(KitchenArticles.SUBFAMILY, KitchenArticles.MARGIN), nomenclature,
+                    rules, true);
+        }
     }
 
     /**
@@ -334,6 +344,8 @@ public class DeliveryEntryService {
         String wrongCode;
         /** ITM8 złego artykułu: nie wraca jako kandydat do przypięcia. */
         String wrongItm8;
+        /** Nowy artykuł na kuchnię ({@link KitchenArticles}): skąd to wiadomo. */
+        String kitchen;
         final List<String> flags = new ArrayList<>();
         final List<String> notes = new ArrayList<>();
 
@@ -409,10 +421,14 @@ public class DeliveryEntryService {
         mergeSame(drafts);
         Map<String, SuggestionResponse.Suggestion> suggested = newArticles(storeId, start, invoice, drafts, userId,
                 flags);
+        Map<String, Boolean> kitchenChoices = kitchen.remembered(storeId, invoice.sellerNip(),
+                drafts.stream().map(DeliveryEntryService::kitchenEan).toList());
+        Map<String, String> kitchenArticles = kitchen.ofSupplier(storeId, start.supplierCode());
+        newForKitchen(invoice, drafts, suggested, kitchenChoices, kitchenArticles);
         // Kilka podrodzin bez pewnej: drugie zapytanie z pełnym kontekstem; wybór i tak do sprawdzenia.
         Map<Integer, DeliveryEntryAssistant.SubfamilyChoice> resolved = subfamilyResolver.resolve(storeId,
                 invoice.sellerName(), invoice.sellerNip(), drafts.stream()
-                        .filter(draft -> draft.isNew() && draft.scaleRegion == null)
+                        .filter(draft -> draft.isNew() && draft.scaleRegion == null && draft.kitchen == null)
                         .map(draft -> {
                             SuggestionResponse.Suggestion suggestion = suggested.get(String.valueOf(draft.no));
                             return suggestion == null || !blank(suggestion.subfamilyCode()) ? null
@@ -485,14 +501,24 @@ public class DeliveryEntryService {
                 subfamily = choice.code();
                 lineFlags.add(resolvedSubfamilyFlag(choice, proposals.size()));
             }
+            boolean newForKitchen = !known && draft.kitchen != null;
+            Pricing linePricing = newForKitchen ? pricing.forKitchen() : pricing;
+            if (newForKitchen) {
+                // Podrodzina od AI zostaje wśród propozycji: przyda się po zdjęciu oznaczenia.
+                if (!blank(subfamily) && !proposals.contains(subfamily)) {
+                    proposals = new ArrayList<>(proposals);
+                    proposals.addFirst(subfamily);
+                }
+                subfamily = KitchenArticles.SUBFAMILY;
+            }
             if (!known && !manual && blank(subfamily)) {
                 lineFlags.add("Nowy artykuł: wybierz podrodzinę");
             }
             if (!known && !manual && !scale && suggestion != null && suggestion.unitMismatch()) {
                 lineFlags.add("Nowy artykuł: model podał inną miarę niż faktura");
             }
-            Clearance clearance = known ? null : clearance(unitNet, subfamily, similar(storeId, invoice.sellerNip(),
-                    start.supplierCode(), row.invoiceName(), draft.candidates));
+            Clearance clearance = known || newForKitchen ? null : clearance(unitNet, subfamily, similar(storeId,
+                    invoice.sellerNip(), start.supplierCode(), row.invoiceName(), draft.candidates));
             if (clearance != null) {
                 lineFlags.add(clearance.flag());
             }
@@ -525,10 +551,14 @@ public class DeliveryEntryService {
             }
 
             BigDecimal cadencier = known ? product.cadencierPrice() : null;
+            EntryProposal.Kitchen forKitchen = known
+                    ? KitchenArticles.mark(kitchenChoices.get(KitchenArticles.key(kitchenEan(draft))),
+                            KitchenArticles.known(kitchenArticles, product.itm8(), recent))
+                    : newForKitchen ? new EntryProposal.Kitchen(true, draft.kitchen) : null;
             boolean vegetable = known && (fresh || vegetable(subfamily));
             Price price = vegetable ? new Price(null, current, VEGETABLE_SOURCE)
-                    : banderole(normalPrice(price(known, cadencier, unitNet, vat, subfamily, current, pricing),
-                            clearance, vat, subfamily, pricing), row.invoiceName(), unitNet, vat);
+                    : banderole(normalPrice(price(known, cadencier, unitNet, vat, subfamily, current, linePricing),
+                            clearance, vat, subfamily, linePricing), row.invoiceName(), unitNet, vat);
             if (price.salePrice() == null && !manual && !vegetable) {
                 lineFlags.add("Brak ceny sprzedaży: wpisz ją");
             }
@@ -543,7 +573,8 @@ public class DeliveryEntryService {
             // Przy wyprzedaży marża jest wysoka celowo (cena jak podobnych), a automat zatrzymuje już tamta uwaga.
             String high = vegetable || clearance != null
                     || price.source() != null && price.source().startsWith("Cena z banderoli") ? null
-                    : highMargin(margin, requiredMargin(subfamily, pricing), promotion);
+                    : highMargin(margin, forKitchen != null ? KitchenArticles.MARGIN
+                            : requiredMargin(subfamily, linePricing), promotion);
             if (high != null) {
                 lineFlags.add(high);
             }
@@ -566,7 +597,8 @@ public class DeliveryEntryService {
                     price.source(), margin, subfamily, proposals, unit, netContent,
                     suggestion == null || suggestion.status() == null ? null : suggestion.status().name(),
                     suggestion == null ? null : suggestion.id(), row.supplierCode(), row.cn(), lineFlags, manual,
-                    catalogDeposit, null, draft.extraEan, notes, false, recent));
+                    catalogDeposit, null, draft.extraEan, notes, false, recent,
+                    forKitchen));
         }
 
         DepositCheck.Result deposit = DepositCheck.check(depositItems, kinds, invoiceDeposit);
@@ -580,6 +612,45 @@ public class DeliveryEntryService {
                 invoice.netAmount(), linesNet, flags, lines, deposits, null, Instant.now(), deposit.invoiceDeposit(),
                 deposit.expected());
     }
+
+    /** Kod pozycji w pamięci „Na kuchnię”: EAN artykułu z kartoteki, a nowego z faktury. */
+    private static String kitchenEan(Draft draft) {
+        return draft.product != null && !blank(draft.product.ean()) ? draft.product.ean() : draft.ean;
+    }
+
+    /** Nowe artykuły na kuchnię: wybór człowieka z wcześniejszej dostawy, a bez niego AI (do sprawdzenia). */
+    private void newForKitchen(KsefInvoiceSummary invoice, List<Draft> drafts,
+            Map<String, SuggestionResponse.Suggestion> suggested, Map<String, Boolean> choices,
+            Map<String, String> ofSupplier) {
+        List<Draft> asked = new ArrayList<>();
+        for (Draft draft : drafts) {
+            if (!draft.isNew() || draft.scaleRegion != null) {
+                continue;
+            }
+            Boolean choice = choices.get(KitchenArticles.key(draft.ean));
+            if (choice == null) {
+                asked.add(draft);
+            } else if (choice) {
+                draft.kitchen = KitchenArticles.mark(true, false).reason();
+            }
+        }
+        Map<Integer, String> found = kitchen.newArticles(ofSupplier, invoice.sellerName(),
+                asked.stream().map(draft -> {
+                    SuggestionResponse.Suggestion suggestion = suggested.get(String.valueOf(draft.no));
+                    return new DeliveryEntryAssistant.KitchenQuestion(draft.no, draft.row.invoiceName(),
+                            suggestion == null ? null : suggestion.name(), draft.row.invoiceUnit(), draft.pieceNet());
+                }).toList());
+        for (Draft draft : asked) {
+            String reason = found.get(draft.no);
+            if (reason != null) {
+                draft.kitchen = blank(reason) ? "Rozpoznane przez AI" : "AI: " + reason;
+                draft.flags.add(KITCHEN_FLAG);
+            }
+        }
+    }
+
+    /** Uwaga przy nowym artykule, który AI uznało za produkt na kuchnię (front chowa ją po zdjęciu oznaczenia). */
+    static final String KITCHEN_FLAG = "Nowy artykuł: AI uznało go za produkt na kuchnię: sprawdź";
 
     /**
      * Pozycja kaucji: jak we wprowadzaniu danych (nazwa z „kaucj” i 50 gr), a do tego pozycja „kaucj…” bez artykułu i
@@ -785,7 +856,8 @@ public class DeliveryEntryService {
                 main.suggestedPrice(), main.salePrice(), main.priceSource(), margin, main.subfamilyCode(),
                 main.subfamilyProposals(), main.unit(), main.netContent(), main.suggestionStatus(),
                 main.suggestionId(), main.supplierCode(), main.cn(), main.flags(), main.manual(),
-                main.catalogDepositCode(), deposit, main.extraEan(), notes, main.picked(), main.recentPurchases());
+                main.catalogDepositCode(), deposit, main.extraEan(), notes, main.picked(), main.recentPurchases(),
+                main.kitchen());
     }
 
     /** Nowy artykuł może mieć tylko EAN z poprawną cyfrą kontrolną albo kod z etykiety wagi (2 + cyfra 1-9). */
@@ -1427,7 +1499,7 @@ public class DeliveryEntryService {
                 line.salePrice(), line.priceSource(), line.margin(), line.subfamilyCode(), line.subfamilyProposals(),
                 line.unit(), line.netContent(), line.suggestionStatus(), line.suggestionId(), line.supplierCode(),
                 line.cn(), line.flags(), line.manual(), line.catalogDepositCode(), line.depositCode(),
-                line.extraEan(), line.notes(), line.picked(), line.recentPurchases());
+                line.extraEan(), line.notes(), line.picked(), line.recentPurchases(), line.kitchen());
     }
 
     private static EntryProposal.Line withDeposit(EntryProposal.Line line, Short code) {
@@ -1439,7 +1511,7 @@ public class DeliveryEntryService {
                 line.priceSource(), line.margin(), line.subfamilyCode(), line.subfamilyProposals(), line.unit(),
                 line.netContent(), line.suggestionStatus(), line.suggestionId(), line.supplierCode(), line.cn(),
                 line.flags(), line.manual(), line.catalogDepositCode(), code, line.extraEan(), line.notes(),
-                line.picked(), line.recentPurchases());
+                line.picked(), line.recentPurchases(), line.kitchen());
     }
 
     /**
@@ -1558,7 +1630,8 @@ public class DeliveryEntryService {
         } else if (unitNet != null && vat != null) {
             BigDecimal required = requiredMargin(subfamily, pricing);
             if (required != null) {
-                source = (supplierRule(subfamily, pricing) != null ? "Marża dostawcy dla podrodziny "
+                source = (pricing.kitchen() ? "Marża produktów na kuchnię "
+                        : supplierRule(subfamily, pricing) != null ? "Marża dostawcy dla podrodziny "
                         : pricing.supplierDefault() != null ? "Marża dostawcy " : "Marża nomenklatury ")
                         + required.stripTrailingZeros().toPlainString() + "%";
             }
@@ -1677,7 +1750,7 @@ public class DeliveryEntryService {
             }
         }
         return new Pricing(fixed, supplierDefault, rules, nomenclatureMargins.effectiveByCode(storeId),
-                rounding.active(storeId));
+                rounding.active(storeId), false);
     }
 
     // ---------- akceptacja
@@ -1751,6 +1824,11 @@ public class DeliveryEntryService {
                 throw ApiException.badRequest("Uzupełnij pozycje: " + String.join(", ", errors));
             }
             for (EntryProposal.Line line : lines) {
+                // Wybór człowieka i każdy nowy artykuł na kuchnię: przy następnej dostawie bez pytania.
+                EntryAcceptRequest.LineEdit edit = edits.get(line.no());
+                if (edit != null && edit.kitchen() != null || !line.known() && line.forKitchen()) {
+                    kitchen.remember(storeId, proposal.sellerNip(), line.ean(), line.forKitchen(), userId);
+                }
                 if (line.linkCode() != null && line.itm8() != null && proposal.sellerNip() != null) {
                     links.link(storeId, new ProductLinkRequest(proposal.sellerNip(), line.linkCode(), line.itm8()),
                             userId);
@@ -1824,7 +1902,10 @@ public class DeliveryEntryService {
             unitNet = perPiece(line.invoiceUnitNet(), pack);
         }
         BigDecimal salePrice = edit.salePrice() != null ? edit.salePrice() : line.salePrice();
-        String subfamily = !blank(edit.subfamilyCode()) ? edit.subfamilyCode().strip() : line.subfamilyCode();
+        // Zdjęte „Na kuchnię” zdejmuje też podrodzinę kuchni: nowy artykuł czeka na wybór innej.
+        boolean unmarked = Boolean.FALSE.equals(edit.kitchen()) && !line.known() && line.forKitchen();
+        String subfamily = !blank(edit.subfamilyCode()) ? edit.subfamilyCode().strip()
+                : unmarked ? null : line.subfamilyCode();
         BigDecimal margin = salePrice != null && unitNet != null && line.vatPercent() != null
                 ? Margin.percent(salePrice, line.vatPercent(), unitNet, 2) : line.margin();
         String source = edit.salePrice() != null ? "Wpisana w podglądzie" : line.priceSource();
@@ -1848,14 +1929,15 @@ public class DeliveryEntryService {
                 subfamily, line.subfamilyProposals(), unit, netContent, line.suggestionStatus(),
                 line.suggestionId(), line.supplierCode(), line.cn(), line.flags(), line.manual(),
                 line.catalogDepositCode(), deposit, line.extraEan(), line.notes(), line.picked(),
-                line.recentPurchases());
+                line.recentPurchases(), edit.kitchen() == null || edit.kitchen() == line.forKitchen() ? line.kitchen()
+                        : edit.kitchen() ? new EntryProposal.Kitchen(true, "Zaznaczone w podglądzie") : null);
     }
 
     private static boolean same(EntryProposal.Line a, EntryProposal.Line b) {
         return equal(a.salePrice(), b.salePrice()) && java.util.Objects.equals(a.packSize(), b.packSize())
                 && java.util.Objects.equals(a.subfamilyCode(), b.subfamilyCode())
                 && java.util.Objects.equals(a.name(), b.name()) && java.util.Objects.equals(a.brand(), b.brand())
-                && java.util.Objects.equals(a.depositCode(), b.depositCode());
+                && java.util.Objects.equals(a.depositCode(), b.depositCode()) && a.forKitchen() == b.forKitchen();
     }
 
     private static boolean equal(BigDecimal a, BigDecimal b) {
@@ -2458,18 +2540,21 @@ public class DeliveryEntryService {
 
     /**
      * Cena pozycji podglądu po zmianie podrodziny (nowy artykuł bez pewnej podrodziny nie miał z czego policzyć ceny)
-     * albo ceny zakupu sztuki; liczona tak samo jak przy tworzeniu podglądu.
+     * albo ceny zakupu sztuki; liczona tak samo jak przy tworzeniu podglądu. {@code forKitchen}: nowy artykuł z
+     * włączonym „Na kuchnię” (marża {@link KitchenArticles#MARGIN}).
      */
     public EntryPriceResponse linePrice(UUID storeId, UUID deliveryId, int lineNo, String subfamily,
-            BigDecimal unitNet) {
+            BigDecimal unitNet, boolean forKitchen) {
         EntryProposal proposal = proposal(storeId, deliveryId);
         EntryProposal.Line line = proposal.lines().stream().filter(item -> item.no() == lineNo).findFirst()
                 .orElseThrow(() -> ApiException.notFound("Nie ma takiej pozycji w podglądzie"));
         String code = blank(subfamily) ? line.subfamilyCode() : subfamily.strip();
         BigDecimal net = unitNet != null && unitNet.signum() > 0 ? unitNet : line.unitNet();
-        Pricing pricing = pricing(storeId, proposal.supplierId());
-        Clearance clearance = line.known() ? null : clearance(net, code, similar(storeId, proposal.sellerNip(),
-                proposal.supplierCode(), line.invoiceName(), List.of()));
+        boolean newForKitchen = forKitchen && !line.known();
+        Pricing base = pricing(storeId, proposal.supplierId());
+        Pricing pricing = newForKitchen ? base.forKitchen() : base;
+        Clearance clearance = line.known() || newForKitchen ? null : clearance(net, code, similar(storeId,
+                proposal.sellerNip(), proposal.supplierCode(), line.invoiceName(), List.of()));
         Price price = banderole(normalPrice(price(line.known(), line.cadencierPrice(), net, line.vatPercent(), code,
                 line.currentSalePrice(), pricing), clearance, line.vatPercent(), code, pricing), line.invoiceName(),
                 net, line.vatPercent());
@@ -2636,6 +2721,11 @@ public class DeliveryEntryService {
             BigDecimal vat = line.vatPercent() != null ? line.vatPercent() : catalog.catalogVat();
             BigDecimal previous = previous(recent, catalog.purchasePrice());
             catalogFlags(previous, !recent.isEmpty(), unitNet, vat, catalog.catalogVat(), drop, flags);
+            EntryProposal.Kitchen forKitchen = KitchenArticles.mark(
+                    kitchen.remembered(storeId, proposal.sellerNip(), java.util.Arrays.asList(articleEan))
+                            .get(KitchenArticles.key(articleEan)),
+                    KitchenArticles.known(kitchen.ofSupplier(storeId, proposal.supplierCode()), catalog.itm8(),
+                            recent));
             boolean vegetable = proposal.fresh() || vegetable(catalog.subfamilyCode());
             Price price = vegetable ? new Price(null, catalog.salePrice(), VEGETABLE_SOURCE)
                     : banderole(price(true, catalog.cadencierPrice(), unitNet, vat, catalog.subfamilyCode(),
@@ -2652,8 +2742,9 @@ public class DeliveryEntryService {
             boolean promotion = catalog.promoPrice() != null && catalog.promoTo() != null
                     && !catalog.promoTo().isBefore(LocalDate.now(StoreTime.ZONE));
             String high = vegetable || price.source() != null && price.source().startsWith("Cena z banderoli") ? null
-                    : highMargin(margin, requiredMargin(catalog.subfamilyCode(),
-                            pricing(storeId, proposal.supplierId())), promotion);
+                    : highMargin(margin, forKitchen != null ? KitchenArticles.MARGIN
+                            : requiredMargin(catalog.subfamilyCode(), pricing(storeId, proposal.supplierId())),
+                            promotion);
             if (high != null) {
                 flags.add(high);
             }
@@ -2674,7 +2765,7 @@ public class DeliveryEntryService {
                     catalog.catalogVat(), previous, catalog.salePrice(), catalog.cadencierPrice(),
                     price.suggested(), price.salePrice(), price.source(), margin, catalog.subfamilyCode(), List.of(),
                     catalog.unit(), catalog.netContent(), null, null, line.supplierCode(), line.cn(), flags, false,
-                    depositCode, null, extraEan, notes, true, recent);
+                    depositCode, null, extraEan, notes, true, recent, forKitchen);
             replaceLine(storeId, delivery, proposal, picked);
         });
     }
@@ -2818,7 +2909,7 @@ public class DeliveryEntryService {
                 margin, subfamily, proposals, unit, netContent,
                 suggestion == null || suggestion.status() == null ? null : suggestion.status().name(),
                 suggestion == null ? null : suggestion.id(), line.supplierCode(), line.cn(), flags, false, null,
-                null, null, notes, true, List.of());
+                null, null, notes, true, List.of(), null);
 
         transaction.executeWithoutResult(status -> {
             Delivery delivery = editable(storeId, deliveryId);

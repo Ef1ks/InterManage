@@ -162,15 +162,17 @@ public class DeliveryProgressService {
      */
     @Transactional(readOnly = true)
     public Map<UUID, Delivery> sharedInvoices(UUID storeId, Collection<Delivery> found) {
-        List<Delivery> waiting = found.stream()
+        List<Delivery> withoutInvoice = found.stream()
                 .filter(delivery -> !delivery.isCancelled() && delivery.getStatus() == DeliveryStatus.CONFIRMED)
                 .filter(delivery -> delivery.getKsefInvoiceId() == null && (delivery.getEntryState() == null
-                        || delivery.getEntryState() == EntryState.ENTERED))
+                        || delivery.getEntryState() == EntryState.ENTERED)).toList();
+        Map<UUID, Delivery> result = sharedByAi(withoutInvoice);
+        List<Delivery> waiting = withoutInvoice.stream().filter(delivery -> !result.containsKey(delivery.getId()))
                 .filter(delivery -> DeliveryInvoiceService.sellerNip(delivery) != null
                         && delivery.getDocumentNumber() != null
                         && !DeliveryInvoiceService.looksLikeInvoice(delivery.getDocumentNumber())).toList();
         if (waiting.isEmpty()) {
-            return Map.of();
+            return result;
         }
         Instant from = waiting.stream().map(Delivery::getCreatedAt).min(Comparator.naturalOrder()).orElseThrow()
                 .minus(SHARED_WINDOW);
@@ -185,12 +187,35 @@ public class DeliveryProgressService {
                     .findFirst().ifPresent(note -> otherOf.put(delivery.getId(), note.getDeliveryId()));
         }
         if (otherOf.isEmpty()) {
-            return Map.of();
+            return result;
         }
         Map<UUID, Delivery> others = deliveries.findAllById(Set.copyOf(otherOf.values())).stream()
                 .collect(Collectors.toMap(Delivery::getId, Function.identity()));
-        Map<UUID, Delivery> result = new HashMap<>();
         otherOf.forEach((id, other) -> result.put(id, others.get(other)));
+        return result;
+    }
+
+    /**
+     * Refaktura bazy nie podaje numerów WZ, więc to, że obejmuje też tę WZ, rozpoznało AI ze zdjęcia
+     * ({@link Delivery#getSharedInvoiceId()}). Liczy się, póki inna dostawa ma tę fakturę.
+     */
+    private Map<UUID, Delivery> sharedByAi(List<Delivery> withoutInvoice) {
+        Map<UUID, Delivery> result = new HashMap<>();
+        Set<UUID> invoiceIds = withoutInvoice.stream().map(Delivery::getSharedInvoiceId).filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        if (invoiceIds.isEmpty()) {
+            return result;
+        }
+        Map<UUID, Delivery> byInvoice = deliveries.findByInvoices(invoiceIds).stream()
+                .filter(delivery -> invoiceIds.contains(delivery.getKsefInvoiceId()))
+                .collect(Collectors.toMap(Delivery::getKsefInvoiceId, Function.identity(), (first, second) -> first));
+        for (Delivery delivery : withoutInvoice) {
+            Delivery other = delivery.getSharedInvoiceId() == null ? null
+                    : byInvoice.get(delivery.getSharedInvoiceId());
+            if (other != null) {
+                result.put(delivery.getId(), other);
+            }
+        }
         return result;
     }
 
