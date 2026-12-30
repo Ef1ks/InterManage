@@ -1092,7 +1092,7 @@ public class AssistantService {
                 MM” bez tych słów: zapytaj przez ask_choice „Wydajemy czy przyjmujemy?”, bo pomyłka zmieni stan w złą \
                 stronę. Ilości podawaj zawsze zwykłe, bez minusa.
                 - Towaru, który przyszedł z innego sklepu, nie przyjmujesz i nie robisz z niego MM. Powiedz: magazynier \
-                przelicza go w telefonie w „Przyjęciu MM”, a potem inna osoba klika „Przyjmij MM” w Zakupach, w „MM \
+                przelicza go w telefonie w „Przyjęciu MM”, a potem na komputerze klika się „Przyjmij MM” w Zakupach, w „MM \
                 między sklepami”. Gdy tej MM tam nie ma, musi ją najpierw wydać drugi sklep.
                 - „Wystaw MM na sklep …: 5 kg kabanosów, 3 pasztety”, „zrób MM dla 09575: 5900… 3 szt.”: MM nie \
                 wymaga formularza ani zamówienia. Wywołaj raz update_transfer_note z pustym note, direction, sklepem (numer albo \

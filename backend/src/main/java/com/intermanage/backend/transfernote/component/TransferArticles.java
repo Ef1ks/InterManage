@@ -12,6 +12,7 @@ import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Component;
 
+import com.intermanage.backend.common.component.PairEan;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.deliorder.entity.OrderCategory;
 import com.intermanage.backend.deliorder.entity.OrderCategoryProduct;
@@ -127,6 +128,18 @@ public class TransferArticles {
      * Inaczej podobne artykuły; {@code names} to ta sama pozycja zapisana na kilka sposobów, najlepszy pierwszy.
      */
     public Match match(UUID storeId, String ean, List<String> names) {
+        return match(storeId, ean, names, false);
+    }
+
+    /**
+     * Pozycja MM z drugiego sklepu. Kody wagi i sklepu (od 2) są w każdym sklepie inne, więc taki kod wskazuje artykuł
+     * tylko z tymi samymi słowami w nazwie: „Szynka wiejska” i „Szynka babuni” to za mało.
+     */
+    public Match matchOther(UUID storeId, String ean, List<String> names) {
+        return match(storeId, ean, names, PairEan.of(ean) == null);
+    }
+
+    private Match match(UUID storeId, String ean, List<String> names, boolean sameName) {
         Product coded = null;
         if (key(ean).length() >= MIN_EAN_LENGTH) {
             try {
@@ -139,7 +152,8 @@ public class TransferArticles {
         if (coded != null) {
             // Pomylona cyfra potrafi trafić w kod innego towaru.
             String name = coded.getName();
-            if (names.isEmpty() || names.stream().anyMatch(read -> NameSimilarity.score(read, name) >= SAME_CODE_SCORE)) {
+            if (names.isEmpty() || names.stream().anyMatch(read -> sameName ? NameSimilarity.same(read, name)
+                    : NameSimilarity.score(read, name) >= SAME_CODE_SCORE)) {
                 return new Match(coded, List.of());
             }
         }

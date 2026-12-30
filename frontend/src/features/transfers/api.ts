@@ -17,7 +17,6 @@ export type MovementStatus =
   'WAITING' | 'WITHDRAWN' | 'COUNTED' | 'UNDERWAY' | 'RECOUNT' | 'RECEIVED' | 'DIFFERENCE' | 'UNISSUED'
 export type MovementLineStatus = 'WAITING' | 'RECEIVED' | 'PARTIAL' | 'MISSING' | 'EXCESS' | 'UNISSUED'
 
-/** Ilości puste = ukryte przed sklepem, który ma ten towar dopiero policzyć. */
 export type MovementLine = {
   key: string
   itm8: string
@@ -95,6 +94,8 @@ export type TransferMovement = {
   /** Czeka, ale jest sprzed kontroli ilości: nie trzeba jej liczyć, zamyka ją kierownik. */
   legacy: boolean
   explanation: { id: string; description: string; by: string | null; at: string } | null
+  /** Sklep przyjmujący usunął czekającą MM z listy. */
+  dismissal: { by: string | null; at: string } | null
   lines: MovementLine[]
 }
 
@@ -316,6 +317,35 @@ export function useConfirmReceipt(storeId: string) {
   })
 }
 
+/** „Usuń z listy”: MM, której ten sklep nie musi już liczyć. */
+export function useDismissTransfer(storeId: string) {
+  const queryClient = useQueryClient()
+  const path = `${transferNotesPath(storeId)}/dismissals`
+  const refresh = () => void queryClient.invalidateQueries({ queryKey: transferNotesKey(storeId) })
+  const restore = useMutation({
+    mutationFn: (movement: TransferMovement) =>
+      api<TransferMovement>(`${path}?${movementQuery(movement)}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      refresh()
+      toast.success('MM wróciła na listę')
+    },
+    onError: showError,
+  })
+  const dismiss = useMutation({
+    mutationFn: (movement: TransferMovement) =>
+      api<TransferMovement>(path, { method: 'POST', json: movementBody(movement) }),
+    onSuccess: (_, movement) => {
+      refresh()
+      toast.success('MM usunięta z listy', {
+        description: 'W Mercalys nic się nie zmieniło.',
+        action: { label: 'Przywróć', onClick: () => restore.mutate(movement) },
+      })
+    },
+    onError: showError,
+  })
+  return { dismiss, restore }
+}
+
 // --- „Przyjęcie MM” ---
 
 export type CountTask = {
@@ -338,6 +368,8 @@ export type CountItem = {
   brand: string | null
   unit: string | null
   codes: string[]
+  /** Ilość na dokumencie. */
+  issued: number
 }
 
 export type CountSheet = { task: CountTask; items: CountItem[] }

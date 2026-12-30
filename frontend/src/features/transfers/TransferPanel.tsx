@@ -36,7 +36,7 @@ type Group = { title: string; hint?: string; movements: TransferMovement[]; draf
 
 function incomingGroups({ incoming }: TransferBoard): Group[] {
   const having = (...statuses: TransferMovement['status'][]) =>
-    incoming.filter(({ status }) => statuses.includes(status))
+    incoming.filter(({ status, dismissal }) => !dismissal && statuses.includes(status))
   return [
     {
       title: 'Do przyjęcia na komputerze',
@@ -54,9 +54,14 @@ function incomingGroups({ incoming }: TransferBoard): Group[] {
     {
       title: 'Zaległe',
       hint: 'Wydane, zanim ruszyła kontrola ilości. Nie trzeba ich liczyć: Aderon sklepu wskazuje dokument przyjęcia albo opisuje, jak towar przyjęto.',
-      movements: incoming.filter(({ legacy }) => legacy),
+      movements: incoming.filter(({ legacy, dismissal }) => legacy && !dismissal),
     },
     { title: 'Zakończone w ostatnich 30 dniach', movements: having('RECEIVED', 'DIFFERENCE', 'UNISSUED', 'WITHDRAWN') },
+    {
+      title: 'Usunięte z listy',
+      hint: 'Bez przeliczania. Po 30 dniach są już tylko w Raporcie MM.',
+      movements: incoming.filter(({ dismissal }) => dismissal),
+    },
   ]
 }
 
@@ -66,7 +71,7 @@ function outgoingGroups({ outgoing, drafts }: TransferBoard): Group[] {
   const differences = rest.filter(needsCorrection)
   const underway = rest.filter(
     (movement) =>
-      ['WAITING', 'COUNTED', 'UNDERWAY', 'RECOUNT'].includes(movement.status) ||
+      (['WAITING', 'COUNTED', 'UNDERWAY', 'RECOUNT'].includes(movement.status) && !movement.dismissal) ||
       (movement.correctionId !== null && !movement.explanation),
   )
   return [
@@ -129,8 +134,9 @@ export function TransferPanel({ storeId }: { storeId: string }) {
   const data = board.data
   const open = {
     incoming:
-      data?.incoming.filter(({ status, legacy }) => !legacy && ['COUNTED', 'WAITING', 'RECOUNT'].includes(status))
-        .length ?? 0,
+      data?.incoming.filter(
+        ({ status, legacy, dismissal }) => !legacy && !dismissal && ['COUNTED', 'WAITING', 'RECOUNT'].includes(status),
+      ).length ?? 0,
     outgoing:
       (data?.drafts.length ?? 0) +
       (counts.data?.unassigned ?? 0) +
@@ -160,8 +166,8 @@ export function TransferPanel({ storeId }: { storeId: string }) {
         className="mb-6"
         steps={[
           'Sklep wydaje towar: MM z asystenta, kolektora, Wprowadzania danych albo zamówienia garmażu od razu trafia do drugiego sklepu.',
-          'Magazynier drugiego sklepu liczy towar w telefonie, bez podglądu wydanych ilości.',
-          'Inna osoba klika tu „Przyjmij MM”, a komputer sklepu wprowadza przyjęcie do Mercalys.',
+          'Magazynier drugiego sklepu liczy towar w telefonie i obok widzi ilości z dokumentu.',
+          'Potem ktoś klika tu „Przyjmij MM”, może to być ta sama osoba, a komputer sklepu wprowadza przyjęcie do Mercalys.',
           'Gdy ilości się różnią, sklep wydający wprowadza poprawki albo prosi o ponowne przeliczenie.',
         ]}
       />
@@ -259,7 +265,8 @@ function MovementRow({
   const issuer = isIssuer(movement, storeId)
   // Czas otwarcia listy wystarcza: opóźnienie liczymy w dniach.
   const [now] = useState(() => Date.now())
-  const waits = (OPEN.includes(movement.status) || (issuer && needsCorrection(movement))) && movement.since
+  const waits =
+    !movement.dismissal && (OPEN.includes(movement.status) || (issuer && needsCorrection(movement))) && movement.since
   const late = waits && now - new Date(movement.since!).getTime() > DAY
   return (
     <Row

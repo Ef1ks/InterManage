@@ -42,6 +42,10 @@ public class StaffEmployee {
     @Column(name = "full_name", length = 100)
     private String fullName;
 
+    /** Numer służbowy; pusty = telefon z profilu czatu, jeśli osoba go podała. */
+    @Column(length = 30)
+    private String phone;
+
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "position_id", nullable = false)
     private StaffPosition position;
@@ -169,6 +173,14 @@ public class StaffEmployee {
             throw new IllegalStateException("Pracownik z kontem ma imię i nazwisko w koncie");
         }
         this.fullName = fullName;
+    }
+
+    public String getPhone() {
+        return phone;
+    }
+
+    public void setPhone(String phone) {
+        this.phone = phone;
     }
 
     public StaffPosition getPosition() {

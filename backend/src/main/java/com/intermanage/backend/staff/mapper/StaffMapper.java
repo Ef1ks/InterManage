@@ -65,6 +65,7 @@ public interface StaffMapper {
     @Mapping(target = "createdAt", source = "employee.createdAt")
     @Mapping(target = "endedAt", source = "employee.endedAt")
     @Mapping(target = "extraPositionIds", source = "extraPositionIds")
+    @Mapping(target = "phone", source = "employee.phone")
     EmployeeResponse toResponse(StaffEmployee employee, List<StaffShift> shifts, List<UUID> extraPositionIds);
 
     @Mapping(target = "id", source = "user.id")

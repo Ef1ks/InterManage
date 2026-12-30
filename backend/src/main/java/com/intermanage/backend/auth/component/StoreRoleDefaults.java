@@ -24,6 +24,7 @@ public final class StoreRoleDefaults {
     public static final String ADERON = "ADERON";
     public static final String EMPLOYEE = "EMPLOYEE";
     public static final String MANAGER = "MANAGER";
+    public static final String DEPUTY_MANAGER = "DEPUTY_MANAGER";
 
     public record Definition(String key, String name, String description, boolean admin, boolean outsideHierarchy,
             Map<PermissionCategory, PermissionLevel> permissions) {
@@ -35,7 +36,7 @@ public final class StoreRoleDefaults {
                     all(EDIT)),
             new Definition(MANAGER, "Kierownik", "Edycja narzędzi sklepu, bez Kadr i zakładania kont", false, false,
                     manager()),
-            new Definition("DEPUTY_MANAGER", "Zastępca kierownika", "Jak kierownik", false, false, manager()),
+            new Definition(DEPUTY_MANAGER, "Zastępca kierownika", "Jak kierownik", false, false, manager()),
             new Definition("DEPARTMENT_LEADER", "Lider działu", "Praca narzędziami, grafik i czas pracy działu",
                     false, false, of(SALES, VIEW, INVENTORY, VIEW, ORDERS, VIEW, DELI_ORDERS, VIEW, DOCUMENTS, VIEW,
                             DATA_ENTRY, VIEW, SUPPLIERS, VIEW, DELI_PRODUCTION, VIEW, BUTCHER_PRODUCTION, VIEW, STAFF, VIEW,

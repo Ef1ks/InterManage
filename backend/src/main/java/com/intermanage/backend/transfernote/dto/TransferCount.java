@@ -12,7 +12,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
-/** Liczenie towaru z MM przez magazyniera. Nigdzie nie ma tu ilości z wydania. */
+/** Liczenie towaru z MM przez magazyniera. */
 public final class TransferCount {
 
     private static final String QUANTITY = "Ilość: najwyżej 5 cyfr i 3 miejsca po przecinku";
@@ -29,12 +29,17 @@ public final class TransferCount {
     public record Sheet(Task task, List<Item> items) {
     }
 
-    /** {@code codes}: wszystkie kody towaru w sklepie wydającym, żeby skan znalazł pozycję. */
-    public record Item(String key, String ean, String name, String brand, String unit, List<String> codes) {
+    /**
+     * {@code codes}: wszystkie kody towaru w sklepie wydającym, żeby skan znalazł pozycję. {@code issued}: ilość na
+     * dokumencie, którą ekran wysyła przy pustym polu.
+     */
+    public record Item(String key, String ean, String name, String brand, String unit, List<String> codes,
+            BigDecimal issued) {
     }
 
     /**
-     * Policzone ilości: pozycja pominięta albo bez ilości = 0. {@code extras}: towar, którego nie ma na liście MM, po
+     * Policzone ilości: pozycja pominięta albo bez ilości = 0 (starsze aplikacje tak zapisują brak
+     * towaru, więc ilość z dokumentu ekran wysyła jawnie). {@code extras}: towar, którego nie ma na liście MM, po
      * kodzie z kartoteki tego sklepu.
      */
     public record Submit(UUID noteId, UUID documentId, @NotNull @Size(max = 2000) List<@Valid @NotNull Line> lines,

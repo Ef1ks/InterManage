@@ -314,8 +314,8 @@ class InventoryIntegrationTests {
         // Woda ma stan 0, więc nie wchodzi do postępu.
         mvc.perform(get(path + "/progress").cookie(owner)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.all.counted").value(1)).andExpect(jsonPath("$.all.total").value(3))
-                .andExpect(jsonPath("$.onStock.total").value(2)).andExpect(jsonPath("$.negative.total").value(1))
-                .andExpect(jsonPath("$.negative.counted").value(0))
+                // 10 - 1 + 0 + 3: stan na minusie zmniejsza sumę.
+                .andExpect(jsonPath("$.quantity.stock").value(12)).andExpect(jsonPath("$.quantity.counted").value(4))
                 .andExpect(jsonPath("$.groups[0].code").value("01"))
                 .andExpect(jsonPath("$.groups[0].part.counted").value(1))
                 .andExpect(jsonPath("$.groups[0].part.total").value(2))
@@ -337,8 +337,8 @@ class InventoryIntegrationTests {
 
         // Wpisane 0 przy niepoliczonym: policzony.
         correct(path, "0000000000002", "null", "0").andExpect(status().isNoContent());
-        mvc.perform(get(path + "/progress").cookie(owner)).andExpect(jsonPath("$.negative.counted").value(1))
-                .andExpect(jsonPath("$.all.counted").value(2));
+        mvc.perform(get(path + "/progress").cookie(owner)).andExpect(jsonPath("$.all.counted").value(2))
+                .andExpect(jsonPath("$.quantity.counted").value(15));
 
         // Cofnąć da się tylko ostatnią zmianę artykułu.
         correct(path, BUTTER, "15", "20").andExpect(status().isNoContent());

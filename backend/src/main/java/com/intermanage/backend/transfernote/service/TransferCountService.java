@@ -43,8 +43,8 @@ import com.intermanage.backend.transfernote.repository.TransferNoteRepository;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * „Przyjęcie MM”: magazynier wpisuje, ile towaru naprawdę przyszło, i nie widzi, ile wydał drugi sklep. Zatwierdzone
- * liczenie jest szkicem przyjęcia, który inna osoba wprowadza do Mercalys. Po sporze liczy się jeszcze raz, a szkic ma
+ * „Przyjęcie MM”: magazynier wpisuje, ile towaru naprawdę przyszło, a obok widzi ilość z dokumentu. Zatwierdzone
+ * liczenie jest szkicem przyjęcia, który osoba z edycją MM wprowadza do Mercalys. Po sporze liczy się jeszcze raz, a szkic ma
  * wtedy tylko zmiany wobec wcześniejszego przyjęcia.
  */
 @Service
@@ -126,7 +126,7 @@ public class TransferCountService {
             return new TransferCount.Sheet(task(movement), items.stream()
                     .map(item -> new TransferCount.Item(item.key(), item.ean(), item.name(), item.brand(), item.unit(),
                             Stream.concat(Stream.of(item.ean()), known.getOrDefault(item.itm8(), List.of()).stream())
-                                    .filter(Objects::nonNull).distinct().toList())).toList());
+                                    .filter(Objects::nonNull).distinct().toList(), item.issued())).toList());
         });
     }
 
@@ -141,6 +141,7 @@ public class TransferCountService {
                     ? summary.fromStore() + " wycofał tę MM, nie trzeba jej liczyć"
                     : "Ta MM jest już przeliczona" + (summary.count() == null ? "" : ": " + summary.count().by()));
         }
+        TransferManualService.requireListed(summary);
         return movement;
     }
 

@@ -6,7 +6,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { hasPermission, useCurrentUser } from '@/features/auth/api'
 import { useTodayPanel } from '@/features/market/api'
 import { salesPaths } from '@/features/sales/paths'
-import { nomenclatureName } from '@/features/sales/report-parts'
 import { parseIsoDate } from '@/lib/dates'
 import type { TodayPanel } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -19,22 +18,21 @@ const dayLabel = new Intl.DateTimeFormat('pl-PL', { weekday: 'long', day: 'numer
 const shortDay = new Intl.DateTimeFormat('pl-PL', { weekday: 'short', day: 'numeric', month: 'numeric' })
 
 /**
- * Sprzedaż trwającego dnia: obrót, klienci i koszyk z kas wobec tych samych godzin tydzień temu, obok największe działy
- * z Mercalys. Sklep, który nie pobiera sprzedaży w trakcie dnia, nie ma tego panelu.
+ * Sprzedaż trwającego dnia: obrót, klienci i koszyk z kas wobec tych samych godzin tydzień temu. Największe działy są
+ * głębiej, w raporcie „Sprzedaż dzisiaj”. Sklep, który nie pobiera sprzedaży w trakcie dnia, nie ma tego panelu.
  */
 export function TodayCard({ storeId }: { storeId: string }) {
   const { data } = useTodayPanel(storeId)
   const canOpen = hasPermission(useCurrentUser(), 'SALES')
   if (!data?.expected) return null
   return (
-    <Card className="mb-4">
+    <Card>
       <CardHeader>
         <CardTitle>Dzisiaj</CardTitle>
         <CardDescription>{dayLabel.format(parseIsoDate(data.day))}</CardDescription>
       </CardHeader>
-      <CardContent className="grid gap-x-10 gap-y-6 lg:grid-cols-2">
+      <CardContent>
         <Tills data={data} link={canOpen} />
-        <Departments data={data} link={canOpen} />
       </CardContent>
     </Card>
   )
@@ -118,45 +116,6 @@ function Figure({ label, value }: { label: string; value: string }) {
       <dt className="text-muted-foreground">{label}</dt>
       <dd className="text-xl font-semibold">{value}</dd>
     </div>
-  )
-}
-
-function Departments({ data, link }: { data: TodayPanel; link: boolean }) {
-  const largest = Math.max(1, ...data.departments.map((row) => row.gross))
-  return (
-    <section className="min-w-0">
-      <SectionHead
-        title="Największe działy"
-        at={data.departmentsAt?.slice(11, 16).replace(/^0/, '')}
-        to={link ? salesPaths.todaySales : null}
-      />
-      {data.departments.length === 0 ? (
-        <Waiting>Działy pojawią się po pierwszym dzisiejszym pobraniu z Mercalys.</Waiting>
-      ) : (
-        <ul className="space-y-2.5 text-sm tabular-nums">
-          {data.departments.map((row) => (
-            <li key={row.code}>
-              <div className="flex justify-between gap-3">
-                <span className="min-w-0 truncate">{row.name ? nomenclatureName(row.name) : 'Bez nomenklatury'}</span>
-                <span className="shrink-0 font-medium">{whole.format(row.gross)} zł</span>
-              </div>
-              <div className="mt-1 flex items-center gap-3">
-                <div aria-hidden className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
-                  <div
-                    className="h-full rounded-full bg-blue-600 dark:bg-blue-500"
-                    style={{ width: `${(row.gross / largest) * 100}%` }}
-                  />
-                </div>
-                <span className="w-40 shrink-0 text-right text-xs text-muted-foreground">
-                  {row.share == null ? '' : `${percent.format(row.share)}%`}
-                  {row.previousShare == null ? '' : `, tydzień temu ${percent.format(row.previousShare)}%`}
-                </span>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
   )
 }
 

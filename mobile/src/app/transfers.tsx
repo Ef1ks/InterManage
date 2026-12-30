@@ -110,7 +110,13 @@ const MovementCard = memo(function MovementCard({
         </Muted>
         <View style={styles.badges}>
           <Badge tone={explanation ? 'ok' : STATUS[status].tone}>
-            {explanation ? `${STATUS[status].label}, wyjaśniona` : movement.legacy ? 'Zaległa' : STATUS[status].label}
+            {explanation
+              ? `${STATUS[status].label}, wyjaśniona`
+              : movement.dismissal
+                ? 'Usunięta z listy'
+                : movement.legacy
+                  ? 'Zaległa'
+                  : STATUS[status].label}
           </Badge>
           {failed ? <Badge tone="danger">Nie weszła do Mercalys</Badge> : null}
         </View>
@@ -141,7 +147,7 @@ function Note({ title, children }: { title: string; children: string }) {
   )
 }
 
-/** Ilość ukryta (towar dopiero do policzenia) i jeszcze niepoliczona po prostu się nie pojawiają. */
+/** Ilość jeszcze niepoliczona po prostu się nie pojawia. */
 function LineRow({ line }: { line: MovementLine }) {
   const t = useTheme()
   const arrived = line.status === 'WAITING' ? line.counted : (line.counted ?? line.received)

@@ -4,6 +4,9 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
+import java.util.UUID;
+
+import com.intermanage.backend.document.entity.GratisKind;
 
 /**
  * Raport przyjętych gratisów: kafelek na każdy miesiąc okresu i, przy kilku miesiącach, kafelek podsumowania
@@ -25,8 +28,18 @@ public record GratisReportResponse(
             Figures total) {
     }
 
-    /** Pusty {@code code} = linie bez nomenklatury. */
-    public record Region(String code, String name, Figures figures) {
+    /** Pusty {@code code} = linie bez nomenklatury; {@code suppliers} od największej wartości gratisów. */
+    public record Region(String code, String name, Figures figures, List<SupplierGratis> suppliers) {
+    }
+
+    /** Gratisy jednego dostawcy w rejonie; {@code code} pusty u dostawcy dodanego ręcznie. */
+    public record SupplierGratis(UUID supplierId, String code, String name, BigDecimal tradeValue,
+            BigDecimal lossValue, BigDecimal gratisValue, List<Gratis> documents) {
+    }
+
+    /** Dokument-gratis; wartość to tylko jego linie z tego rejonu. */
+    public record Gratis(UUID documentId, String documentType, String documentNumber, LocalDate documentDate,
+            GratisKind kind, BigDecimal saleValueGross) {
     }
 
     /**

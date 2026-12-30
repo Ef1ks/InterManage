@@ -161,6 +161,9 @@ static class Html
                     found.Add(new Found(doc, element));
             }
         }
+        // Nowe okno: komunikat BoiteAlerte ma odnośnik „Zamknij” bez id, a makra pytają o „Fermer” (Różne ceny, 30.12.2026).
+        if (found.Count == 0 && Ahk.Eq(name, "Fermer") && UiDialog.NamedCloseButton(docs) is { } close)
+            found.Add(close);
         return found;
     }
 

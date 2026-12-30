@@ -258,7 +258,7 @@ function DraftView({ note, flush }: { note: TransferNote; flush: RefObject<Flush
             {reversal || (receipt && linked) ? null : <TargetField note={note} />}
             {receipt && linked ? (
               <Muted style={{ fontSize: 14, lineHeight: 19 }}>
-                Przyjęcie zatwierdza na komputerze inna osoba niż ta, która przeliczyła towar.
+                Przyjęcie zatwierdza się na komputerze, może to zrobić osoba, która przeliczyła towar.
               </Muted>
             ) : null}
             {note.warnings.map((warning) => (

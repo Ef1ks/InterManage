@@ -45,10 +45,11 @@ public interface UserMapper {
     @Mapping(target = "idleLockMinutes", source = "idleLockMinutes")
     @Mapping(target = "canAssignTasks", expression = "java(user.mayAssignTasks())")
     @Mapping(target = "shelfMapStores", source = "shelfMapStores")
+    @Mapping(target = "teamStores", source = "teamStores")
     @Mapping(target = "downloadNotifications", source = "user.downloadNotifications")
     MeResponse toMeResponse(AppUser user, List<StoreSummary> stores, Map<UUID, List<String>> sidebarOrders,
             BackgroundResponse background, AvatarResponse avatar, Integer idleLockMinutes,
-            List<UUID> shelfMapStores);
+            List<UUID> shelfMapStores, List<UUID> teamStores);
 
     @Mapping(target = "id", source = "user.id")
     @Mapping(target = "roleName", expression = "java(rankSummary(user))")

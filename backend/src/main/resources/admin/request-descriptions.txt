@@ -1025,6 +1025,7 @@ GET /daily-sales | Sprzedaż dzienna
 GET /daily-sales/pdf | Wydruk sprzedaży dziennej
 GET /gratis | Raport gratisów
 GET /gratis/pdf | Wydruk raportu gratisów
+GET /gratis/stores | Raport gratisów: sklepy obok siebie
 POST /in-stock-rotation | Rotacja artykułów na stanie
 GET /protocols/control-groups | Grupy kontroli strat
 GET /protocols/control-groups/settlements | Rozliczenia gratisów za straty
@@ -1263,6 +1264,14 @@ POST /employees/{id}/restore | Przywrócenie pracownika
 POST /employees/{id}/delete | Usunięcie pracownika
 POST /employees/{id}/undelete | Cofnięcie usunięcia pracownika
 POST /employees/{id}/invitation | Ponowne zaproszenie
+GET /team-now | Aktualnie w pracy i liderzy działów
+GET /tree | Drzewo zespołu
+PUT /tree | Zmiana drzewa zespołu
+POST /tree-offers | Przesłanie schematu zespołu innemu sklepowi
+POST /tree-offers/{offerId}/accept | Przyjęcie schematu zespołu
+POST /tree-offers/{offerId}/reject | Odrzucenie schematu zespołu
+POST /tree-offers/{offerId}/undo | Cofnięcie przyjęcia schematu zespołu
+DELETE /tree-offers/{offerId} | Wycofanie przesłanego schematu zespołu
 
 == Kadry | ~/staff/records
 GET | Lista kart kadrowych
@@ -1506,6 +1515,8 @@ POST /explanations | Różnica na MM oznaczona jako wyjaśniona
 DELETE /explanations | Cofnięcie wyjaśnienia różnicy na MM
 GET /confirmations/documents | Przyjęcia z Mercalys do wyboru przy MM wprowadzonej ręcznie
 POST /confirmations | MM przyjęta wcześniej w Mercalys: potwierdzenie bez liczenia i makra
+POST /dismissals | Czekająca MM usunięta z listy
+DELETE /dismissals | Przywrócenie MM usuniętej z listy
 POST /{id}/entered | MM oznaczona jako wprowadzona ręcznie
 DELETE /{id}/entered | Cofnięcie oznaczenia MM jako wprowadzonej ręcznie
 GET /unassigned | MM wystawione w Mercalys bez wskazanego sklepu

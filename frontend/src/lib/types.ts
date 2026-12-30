@@ -74,6 +74,10 @@ export type Me = {
   adminStores?: string[]
   /** Sklepy, w których konto zleca zadania. */
   taskAssignStores: string[]
+  /** Sklepy, w których konto widzi liderów i „Aktualnie w pracy” (od zastępcy kierownika w górę). */
+  teamStores?: string[]
+  /** To samo dla wybranego sklepu, liczone w przeglądarce (`inStore`). */
+  seesTeam?: boolean
   /** Sklepy z włączoną mapą sklepu i datami ważności (włącza właściciel). */
   shelfMapStores?: string[]
   /** Pasek i licznik nowych wersji programów z „Do pobrania” (Moje konto, domyślnie wyłączone). */
@@ -349,6 +353,87 @@ export type StaffEmployee = {
   endedAt: string | null
   /** Stanowiska działu poza stałym, na których pracownik może pracować w poszczególne dni (grafik). */
   extraPositionIds: string[]
+  /** Numer do dzwonienia z pulpitu; pusty = numer z profilu w czacie, jeśli osoba go podała. */
+  phone: string | null
+}
+
+export type StaffTreeNode = {
+  kind: 'DEPARTMENT' | 'POSITION'
+  id: string
+  parentId: string | null
+  name: string
+  leaderId: string | null
+  deputyId: string | null
+  /** Lider działu jest na pulpicie. */
+  pinned: boolean
+}
+
+export type StaffTreePerson = { id: string; name: string; positionId: string; positionName: string }
+
+/** Schemat zespołu przesłany między sklepami; sklep to ten drugi. */
+export type StaffTreeOffer = {
+  id: string
+  storeId: string
+  storeNumber: string
+  storeName: string
+  departments: string[]
+  positions: number
+  createdAt: string
+  createdBy: string
+}
+
+/** Drzewo zespołu sklepu; kolejność węzłów = kolejność rodzeństwa. */
+export type StaffTree = {
+  /** Pusta = układu jeszcze nikt nie zapisał. */
+  versionId: string | null
+  nodes: StaffTreeNode[]
+  people: StaffTreePerson[]
+  canEdit: boolean
+  canSend: boolean
+  canAccept: boolean
+  incoming: StaffTreeOffer[]
+  outgoing: StaffTreeOffer[]
+  /** Stanowiska, które przy przyjęciu schematu dostały najniższą rangę. */
+  loweredPositions: string[]
+}
+
+/** PRESENT = odbita karta, EXPECTED = ma zmianę i nie odbił karty, ABSENT = nie ma go teraz. */
+export type TeamState = 'PRESENT' | 'EXPECTED' | 'ABSENT'
+
+export type TeamPerson = {
+  employeeId: string
+  /** Konto do rozmowy w czacie; puste = bez konta. */
+  userId: string | null
+  name: string
+  avatarUrl: string | null
+  position: string
+  phone: string | null
+  state: TeamState
+  /** Godziny tylko z dostępem do Czasu pracy. */
+  start: string | null
+  end: string | null
+  since: string | null
+  /** Numer sklepu osoby, która przyszła na zmianę z innego sklepu firmy. */
+  otherStore: string | null
+}
+
+export type TeamDepartment = {
+  id: string
+  name: string
+  depth: number
+  onDashboard: boolean
+  leader: TeamPerson | null
+  deputy: TeamPerson | null
+  people: TeamPerson[]
+}
+
+export type TeamNow = {
+  at: string
+  hours: boolean
+  canSetLeaders: boolean
+  /** Schematy zespołu od sklepów zaprzyjaźnionych czekające na przyjęcie. */
+  pendingOffers: number
+  departments: TeamDepartment[]
 }
 
 export type ContractKind = 'EMPLOYMENT' | 'MANDATE' | 'AGENCY' | 'B2B'
@@ -2735,6 +2820,50 @@ export type GratisFigures = {
   lossCoverPercent: number | null
 }
 
+/** Gratisy jednego dostawcy w rejonie; wartości dokumentów to tylko ich linie z tego rejonu. */
+export type GratisReportSupplier = {
+  supplierId: string
+  /** Pusty u dostawcy dodanego ręcznie. */
+  code: string | null
+  name: string
+  tradeValue: number
+  lossValue: number
+  gratisValue: number
+  documents: {
+    documentId: string
+    documentType: string
+    documentNumber: string
+    documentDate: string
+    kind: 'TRADE' | 'LOSSES'
+    saleValueGross: number
+  }[]
+}
+
+export type GratisReportRegion = {
+  code: string
+  name: string | null
+  figures: GratisFigures
+  /** Od największej wartości gratisów. */
+  suppliers: GratisReportSupplier[]
+}
+
+type GratisStoreFigures = Pick<GratisFigures, 'tradeValue' | 'lossValue' | 'liquidationValue' | 'lossCoverPercent'>
+
+/** Przyjęte gratisy sklepów konta obok siebie. */
+export type GratisStoresReport = {
+  from: string
+  to: string
+  stores: {
+    storeId: string
+    storeNumber: string
+    storeName: string
+    documentCount: number
+    figures: GratisStoreFigures
+    documentsCoveredUntil: string | null
+  }[]
+  total: GratisStoreFigures
+}
+
 /** Kafelek raportu gratisów: miesiąc albo podsumowanie okresu (miesiące RRRR-MM), tylko rejony z gratisem. */
 export type GratisReportTile = {
   from: string
@@ -2742,7 +2871,7 @@ export type GratisReportTile = {
   label: string
   documentCount: number
   /** Pusty {@code code} = linie bez nomenklatury. */
-  regions: { code: string; name: string | null; figures: GratisFigures }[]
+  regions: GratisReportRegion[]
   /** {@code saleValueGross} to sprzedaż całego sklepu. */
   total: GratisFigures
 }
@@ -6387,8 +6516,8 @@ export type InventoryProgressGroup = {
 
 export type InventoryProgress = {
   all: InventoryProgressPart
-  onStock: InventoryProgressPart
-  negative: InventoryProgressPart
+  /** Suma ilości: policzone i stan (na plusie minus na minusie). */
+  quantity: { counted: number; stock: number }
   groups: InventoryProgressGroup[]
 }
 

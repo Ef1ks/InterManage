@@ -36,8 +36,8 @@ public class TransferOwnArticles {
     }
 
     /**
-     * Oficjalny EAN wskazuje towar na pewno, kody wagi i sklepu (od 2) są w każdym sklepie inne, więc przy nich musi się
-     * zgadzać też nazwa. Klucz wyniku: {@link TransferLedger.Item#key()}.
+     * Oficjalny EAN wskazuje towar na pewno, kody wagi i sklepu (od 2) są w każdym sklepie inne, więc przy nich muszą się
+     * zgadzać też słowa nazwy. Klucz wyniku: {@link TransferLedger.Item#key()}.
      */
     public Map<String, Match> match(UUID storeId, Collection<TransferLedger.Item> items) {
         Map<String, String> owners = new LinkedHashMap<>();
@@ -62,7 +62,7 @@ public class TransferOwnArticles {
                 continue;
             }
             boolean named = item.name() != null && !item.name().isBlank();
-            TransferArticles.Match match = articles.match(storeId, item.ean(),
+            TransferArticles.Match match = articles.matchOther(storeId, item.ean(),
                     named ? List.of(item.name()) : List.of());
             // Sam kod od 2 bez nazwy niczego nie dowodzi.
             boolean certain = match.product() != null && (named || ProductCodeLinkService.isOfficial(item.ean()));

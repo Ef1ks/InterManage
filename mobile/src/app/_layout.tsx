@@ -140,6 +140,7 @@ function Navigator() {
             <Stack.Screen name="article/[itm8]" options={{ title: 'Artykuł' }} />
             <Stack.Screen name="schedule" options={{ title: 'Mój grafik' }} />
             <Stack.Screen name="requests" options={{ title: 'Wnioski' }} />
+            <Stack.Screen name="team" options={{ title: 'Aktualnie w pracy' }} />
             <Stack.Screen name="tasks" options={{ title: 'Zadania' }} />
             <Stack.Screen name="chat/index" options={{ title: 'Czat' }} />
             <Stack.Screen name="chat/[id]" options={{ title: 'Rozmowa' }} />
@@ -170,6 +171,7 @@ function Navigator() {
             <Stack.Screen name="bakery/check" options={{ title: 'Weryfikacja' }} />
             <Stack.Screen name="bakery/wz" options={{ title: 'WZ' }} />
             <Stack.Screen name="reports/index" options={{ title: 'Raporty' }} />
+            <Stack.Screen name="reports/today" options={{ title: 'Sprzedaż dzisiaj' }} />
             <Stack.Screen name="reports/comparison" options={{ title: 'Porównanie' }} />
             <Stack.Screen name="reports/summary" options={{ title: 'Podsumowanie' }} />
             <Stack.Screen name="reports/counter" options={{ title: 'Raport lady' }} />

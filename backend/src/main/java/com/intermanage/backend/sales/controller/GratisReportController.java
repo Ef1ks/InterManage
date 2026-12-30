@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.sales.dto.GratisReportResponse;
+import com.intermanage.backend.sales.dto.GratisStoresResponse;
 import com.intermanage.backend.sales.service.GratisReportService;
 import com.intermanage.backend.sales.service.PeriodSummaryService.ExportFile;
 
@@ -40,6 +41,14 @@ public class GratisReportController {
     public GratisReportResponse report(@PathVariable UUID storeId, @RequestParam YearMonth from,
             @RequestParam YearMonth to) {
         return reportService.report(storeId, from, to);
+    }
+
+    /** Sklepy konta z dostępem do Raportów, każdy z sumą gratisów i strat. */
+    @GetMapping("/stores")
+    @PreAuthorize(VIEW)
+    public GratisStoresResponse stores(@PathVariable UUID storeId, @RequestParam YearMonth from,
+            @RequestParam YearMonth to, @AuthenticationPrincipal AppUserPrincipal principal) {
+        return reportService.storesReport(principal, from, to);
     }
 
     @GetMapping("/pdf")

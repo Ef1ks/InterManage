@@ -134,8 +134,9 @@ public class StaffEmployeeService {
         Store store = store(storeId);
         StaffPosition position = activePosition(store, request.positionId());
         AppUser actor = users.getReferenceById(actorId);
-        StaffEmployee employee = employees.saveAndFlush(
-                StaffEmployee.withoutAccount(store, request.displayName().strip(), position, actor));
+        StaffEmployee created = StaffEmployee.withoutAccount(store, request.displayName().strip(), position, actor);
+        created.setPhone(phone(request.phone()));
+        StaffEmployee employee = employees.saveAndFlush(created);
         shiftService.replace(List.of(), request.shifts(), hours -> StaffShift.ofEmployee(employee, hours, actor), actor);
         shifts.flush();
         return response(employee);
@@ -194,6 +195,10 @@ public class StaffEmployeeService {
         return response(employee);
     }
 
+    private static String phone(String value) {
+        return value == null || value.isBlank() ? null : value.strip();
+    }
+
     private void attach(StaffEmployee employee, AppUser user, UUID actorId) {
         employee.linkAccount(user);
         if (!user.isOwner()) {
@@ -245,6 +250,9 @@ public class StaffEmployeeService {
             userService.updateProfile(user, request.displayName(), request.email());
         } else {
             employee.setFullName(request.displayName().strip());
+        }
+        if (request.phone() != null) {
+            employee.setPhone(phone(request.phone()));
         }
         AppUser actor = users.getReferenceById(actorId);
         shiftService.replace(shifts.findActiveOfEmployees(List.of(id)), request.shifts(),

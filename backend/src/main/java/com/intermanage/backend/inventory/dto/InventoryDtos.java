@@ -63,7 +63,11 @@ public final class InventoryDtos {
     }
 
     /** Ile artykułów ze stanem innym niż 0 policzono; {@code groups}: rejony, w nich rodziny i podrodziny. */
-    public record Progress(ProgressPart all, ProgressPart onStock, ProgressPart negative, List<ProgressGroup> groups) {
+    public record Progress(ProgressPart all, ProgressQuantity quantity, List<ProgressGroup> groups) {
+    }
+
+    /** Suma policzonych ilości i suma stanów (na plusie minus na minusie); policzone może być większe od stanu. */
+    public record ProgressQuantity(BigDecimal counted, BigDecimal stock) {
     }
 
     public record ProgressPart(int counted, int total) {

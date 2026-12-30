@@ -7,6 +7,7 @@ import {
   PackageCheckIcon,
   PencilIcon,
   PrinterIcon,
+  Trash2Icon,
   Undo2Icon,
 } from 'lucide-react'
 import { useNavigate } from 'react-router'
@@ -15,7 +16,7 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useTransferNoteActions } from '@/features/assistant/transfer-notes-api'
-import { useCan, useCurrentUser } from '@/features/auth/api'
+import { useCan } from '@/features/auth/api'
 import { formatDocumentDate, formatQuantity } from '@/features/documents/format'
 import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
 import { ApiError, printFile } from '@/lib/api'
@@ -32,6 +33,7 @@ import {
   movementPdfPath,
   needsCorrection,
   type TransferMovement,
+  useDismissTransfer,
   useExplainTransfer,
   useOpenDifferences,
   useUnassignedActions,
@@ -82,6 +84,7 @@ export const formatMoment = (value: string) => moment.format(new Date(value))
 export function MovementStatusPill({ movement }: { movement: TransferMovement }) {
   const { label, tone } = STATUS[movement.status]
   if (movement.explanation) return <span className={cn(pill, GOOD)}>{label}, wyjaśniona</span>
+  if (movement.dismissal) return <span className={cn(pill, OTHER)}>Usunięta z listy</span>
   if (movement.legacy) return <span className={cn(pill, OTHER)}>Zaległa</span>
   if (movement.status === 'DIFFERENCE' && movement.correctionId) {
     return <span className={cn(pill, WORK)}>Poprawki w toku</span>
@@ -112,12 +115,12 @@ export function MovementActions({
 }) {
   const canEdit = useCan('TRANSFERS', 'EDIT')
   const administers = useAdministersStore()
-  const me = useCurrentUser()
   const differences = useOpenDifferences(storeId)
   const navigate = useNavigate()
   const { correct, cancel, undoEntered } = useTransferNoteActions(storeId)
   const { unassign } = useUnassignedActions(storeId)
   const { unexplain } = useExplainTransfer(storeId)
+  const { dismiss, restore } = useDismissTransfer(storeId)
   const [note, setOwnNote] = useState<OpenNote | null>(null)
   const setNote = onOpenNote ?? setOwnNote
   const [describing, setDescribing] = useState<'explain' | 'dispute' | null>(null)
@@ -128,13 +131,13 @@ export function MovementActions({
   const receiver = movement.toStoreId === storeId
   const { status, issue } = movement
   // Zaległej nie trzeba liczyć, ale na jej stronie można.
-  const toCount = receiver && (status === 'WAITING' || status === 'RECOUNT') && !(compact && movement.legacy)
-  const toConfirm = receiver && canEdit && administers && status === 'WAITING' && (!compact || movement.legacy)
+  const listed = !movement.dismissal
+  const toCount = receiver && listed && (status === 'WAITING' || status === 'RECOUNT') && !(compact && movement.legacy)
+  const manages = receiver && canEdit && administers && status === 'WAITING'
+  const toConfirm = manages && listed
   const manual = issuer
     ? movement.issue?.manual && movement.noteId
     : receiver && movement.receipts.findLast((receipt) => receipt.manual)?.id
-  // Liczący nie przyjmuje sam swojej MM; kierownik może.
-  const ownCount = !administers && movement.count !== null && movement.count.byId === me.id
 
   const print = async () => {
     setPrinting(true)
@@ -177,20 +180,24 @@ export function MovementActions({
           Już w Mercalys
         </Button>
       )}
-      {receiver &&
-        status === 'COUNTED' &&
-        canEdit &&
-        movement.openReceiptId &&
-        (ownCount ? (
-          <Button variant="outline" onClick={() => setNote({ id: movement.openReceiptId!, title: 'Przyjęcie MM' })}>
-            Pokaż przeliczenie
-          </Button>
-        ) : (
-          <Button onClick={() => setNote({ id: movement.openReceiptId!, title: 'Przyjmij MM' })}>
-            <PackageCheckIcon data-icon="inline-start" />
-            Przyjmij MM
-          </Button>
-        ))}
+      {manages && listed && (
+        <Button variant="ghost" loading={dismiss.isPending} onClick={() => dismiss.mutate(movement)}>
+          <Trash2Icon data-icon="inline-start" />
+          Usuń z listy
+        </Button>
+      )}
+      {manages && !listed && (
+        <Button variant="outline" loading={restore.isPending} onClick={() => restore.mutate(movement)}>
+          <Undo2Icon data-icon="inline-start" />
+          Przywróć
+        </Button>
+      )}
+      {receiver && status === 'COUNTED' && canEdit && movement.openReceiptId && (
+        <Button onClick={() => setNote({ id: movement.openReceiptId!, title: 'Przyjmij MM' })}>
+          <PackageCheckIcon data-icon="inline-start" />
+          Przyjmij MM
+        </Button>
+      )}
       {receiver && status === 'UNDERWAY' && movement.openReceiptId && (
         <Button variant="outline" onClick={() => setNote({ id: movement.openReceiptId!, title: 'Przyjęcie MM' })}>
           Pokaż przyjęcie
@@ -337,6 +344,12 @@ export function MovementFacts({ movement }: { movement: TransferMovement }) {
           ))}
         </p>
       )}
+      {movement.dismissal && (
+        <p className={cn('rounded-lg px-3 py-2 text-sm', OTHER)}>
+          {movement.toStore} usunął tę MM z listy bez przeliczania (
+          {[movement.dismissal.by, formatMoment(movement.dismissal.at)].filter(Boolean).join(', ')}).
+        </p>
+      )}
       {movement.outside && (
         <p className={cn('rounded-lg px-3 py-2 text-sm', OTHER)}>
           Przyjęta prosto w Mercalys, bez przeliczenia w aplikacji.
@@ -385,7 +398,7 @@ export function MovementFacts({ movement }: { movement: TransferMovement }) {
 
 export const hasLineDifference = (line: MovementLine) => (lineDifference(line) ?? 0) !== 0
 
-/** Artykuły MM: ile wydano, ile przyszło, różnica i stan. Przed liczeniem same nazwy. */
+/** Artykuły MM: ile wydano, ile przyszło, różnica i stan. */
 export function MovementLines({
   storeId,
   movement,
@@ -398,27 +411,17 @@ export function MovementLines({
   const lines = onlyDifferences ? movement.lines.filter(hasLineDifference) : movement.lines
   // ITM8 jest ze sklepu wydającego, a bez wydania z przyjmującego.
   const own = movement.status === 'UNISSUED' ? movement.toStoreId : movement.fromStoreId
-  const hidden = movement.lines.some((line) => line.issued === null)
   const counted = movement.lines.some((line) => line.counted !== null)
   return (
     <div className="overflow-x-auto">
-      {hidden && (
-        <p className="border-b px-4 py-2.5 text-sm text-muted-foreground">
-          Wydane ilości zobaczysz, gdy magazynier przeliczy towar.
-        </p>
-      )}
       <Table className="tabular-nums">
         <TableHeader>
           <TableRow className="hover:bg-transparent">
             <TableHead className="pl-4">Artykuł</TableHead>
-            {!hidden && (
-              <>
-                <TableHead className="text-right">Wydano</TableHead>
-                <TableHead className="text-right">{counted ? 'Przeliczono' : 'Przyjęto'}</TableHead>
-                <TableHead className="text-right max-sm:pr-4">Różnica</TableHead>
-                <TableHead className="pr-4 max-sm:hidden">Stan</TableHead>
-              </>
-            )}
+            <TableHead className="text-right">Wydano</TableHead>
+            <TableHead className="text-right">{counted ? 'Przeliczono' : 'Przyjęto'}</TableHead>
+            <TableHead className="text-right max-sm:pr-4">Różnica</TableHead>
+            <TableHead className="pr-4 max-sm:hidden">Stan</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -434,29 +437,23 @@ export function MovementLines({
                   <span className="block text-xs text-muted-foreground">
                     {[line.brand, line.ean && `EAN ${line.ean}`].filter(Boolean).join(' · ')}
                   </span>
-                  {!hidden && (
-                    <span className="mt-1 block sm:hidden">
-                      <span className={cn(pill, tone)}>{label}</span>
-                    </span>
-                  )}
+                  <span className="mt-1 block sm:hidden">
+                    <span className={cn(pill, tone)}>{label}</span>
+                  </span>
                 </TableCell>
-                {!hidden && (
-                  <>
-                    <TableCell className="text-right">{line.issued !== null && formatQuantity(line.issued)}</TableCell>
-                    <TableCell className="text-right">{quantity === null ? '–' : formatQuantity(quantity)}</TableCell>
-                    <TableCell
-                      className={cn(
-                        'text-right font-semibold max-sm:pr-4',
-                        difference !== null && difference !== 0 && 'text-red-700 dark:text-red-300',
-                      )}
-                    >
-                      {difference === null ? '–' : signedText(difference)}
-                    </TableCell>
-                    <TableCell className="pr-4 max-sm:hidden">
-                      <span className={cn(pill, tone)}>{label}</span>
-                    </TableCell>
-                  </>
-                )}
+                <TableCell className="text-right">{line.issued !== null && formatQuantity(line.issued)}</TableCell>
+                <TableCell className="text-right">{quantity === null ? '–' : formatQuantity(quantity)}</TableCell>
+                <TableCell
+                  className={cn(
+                    'text-right font-semibold max-sm:pr-4',
+                    difference !== null && difference !== 0 && 'text-red-700 dark:text-red-300',
+                  )}
+                >
+                  {difference === null ? '–' : signedText(difference)}
+                </TableCell>
+                <TableCell className="pr-4 max-sm:hidden">
+                  <span className={cn(pill, tone)}>{label}</span>
+                </TableCell>
               </TableRow>
             )
           })}

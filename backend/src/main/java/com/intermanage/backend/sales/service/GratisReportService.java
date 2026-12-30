@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,21 +20,30 @@ import com.intermanage.backend.common.component.Percent;
 import com.intermanage.backend.common.component.StoreTime;
 import com.intermanage.backend.auth.entity.AppUser;
 import com.intermanage.backend.auth.repository.AppUserRepository;
+import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.document.entity.DocumentType;
 import com.intermanage.backend.document.entity.GratisKind;
 import com.intermanage.backend.document.repository.DocumentGratisRepository;
+import com.intermanage.backend.document.repository.DocumentGratisRepository.RegionGratis;
+import com.intermanage.backend.document.repository.DocumentGratisRepository.StoreValue;
 import com.intermanage.backend.document.repository.DocumentImportRepository;
 import com.intermanage.backend.document.repository.DocumentLineRepository;
+import com.intermanage.backend.document.repository.DocumentLineRepository.StoreGross;
 import com.intermanage.backend.sales.component.GratisReportPdf;
 import com.intermanage.backend.sales.dto.GratisReportResponse;
 import com.intermanage.backend.sales.dto.GratisReportResponse.Figures;
+import com.intermanage.backend.sales.dto.GratisReportResponse.Gratis;
 import com.intermanage.backend.sales.dto.GratisReportResponse.Region;
+import com.intermanage.backend.sales.dto.GratisReportResponse.SupplierGratis;
 import com.intermanage.backend.sales.dto.GratisReportResponse.Tile;
+import com.intermanage.backend.sales.dto.GratisStoresResponse;
 import com.intermanage.backend.sales.repository.SaleRepository;
 import com.intermanage.backend.sales.service.PeriodSummaryService.ExportFile;
+import com.intermanage.backend.store.dto.StoreSummary;
 import com.intermanage.backend.store.entity.Store;
 import com.intermanage.backend.store.repository.StoreRepository;
+import com.intermanage.backend.store.service.StoreService;
 
 /**
  * Raport przyjętych gratisów: przeniesienia stanów zarejestrowane jako gratis, po miesiącu gratisu (wybranym przy
@@ -55,18 +65,20 @@ public class GratisReportService {
     private final SaleRepository sales;
     private final DocumentImportRepository documentImports;
     private final StoreRepository stores;
+    private final StoreService storeService;
     private final AppUserRepository users;
     private final PeriodSummaryService periodSummary;
     private final GratisReportPdf reportPdf;
 
     public GratisReportService(DocumentGratisRepository gratis, DocumentLineRepository lines, SaleRepository sales,
-            DocumentImportRepository documentImports, StoreRepository stores, AppUserRepository users,
-            PeriodSummaryService periodSummary, GratisReportPdf reportPdf) {
+            DocumentImportRepository documentImports, StoreRepository stores, StoreService storeService,
+            AppUserRepository users, PeriodSummaryService periodSummary, GratisReportPdf reportPdf) {
         this.gratis = gratis;
         this.lines = lines;
         this.sales = sales;
         this.documentImports = documentImports;
         this.stores = stores;
+        this.storeService = storeService;
         this.users = users;
         this.periodSummary = periodSummary;
         this.reportPdf = reportPdf;
@@ -74,28 +86,17 @@ public class GratisReportService {
 
     /** Kafelki miesięcy od {@code from} do {@code to}; przy kilku miesiącach także podsumowanie okresu. */
     public GratisReportResponse report(UUID storeId, YearMonth from, YearMonth to) {
-        if (from.isAfter(to)) {
-            throw ApiException.badRequest("Miesiąc początkowy jest późniejszy niż końcowy");
-        }
-        if (from.isBefore(FIRST_MONTH)) {
-            throw ApiException.badRequest("Raport obejmuje miesiące od stycznia 2026");
-        }
-        if (to.isAfter(YearMonth.now(StoreTime.ZONE))) {
-            throw ApiException.badRequest("Raport nie może sięgać w przyszłe miesiące");
-        }
+        checkPeriod(from, to);
         Store store = stores.findById(storeId).orElseThrow(() -> ApiException.notFound("Nie znaleziono sklepu"));
         LocalDate first = from.atDay(1);
         LocalDate last = to.atEndOfMonth();
 
         Map<YearMonth, Map<String, Sums>> byMonth = new HashMap<>();
-        gratis.sumByMonthAndRegion(storeId, first, to.atDay(1)).forEach(row -> {
-            BigDecimal value = row.getSaleValueGross();
-            Sums sums = GratisKind.valueOf(row.getKind()) == GratisKind.LOSSES
-                    ? new Sums(BigDecimal.ZERO, value, BigDecimal.ZERO, BigDecimal.ZERO)
-                    : new Sums(value, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
-            byMonth.computeIfAbsent(YearMonth.from(row.getMonth()), month -> new HashMap<>())
-                    .merge(row.getRegionCode(), sums, Sums::plus);
-        });
+        List<RegionGratis> gratisRows = gratis.sumByRegionAndDocument(storeId, first, to.atDay(1));
+        gratisRows.forEach(row -> byMonth.computeIfAbsent(YearMonth.from(row.getMonth()), month -> new HashMap<>())
+                .merge(row.getRegionCode(), Sums.of(row.getKind(), row.getSaleValueGross()), Sums::plus));
+        Map<YearMonth, List<RegionGratis>> rowsByMonth = gratisRows.stream()
+                .collect(Collectors.groupingBy(row -> YearMonth.from(row.getMonth())));
         Map<YearMonth, Map<String, BigDecimal>> salesByMonth = new HashMap<>();
         sales.tuneForReport();
         sales.sumGrossByMonthAndRegion(storeId, first, last).forEach(row -> salesByMonth
@@ -122,7 +123,7 @@ public class GratisReportService {
             Map<String, BigDecimal> regionLiquidations = liquidationsByMonth.getOrDefault(month, Map.of());
             long documents = documentsByMonth.getOrDefault(month, 0L);
             months.add(tile(month, month, monthLabel(month), documents, regions, regionSales, regionLiquidations,
-                    names));
+                    names, suppliersByRegion(rowsByMonth.getOrDefault(month, List.of()))));
             regions.forEach((code, sums) -> periodRegions.merge(code, sums, Sums::plus));
             regionSales.forEach((code, value) -> periodSales.merge(code, value, BigDecimal::add));
             regionLiquidations.forEach((code, value) -> periodLiquidations.merge(code, value, BigDecimal::add));
@@ -130,11 +131,63 @@ public class GratisReportService {
         }
         Tile summary = from.equals(to) ? null
                 : tile(from, to, periodLabel(from, to), periodDocuments, periodRegions, periodSales,
-                        periodLiquidations, names);
+                        periodLiquidations, names, suppliersByRegion(gratisRows));
 
         return new GratisReportResponse(store.getNumber(), store.getName(), from, to,
                 sales.findCoverage(storeId).getLastDate(), documentImports.findLastPeriodTo(storeId).orElse(null),
                 months, summary);
+    }
+
+    private static void checkPeriod(YearMonth from, YearMonth to) {
+        if (from.isAfter(to)) {
+            throw ApiException.badRequest("Miesiąc początkowy jest późniejszy niż końcowy");
+        }
+        if (from.isBefore(FIRST_MONTH)) {
+            throw ApiException.badRequest("Raport obejmuje miesiące od stycznia 2026");
+        }
+        if (to.isAfter(YearMonth.now(StoreTime.ZONE))) {
+            throw ApiException.badRequest("Raport nie może sięgać w przyszłe miesiące");
+        }
+    }
+
+    /**
+     * Sklepy konta, w których ma ono dostęp do Raportów, z sumą gratisów i strat za miesiące {@code from}..{@code to};
+     * liczone tak samo jak wiersz Razem w raporcie sklepu.
+     */
+    public GratisStoresResponse storesReport(AppUserPrincipal principal, YearMonth from, YearMonth to) {
+        checkPeriod(from, to);
+        AppUser user = users.findById(principal.getId()).orElseThrow(() -> ApiException.forbidden("Brak dostępu"));
+        List<StoreSummary> visible = storeService.accessibleStores(user).stream()
+                .filter(store -> principal.forStore(store.id()).has("SALES:VIEW")).toList();
+        if (visible.isEmpty()) {
+            return new GratisStoresResponse(from, to, List.of(), storeFigures(Sums.ZERO));
+        }
+        List<UUID> ids = visible.stream().map(StoreSummary::id).toList();
+        Map<UUID, Sums> sums = new HashMap<>();
+        Map<UUID, Long> documents = new HashMap<>();
+        for (StoreValue row : gratis.sumByStore(ids, from.atDay(1), to.atDay(1))) {
+            sums.merge(row.getStoreId(), Sums.of(row.getKind(), row.getSaleValueGross()), Sums::plus);
+            documents.merge(row.getStoreId(), row.getDocumentCount(), Long::sum);
+        }
+        Map<UUID, BigDecimal> liquidations = lines
+                .sumGrossByStore(ids, DocumentType.PL.name(), from.atDay(1), to.atEndOfMonth()).stream()
+                .collect(Collectors.toMap(StoreGross::getStoreId, StoreGross::getSaleValueGross));
+        Sums total = Sums.ZERO;
+        List<GratisStoresResponse.StoreRow> rows = new ArrayList<>();
+        for (StoreSummary store : visible) {
+            Sums own = sums.getOrDefault(store.id(), Sums.ZERO)
+                    .with(BigDecimal.ZERO, liquidations.getOrDefault(store.id(), BigDecimal.ZERO));
+            total = total.plus(own);
+            rows.add(new GratisStoresResponse.StoreRow(store.id(), store.number(), store.name(),
+                    documents.getOrDefault(store.id(), 0L), storeFigures(own),
+                    documentImports.findLastPeriodTo(store.id()).orElse(null)));
+        }
+        return new GratisStoresResponse(from, to, rows, storeFigures(total));
+    }
+
+    private static GratisStoresResponse.Figures storeFigures(Sums sums) {
+        return new GratisStoresResponse.Figures(sums.trade(), sums.loss(), sums.liquidation(),
+                Percent.of(sums.loss(), sums.liquidation()));
     }
 
     /** Wydruk raportu (PDF, A4 pionowo, kafelki po 4 albo 6 na stronie). */
@@ -151,7 +204,7 @@ public class GratisReportService {
      */
     private static Tile tile(YearMonth from, YearMonth to, String label, long documents, Map<String, Sums> regions,
             Map<String, BigDecimal> regionSales, Map<String, BigDecimal> regionLiquidations,
-            Map<String, String> names) {
+            Map<String, String> names, Map<String, List<SupplierGratis>> suppliers) {
         List<Region> rows = regions.entrySet().stream()
                 .filter(entry -> !entry.getValue().empty())
                 .sorted(Map.Entry.<String, Sums>comparingByKey(
@@ -159,12 +212,38 @@ public class GratisReportService {
                 .map(entry -> new Region(entry.getKey(),
                         entry.getKey().isEmpty() ? UNASSIGNED_NAME : names.get(entry.getKey()),
                         figures(entry.getValue().with(regionSales.getOrDefault(entry.getKey(), BigDecimal.ZERO),
-                                regionLiquidations.getOrDefault(entry.getKey(), BigDecimal.ZERO)))))
+                                regionLiquidations.getOrDefault(entry.getKey(), BigDecimal.ZERO))),
+                        suppliers.getOrDefault(entry.getKey(), List.of())))
                 .toList();
         Sums total = regions.values().stream().reduce(Sums.ZERO, Sums::plus)
                 .with(regionSales.values().stream().reduce(BigDecimal.ZERO, BigDecimal::add),
                         regionLiquidations.values().stream().reduce(BigDecimal.ZERO, BigDecimal::add));
         return new Tile(from, to, label, documents, rows, figures(total));
+    }
+
+    /** Od kogo są gratisy każdego rejonu: dostawcy od największej wartości, ich dokumenty od najnowszego. */
+    private static Map<String, List<SupplierGratis>> suppliersByRegion(List<RegionGratis> rows) {
+        return rows.stream().filter(row -> row.getSaleValueGross().signum() != 0)
+                .collect(Collectors.groupingBy(RegionGratis::getRegionCode, Collectors.collectingAndThen(
+                        Collectors.groupingBy(RegionGratis::getSupplierId),
+                        bySupplier -> bySupplier.values().stream().map(GratisReportService::supplierGratis)
+                                .sorted(Comparator.comparing(SupplierGratis::gratisValue).reversed()
+                                        .thenComparing(SupplierGratis::name))
+                                .toList())));
+    }
+
+    private static SupplierGratis supplierGratis(List<RegionGratis> rows) {
+        RegionGratis first = rows.getFirst();
+        Sums sums = rows.stream().map(row -> Sums.of(row.getKind(), row.getSaleValueGross()))
+                .reduce(Sums.ZERO, Sums::plus);
+        List<Gratis> documents = rows.stream()
+                .sorted(Comparator.comparing(RegionGratis::getDocumentDate)
+                        .thenComparing(RegionGratis::getDocumentNumber).reversed())
+                .map(row -> new Gratis(row.getDocumentId(), row.getDocumentType(), row.getDocumentNumber(),
+                        row.getDocumentDate(), GratisKind.valueOf(row.getKind()), row.getSaleValueGross()))
+                .toList();
+        return new SupplierGratis(first.getSupplierId(), first.getSupplierCode(), first.getSupplierName(),
+                sums.trade(), sums.loss(), sums.trade().add(sums.loss()), documents);
     }
 
     private static Figures figures(Sums sums) {
@@ -193,6 +272,13 @@ public class GratisReportService {
     private record Sums(BigDecimal trade, BigDecimal loss, BigDecimal sales, BigDecimal liquidation) {
 
         static final Sums ZERO = new Sums(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+
+        /** Wartość jednego rodzaju gratisu ({@link GratisKind}). */
+        static Sums of(String kind, BigDecimal value) {
+            return GratisKind.valueOf(kind) == GratisKind.LOSSES
+                    ? new Sums(BigDecimal.ZERO, value, BigDecimal.ZERO, BigDecimal.ZERO)
+                    : new Sums(value, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+        }
 
         Sums plus(Sums other) {
             return new Sums(trade.add(other.trade), loss.add(other.loss), sales.add(other.sales),

@@ -441,7 +441,8 @@ class AssistantSalesReports {
         List<GratisRow> rows = tile.regions().stream().map(region -> new GratisRow(tile.from(), region)).toList();
         GratisReportResponse.Figures all = tile.total();
         String period = from.equals(to) ? month(from) : month(from) + " – " + month(to);
-        return opened(scope, page("gratisy").queryParam("okres", "zakres").queryParam("od", from).queryParam("do", to),
+        return opened(scope, page("gratisy").queryParam("okres", "zakres").queryParam("od", from).queryParam("do", to)
+                .queryParam("widok", "sklep"),
                 "Gratisy", details(null, List.of(), period),
                 fields("deliveries", tile.documentCount(), "gratisValue", money(all.gratisValue()), "forTrade",
                         money(all.tradeValue()), "forLosses", money(all.lossValue()), "percentOfSale",

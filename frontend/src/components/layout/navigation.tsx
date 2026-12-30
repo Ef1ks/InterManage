@@ -35,6 +35,7 @@ import {
   TagIcon,
   TruckIcon,
   CarrotIcon,
+  UserRoundCheckIcon,
   UsersIcon,
   type LucideIcon,
 } from 'lucide-react'
@@ -72,6 +73,7 @@ import { TimeAttentionBadge } from '@/features/staff-time/TimeAttentionBadge'
 import { NewFeedbackBadge } from '@/features/feedback/FeedbackPage'
 import { ChatUnreadBadge } from '@/features/chat/ChatPage'
 import { useCurrentStore } from '@/features/stores/current-store'
+import { TEAM_PATH } from '@/features/staff-team/api'
 import { TOOL_ROUTES, usePermissionCategories } from '@/features/tools/categories'
 import type { Me, PermissionCategoryInfo, StoreSummary, ToolCategory } from '@/lib/types'
 
@@ -481,9 +483,17 @@ const GROUPS: GroupSpec[] = [
     key: 'store',
     path: '/zespol',
     label: 'Zespół',
-    description: 'Pracownicy, grafik, czas pracy i kadry.',
+    description: 'Kto jest w pracy, pracownicy, grafik, czas pracy i kadry.',
     icon: UsersIcon,
     items: [
+      {
+        key: 'team-now',
+        path: TEAM_PATH,
+        label: 'Aktualnie w pracy',
+        description: 'Kto jest teraz w sklepie, działami, z liderem na górze. Wiadomość i telefon od razu.',
+        icon: UserRoundCheckIcon,
+        visible: (me) => me.seesTeam === true,
+      },
       { category: 'STAFF' },
       { category: 'STAFF_SCHEDULE' },
       { category: 'STAFF_TIME', badge: () => <TimeAttentionBadge /> },

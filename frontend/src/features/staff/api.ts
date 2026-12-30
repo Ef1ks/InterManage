@@ -13,6 +13,7 @@ import type {
 export const staffPaths = {
   employees: '/pracownicy',
   structure: '/pracownicy/dzialy',
+  tree: '/pracownicy/drzewo',
 }
 
 const path = (storeId: string, suffix: string) => `/stores/${storeId}/staff${suffix}`
@@ -74,7 +75,12 @@ export type EmployeeInvite = {
   shifts: StaffShift[]
 }
 
-export type EmployeeWithoutAccount = { displayName: string; positionId: string; shifts: StaffShift[] }
+export type EmployeeWithoutAccount = {
+  displayName: string
+  positionId: string
+  shifts: StaffShift[]
+  phone?: string
+}
 
 export type EmployeeAssignment = { userId: string; positionId: string; shifts: StaffShift[] }
 
@@ -85,6 +91,8 @@ export type EmployeeUpdate = {
   shifts: StaffShift[]
   /** Stanowiska działu poza stałym, na których może pracować w poszczególne dni; pomijane = bez zmian. */
   extraPositionIds?: string[]
+  /** Pusty tekst usuwa numer; pomijane = bez zmian. */
+  phone?: string
 }
 
 export type EmployeeTransfer = { storeId: string; positionId: string; shifts: StaffShift[] }

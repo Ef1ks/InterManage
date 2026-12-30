@@ -128,6 +128,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             permissions: me.storePermissions[store.id] ?? {},
             roleName: me.storeRoles?.[store.id] ?? me.roleName,
             canAssignTasks: me.owner || (me.taskAssignStores ?? []).includes(store.id),
+            seesTeam: (me.teamStores ?? []).includes(store.id),
           }
         : me
     const permissions = scoped?.permissions ?? {}

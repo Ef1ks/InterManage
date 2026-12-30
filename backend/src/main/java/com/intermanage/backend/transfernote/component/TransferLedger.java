@@ -37,12 +37,14 @@ import com.intermanage.backend.transfernote.dto.TransferMovement;
 import com.intermanage.backend.transfernote.dto.TransferMovement.LineStatus;
 import com.intermanage.backend.transfernote.dto.TransferMovement.Status;
 import com.intermanage.backend.transfernote.dto.TransferSource;
+import com.intermanage.backend.transfernote.entity.TransferDismissal;
 import com.intermanage.backend.transfernote.entity.TransferDispute;
 import com.intermanage.backend.transfernote.entity.TransferExplanation;
 import com.intermanage.backend.transfernote.entity.TransferNote;
 import com.intermanage.backend.transfernote.entity.TransferNoteKind;
 import com.intermanage.backend.transfernote.entity.TransferNoteLine;
 import com.intermanage.backend.transfernote.repository.TransferControlStartRepository;
+import com.intermanage.backend.transfernote.repository.TransferDismissalRepository;
 import com.intermanage.backend.transfernote.repository.TransferDisputeRepository;
 import com.intermanage.backend.transfernote.repository.TransferExplanationRepository;
 import com.intermanage.backend.transfernote.repository.TransferNoteLineRepository;
@@ -62,6 +64,7 @@ public class TransferLedger {
     private final TransferNoteLineRepository lines;
     private final TransferExplanationRepository explanations;
     private final TransferDisputeRepository disputes;
+    private final TransferDismissalRepository dismissals;
     private final TransferNoteStates states;
     private final DocumentRepository documents;
     private final DocumentTransferTargetRepository targets;
@@ -72,6 +75,7 @@ public class TransferLedger {
 
     public TransferLedger(TransferNoteRepository notes, TransferNoteLineRepository lines,
             TransferExplanationRepository explanations, TransferDisputeRepository disputes,
+            TransferDismissalRepository dismissals,
             TransferNoteStates states, DocumentRepository documents,
             DocumentTransferTargetRepository targets, DocumentTransferService transfers,
             DeliveryCorrectionService corrections, StoreRepository stores,
@@ -80,6 +84,7 @@ public class TransferLedger {
         this.lines = lines;
         this.explanations = explanations;
         this.disputes = disputes;
+        this.dismissals = dismissals;
         this.states = states;
         this.documents = documents;
         this.targets = targets;
@@ -189,9 +194,10 @@ public class TransferLedger {
         return result;
     }
 
-    /** MM, które magazynier ma przeliczyć: bez zaległych sprzed kontroli ilości. */
+    /** MM, które magazynier ma przeliczyć: bez zaległych sprzed kontroli ilości i usuniętych z listy. */
     public List<Movement> toCount(UUID storeId) {
-        return waiting(storeId).stream().filter(movement -> !movement.summary().legacy()).toList();
+        return waiting(storeId).stream().filter(movement -> !movement.summary().legacy()
+                && movement.summary().dismissal() == null).toList();
     }
 
     /** MM wydane dla sklepu, których nikt w nim jeszcze nie przeliczył, razem z zaległymi. */
@@ -291,6 +297,11 @@ public class TransferLedger {
         Map<UUID, TransferMovement.Explanation> explained = explained(noteIds, documentIds);
         Map<UUID, TransferDispute> disputed = disputes.findOf(noteIds, documentIds).stream().collect(
                 Collectors.toMap(TransferLedger::subject, one -> one, (a, b) -> b));
+        Map<UUID, TransferMovement.Dismissal> dismissed = new HashMap<>();
+        for (TransferDismissal one : dismissals.findActive(noteIds, documentIds)) {
+            dismissed.put(one.getNoteId() != null ? one.getNoteId() : one.getDocumentId(),
+                    new TransferMovement.Dismissal(one.getCreatedBy().getDisplayName(), one.getCreatedAt()));
+        }
         List<TransferNote> fixes = notes.findUnconfirmedReversals(noteIds, documentIds).stream()
                 .filter(note -> note.getApprovedAt() != null && !states.done(note)).toList();
         Map<UUID, DocumentTransferTarget> pointedNotes = documentIds.isEmpty() ? Map.of()
@@ -311,7 +322,8 @@ public class TransferLedger {
                     || note.getDocumentId() != null && note.getDocumentId().equals(one.getSourceDocumentId()))
                     .map(TransferNote::getId).findFirst().orElse(null);
             List<TransferSource.Line> sent = issued(note, true);
-            result.add(movement(note, target, sent, own, explained.get(note.getId()), disputed.get(note.getId()), fix,
+            result.add(movement(note, target, sent, own, explained.get(note.getId()),
+                    dismissed.get(note.getId()), disputed.get(note.getId()), fix,
                     sent.isEmpty() || fix != null && issued(note, false).isEmpty(), start));
         }
         for (DocumentTransferTarget target : pointed) {
@@ -327,14 +339,15 @@ public class TransferLedger {
             change(after, own, false);
             result.add(movement(null, target, left(sent), receipts.stream()
                     .filter(receipt -> id.equals(receipt.getSourceDocumentId())).toList(), explained.get(id),
-                    disputed.get(id), fixes.stream().filter(fix -> id.equals(fix.getSourceDocumentId()))
+                    dismissed.get(id), disputed.get(id), fixes.stream().filter(fix -> id.equals(fix.getSourceDocumentId()))
                             .map(TransferNote::getId).findFirst().orElse(null), left(after).isEmpty(), start));
         }
         return result;
     }
 
     private Movement movement(TransferNote note, DocumentTransferTarget target, List<TransferSource.Line> issued,
-            List<TransferNote> receipts, TransferMovement.Explanation explanation, TransferDispute dispute,
+            List<TransferNote> receipts, TransferMovement.Explanation explanation,
+            TransferMovement.Dismissal dismissal, TransferDispute dispute,
             UUID correction, boolean withdrawn, LocalDate start) {
         Map<String, Item> items = new LinkedHashMap<>();
         issued.forEach(line -> items.put(line.itm8(), new Item(line.itm8(), line.itm8(), line.ean(), line.name(),
@@ -405,7 +418,7 @@ public class TransferLedger {
                 day, fromId, label(fromId), toId, note != null ? note.getTargetName() : label(target.getTargetStore()),
                 status, since, note == null ? null : issue(note), open == null ? null : count(open), dispute(dispute),
                 done, List.of(), open == null ? null : open.getId(), correction, outside, legacy, explanation,
-                lines(found, !done.isEmpty())));
+                status == Status.WAITING ? dismissal : null, lines(found, !done.isEmpty())));
     }
 
     private TransferMovement.Issue issue(TransferNote note) {
@@ -439,7 +452,7 @@ public class TransferLedger {
                 number(receipt), approvedDay(receipt), receipt.getTargetStoreId(), receipt.getTargetName(),
                 receipt.getStoreId(), label(receipt.getStoreId()), Status.UNISSUED, receipt.getApprovedAt(), null, null,
                 null, List.of(receipt(receipt)), List.of(), null, null, false, false,
-                explained(List.of(receipt.getId()), List.of()).get(receipt.getId()), lines(items, true)));
+                explained(List.of(receipt.getId()), List.of()).get(receipt.getId()), null, lines(items, true)));
     }
 
     private static List<TransferMovement.Line> lines(List<Item> items, boolean received) {

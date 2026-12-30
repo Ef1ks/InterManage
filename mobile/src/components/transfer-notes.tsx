@@ -272,7 +272,7 @@ function DraftQuestion({ note }: { note: TransferNote }) {
       {canEdit ? null : (
         <Muted>
           {receipt
-            ? 'Towar przelicza magazynier w „Przyjęciu MM”, a przyjęcie zatwierdza inna osoba na komputerze.'
+            ? 'Towar przelicza magazynier w „Przyjęciu MM”, a przyjęcie zatwierdza na komputerze osoba z edycją „MM między sklepami”.'
             : 'MM tworzy osoba z edycją „MM między sklepami”.'}
         </Muted>
       )}

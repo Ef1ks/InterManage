@@ -1,5 +1,8 @@
 package com.intermanage.backend.auth.service;
 
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
@@ -25,6 +28,36 @@ public class StoreRankCheck {
     public StoreRankCheck(AppUserRepository users, StoreRoleRepository ranks) {
         this.users = users;
         this.ranks = ranks;
+    }
+
+    /**
+     * Jak {@link #managerOrAbove}, ale też Zastępca kierownika, bo prowadzi sklep pod nieobecność kierownika: liderzy
+     * działów i Aktualnie w pracy z numerami telefonów.
+     */
+    @Transactional(readOnly = true)
+    public boolean seesTeam(UUID userId, UUID storeId) {
+        AppUser user = users.findById(userId).orElse(null);
+        return user != null && !teamStores(user, List.of(storeId)).isEmpty();
+    }
+
+    /** Sklepy z listy, w których konto widzi liderów i Aktualnie w pracy. */
+    @Transactional(readOnly = true)
+    public List<UUID> teamStores(AppUser user, List<UUID> storeIds) {
+        if (user.isOwner() || storeIds.isEmpty()) {
+            return storeIds;
+        }
+        Map<UUID, Integer> managers = new HashMap<>();
+        ranks.findActiveByKeyInStores(StoreRoleDefaults.MANAGER, storeIds)
+                .forEach(manager -> managers.put(manager.getStore().getId(), manager.getPosition()));
+        return storeIds.stream().filter(storeId -> {
+            StoreRole rank = user.rankIn(storeId);
+            if (rank == null || rank.isOutsideHierarchy()) {
+                return false;
+            }
+            Integer manager = managers.get(storeId);
+            return rank.isAdmin() || StoreRoleDefaults.DEPUTY_MANAGER.equals(rank.getKey())
+                    || manager != null && rank.getPosition() <= manager;
+        }).toList();
     }
 
     @Transactional(readOnly = true)

@@ -6,6 +6,7 @@ import { SubNavLink } from '@/components/SubNavLink'
 import { staffPaths, useCompanyStores } from '@/features/staff/api'
 import { EmployeesList } from '@/features/staff/EmployeesList'
 import { StructurePanel } from '@/features/staff/StructurePanel'
+import { TreePanel } from '@/features/staff/TreePanel'
 import { storeLabel, useCurrentStore } from '@/features/stores/current-store'
 import type { StoreSummary } from '@/lib/types'
 
@@ -44,10 +45,12 @@ function CompanyStaff({ store }: { store: StoreSummary }) {
           Pracownicy
         </SubNavLink>
         <SubNavLink to={staffPaths.structure}>Działy i stanowiska</SubNavLink>
+        <SubNavLink to={staffPaths.tree}>Drzewo zespołu</SubNavLink>
       </nav>
       <Routes>
         <Route index element={<EmployeesList storeId={store.id} stores={stores} />} />
         <Route path="dzialy" element={<StructurePanel storeId={store.id} stores={stores} />} />
+        <Route path="drzewo" element={<TreePanel store={store} />} />
         <Route path="*" element={<Navigate to={staffPaths.employees} replace />} />
       </Routes>
     </>

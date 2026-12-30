@@ -20,6 +20,7 @@ import type {
   CounterStoreOption,
   DeliCostsOverview,
   GratisReport,
+  GratisStoresReport,
   IncidentImport,
   IncidentOverview,
   NomenclatureOption,
@@ -583,6 +584,16 @@ export function useGratisReport(storeId: string, range: MonthRange) {
     queryKey: [...reportsKey(storeId), 'gratis', range],
     staleTime: REPORT_STALE_TIME,
     queryFn: () => api<GratisReport>(`${reportsPath(storeId)}/gratis?${new URLSearchParams(range)}`),
+    placeholderData: keepPreviousData,
+  })
+}
+
+/** Przyjęte gratisy i straty wszystkich sklepów konta z dostępem do Raportów. */
+export function useGratisStoresReport(storeId: string, range: MonthRange) {
+  return useQuery({
+    queryKey: [...reportsKey(storeId), 'gratis-stores', range],
+    staleTime: REPORT_STALE_TIME,
+    queryFn: () => api<GratisStoresReport>(`${reportsPath(storeId)}/gratis/stores?${new URLSearchParams(range)}`),
     placeholderData: keepPreviousData,
   })
 }

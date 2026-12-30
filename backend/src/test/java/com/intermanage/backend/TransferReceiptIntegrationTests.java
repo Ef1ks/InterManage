@@ -52,7 +52,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * MM między sklepami: magazynier liczy towar bez podglądu wydanych ilości, inna osoba przyjmuje go na minus, a sklep
+ * MM między sklepami: magazynier liczy towar, osoba z edycją MM przyjmuje go na minus, a sklep
  * wydający wprowadza same różnice.
  */
 @SpringBootTest(properties = {
@@ -131,13 +131,13 @@ class TransferReceiptIntegrationTests {
     @Test
     void countedGoodsAreAcceptedByAnotherPersonAndIssuerEntersOnlyDifferences() throws Exception {
         String issue = issue("10", "4", "3");
-        // Od razu po utworzeniu, zanim makro skończy; ilości z wydania są ukryte także przed biurem.
+        // Od razu po utworzeniu, zanim makro skończy.
         board(to).andExpect(jsonPath("$.incoming", hasSize(1)))
                 .andExpect(jsonPath("$.incoming[0].noteId").value(issue))
                 .andExpect(jsonPath("$.incoming[0].status").value("WAITING"))
                 .andExpect(jsonPath("$.incoming[0].lines", hasSize(3)))
-                .andExpect(jsonPath("$.incoming[0].lines[0].issued").isEmpty())
-                .andExpect(jsonPath("$.incoming[0].lines[0].difference").isEmpty());
+                .andExpect(jsonPath("$.incoming[0].lines[0].issued").value(10))
+                .andExpect(jsonPath("$.incoming[0].dismissal").isEmpty());
         board(from).andExpect(jsonPath("$.outgoing[0].lines[0].issued").value(10))
                 .andExpect(jsonPath("$.outgoing[0].issue.status").value("WAITING"));
         read(to, "/board/counts").andExpect(jsonPath("$.toCount").value(1));
@@ -156,7 +156,7 @@ class TransferReceiptIntegrationTests {
         assertThat(JsonPath.<String>read(sheet, "$.items[0].name")).isEqualTo("OLEJ RZEPAKOWY 1L");
         assertThat(JsonPath.<String>read(sheet, "$.items[0].brand")).isEqualTo("KRUSZWICA");
         assertThat(JsonPath.<String>read(sheet, "$.items[0].ean")).isEqualTo(olej.ean());
-        assertThat(sheet).doesNotContain("issued", "quantity", "counted");
+        assertThat(JsonPath.<Number>read(sheet, "$.items[0].issued").intValue()).isEqualTo(10);
 
         // Ser nie przyszedł (puste = 0), kawy o jedną mniej, a spoza listy jest herbata.
         String counted = count(issue, "[" + typed(olej, "10") + "," + typed(kawa, "3") + "," + typed(ser, null) + "]",
@@ -226,12 +226,10 @@ class TransferReceiptIntegrationTests {
     }
 
     @Test
-    void officeCorrectsCountedQuantityAndCannotAcceptOwnCount() throws Exception {
+    void officeCorrectsAndAcceptsOwnCount() throws Exception {
         String issue = issue("10", "4", null);
         Cookie office = worker("{\"TRANSFERS\":\"EDIT\"}");
         String receipt = countAll(office, issue, "10", "2");
-        send(office, post(url(to, "/" + receipt + "/approve")), "{\"copies\":0}").andExpect(status().isConflict())
-                .andExpect(jsonPath("$.detail").value(containsString("nie może sama przyjąć")));
         String opened = body(read(to, "/" + receipt).andExpect(jsonPath("$.lines[1].countedQuantity").value(2))
                 .andExpect(jsonPath("$.lines[1].orderedQuantity").value(4))
                 .andExpect(jsonPath("$.lines[1].changedByName").isEmpty()));
@@ -240,7 +238,8 @@ class TransferReceiptIntegrationTests {
         read(to, "/" + receipt).andExpect(jsonPath("$.lines[1].quantity").value(4))
                 .andExpect(jsonPath("$.lines[1].countedQuantity").value(2))
                 .andExpect(jsonPath("$.lines[1].changedByName").isNotEmpty());
-        act(to, receipt, "approve", "{\"copies\":0}").andExpect(status().isOk());
+        // Osoba, która przeliczyła towar, przyjmuje go bez przelogowania.
+        send(office, post(url(to, "/" + receipt + "/approve")), "{\"copies\":0}").andExpect(status().isOk());
         macroDone(to, receipt);
         report(from).andExpect(jsonPath("$[0].status").value("RECEIVED"));
         differences(issue).andExpect(status().isConflict());
@@ -269,9 +268,8 @@ class TransferReceiptIntegrationTests {
         dispute(issue, "Pakowaliśmy 10 butelek").andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("RECOUNT"));
         differences(issue).andExpect(status().isConflict());
-        // Magazynier znów nie widzi ilości, biuro już tak.
         as(counter, get(url(to, "/board"))).andExpect(jsonPath("$.incoming[0].status").value("RECOUNT"))
-                .andExpect(jsonPath("$.incoming[0].lines[0].received").isEmpty());
+                .andExpect(jsonPath("$.incoming[0].lines[0].received").value(8));
         board(to).andExpect(jsonPath("$.incoming[0].lines[0].received").value(8));
         as(counter, get(url(to, "/counts"))).andExpect(jsonPath("$[0].recount").value(true))
                 .andExpect(jsonPath("$[0].reason").value("Pakowaliśmy 10 butelek"));
@@ -399,7 +397,7 @@ class TransferReceiptIntegrationTests {
         board(to).andExpect(jsonPath("$.incoming", hasSize(1)))
                 .andExpect(jsonPath("$.incoming[0].documentId").value(document))
                 .andExpect(jsonPath("$.incoming[0].transferId").isNotEmpty())
-                .andExpect(jsonPath("$.incoming[0].lines[0].issued").isEmpty());
+                .andExpect(jsonPath("$.incoming[0].lines[0].issued").isNotEmpty());
         read(to, "/counts").andExpect(jsonPath("$[0].documentId").value(document));
         String receipt = JsonPath.read(body(send(owner, post(url(to, "/counts")), count(null, "["
                 + typed(olej, "10") + "," + typed(kawa, "5") + "]", "[]").replace("\"documentId\":null",
@@ -641,6 +639,88 @@ class TransferReceiptIntegrationTests {
         read(from, "/unassigned").andExpect(jsonPath("$.documents", hasSize(1)));
     }
 
+    /** Kod wagi jest w każdym sklepie innym towarem: podobna nazwa nie wystarcza, decyduje osoba. */
+    @Test
+    void storeCodeOfOtherArticleIsNeverTakenWithoutSameName() throws Exception {
+        String code = storeEan();
+        ser = product(from, code, "SZYNKA WIEJSKA KG");
+        Item babuni = product(to, code, "SZYNKA BABUNI KG");
+        String issue = issue("10", null, "3");
+        String receipt = JsonPath.read(body(send(worker("{\"TRANSFERS\":\"VIEW\"}"), post(url(to, "/counts")),
+                count(issue, "[" + typed(olej, "10") + "," + typed(ser, "3") + "]", "[]"))), "$.receiptId");
+        String draft = body(read(to, "/" + receipt).andExpect(jsonPath("$.lines[0].itm8").value(olejTo.itm8()))
+                .andExpect(jsonPath("$.lines[1].itm8").isEmpty())
+                .andExpect(jsonPath("$.lines[1].readName").value("SZYNKA WIEJSKA KG"))
+                .andExpect(jsonPath("$.lines[1].candidates[0].itm8").value(babuni.itm8())));
+        act(to, receipt, "approve", "{\"copies\":0}").andExpect(status().isConflict());
+
+        Item wiejska = product(to, storeEan(), "Wiejska szynka kg");
+        line(to, receipt, draft, 1, "{\"code\":\"" + wiejska.itm8() + "\"}");
+        act(to, receipt, "approve", "{\"copies\":0}").andExpect(status().isOk());
+        assertThat(export(to, receipt, "proto")).contains(wiejska.ean()).doesNotContain(code);
+
+        // Ten sam towar pod innym kodem wagi: te same słowa w nazwie wystarczą.
+        String next = issue("1", null, "2");
+        String second = JsonPath.read(body(send(owner, post(url(to, "/counts")),
+                count(next, "[" + typed(olej, "1") + "," + typed(ser, "2") + "]", "[]"))), "$.receiptId");
+        read(to, "/" + second).andExpect(jsonPath("$.lines[1].itm8").value(wiejska.itm8()));
+    }
+
+    /** Wskazany dokument ma pod tym samym kodem wagi inny towar, a zaległa MM nie bierze ITM8 drugiego sklepu. */
+    @Test
+    void confirmationWithoutCountDoesNotMixStoreCodes() throws Exception {
+        String code = storeEan();
+        ser = product(from, code, "SZYNKA WIEJSKA KG");
+        Item babuni = product(to, code, "SZYNKA BABUNI KG");
+        String issue = issue("10", null, "3");
+        String document = document(to, "MM0000720261229", "50", olejTo, "-10", babuni, "-3");
+        String request = "{\"noteId\":\"" + issue + "\",\"receiptDocumentId\":\"" + document + "\"}";
+        send(owner, post(url(to, "/confirmations")), request).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("DIFFERENCE"))
+                .andExpect(jsonPath("$.lines[0].received").value(10))
+                .andExpect(jsonPath("$.lines[1].received").value(0))
+                .andExpect(jsonPath("$.lines[2].itm8").value(babuni.itm8()))
+                .andExpect(jsonPath("$.lines[2].received").value(3));
+
+        String overdue = issue("1", null, "2");
+        jdbc.update("update transfer_notes set approved_at = now() - interval '20 days' where id = ?::uuid", overdue);
+        String receipt = JsonPath.read(body(send(owner, post(url(to, "/confirmations")), "{\"noteId\":\"" + overdue
+                + "\",\"description\":\"Przyjęta w listopadzie\"}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("RECEIVED"))
+                .andExpect(jsonPath("$.lines[1].received").value(2))), "$.receipts[0].id");
+        read(to, "/" + receipt).andExpect(jsonPath("$.lines[1].itm8").isEmpty())
+                .andExpect(jsonPath("$.lines[1].readName").value("SZYNKA WIEJSKA KG"));
+        assertThat(pdf(to, "/" + receipt + "/export/pdf")).contains("SZYNKA WIEJSKA KG", "Nie ma w kartotece");
+        assertThat(export(to, receipt, "xlsx")).startsWith("PK");
+    }
+
+    /** „Usuń z listy”: nikt nie liczy ani nie dostaje przypomnień, a przywrócona czeka jak wcześniej. */
+    @Test
+    void managerRemovesWaitingNoteFromListAndRestoresIt() throws Exception {
+        String issue = issue("10", "4", null);
+        String request = "{\"noteId\":\"" + issue + "\"}";
+        send(worker("{\"TRANSFERS\":\"EDIT\"}"), post(url(to, "/dismissals")), request)
+                .andExpect(status().isForbidden());
+        send(owner, post(url(from, "/dismissals")), request).andExpect(status().isConflict());
+        send(owner, post(url(to, "/dismissals")), request).andExpect(status().isOk())
+                .andExpect(jsonPath("$.dismissal.by").isNotEmpty());
+        send(owner, post(url(to, "/dismissals")), request).andExpect(status().isOk());
+        read(to, "/counts").andExpect(jsonPath("$", hasSize(0)));
+        read(to, "/board/counts").andExpect(jsonPath("$.toCount").value(0));
+        board(to).andExpect(jsonPath("$.incoming[0].dismissal").isNotEmpty());
+        board(from).andExpect(jsonPath("$.outgoing[0].dismissal").isNotEmpty());
+        reminders.remind(Instant.now().plus(Duration.ofHours(49)));
+        assertThat(reminded(issue)).isEmpty();
+        send(owner, post(url(to, "/counts")), count(issue, "[" + typed(olej, "10") + "]", "[]"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.detail").value(containsString("przywróć")));
+
+        send(owner, delete(url(to, "/dismissals") + "?noteId=" + issue), "{}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.dismissal").isEmpty());
+        read(to, "/counts").andExpect(jsonPath("$", hasSize(1)));
+        countAll(owner, issue, "10", "4");
+        send(owner, post(url(to, "/dismissals")), request).andExpect(status().isConflict());
+    }
+
     /** MM sprzed kontroli ilości: bez liczenia i przypomnień, zamyka ją kierownik. */
     @Test
     void overdueNoteNeedsNoCount() throws Exception {
@@ -815,7 +895,16 @@ class TransferReceiptIntegrationTests {
 
     /** Oficjalny EAN-13 z dobrą cyfrą kontrolną. */
     private static String ean() {
-        String digits = "590" + "%09d".formatted(ThreadLocalRandom.current().nextLong(1_000_000_000L));
+        return ean("590");
+    }
+
+    /** Kod wagi albo sklepu. */
+    private static String storeEan() {
+        return ean("240");
+    }
+
+    private static String ean(String prefix) {
+        String digits = prefix + "%09d".formatted(ThreadLocalRandom.current().nextLong(1_000_000_000L));
         int sum = 0;
         for (int i = 0; i < 12; i++) {
             sum += (digits.charAt(i) - '0') * (i % 2 == 0 ? 1 : 3);

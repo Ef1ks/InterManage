@@ -605,6 +605,28 @@ public class StaffTimeService {
             LocalDateTime since) {
     }
 
+    /** Jak {@link #onDuty}, ale ze wszystkimi pracownikami, także bez konta (Aktualnie w pracy). */
+    @Transactional(readOnly = true)
+    public List<TeamDuty> teamOnDuty(UUID storeId) {
+        Duty duty = duty(storeId);
+        if (duty.working() == null) {
+            return List.of();
+        }
+        Map<UUID, StaffEmployee> employees = new HashMap<>();
+        duty.nowShift().values().forEach(entry -> employees.put(entry.getEmployee().getId(), entry.getEmployee()));
+        duty.inside().forEach((id, pair) -> employees.putIfAbsent(id, pair.inPunch().getEmployee()));
+        return employees.values().stream().map(employee -> {
+            StaffScheduleEntry entry = duty.nowShift().get(employee.getId());
+            Pair pair = duty.inside().get(employee.getId());
+            return new TeamDuty(employee, entry == null ? null : entry.getStart(),
+                    entry == null ? null : entry.getEnd(), pair == null ? null : pair.in());
+        }).toList();
+    }
+
+    /** {@code since} = odbite wejście (puste = ma zmianę, ale jeszcze się nie odbił). */
+    public record TeamDuty(StaffEmployee employee, LocalTime start, LocalTime end, LocalDateTime since) {
+    }
+
     /** Stan sklepu w tej chwili: zmiany bez nieobecności, kto ma zmianę teraz, kto jest w środku. */
     private record Duty(LocalDateTime now, List<StaffScheduleEntry> working,
             Map<UUID, StaffScheduleEntry> nowShift, Map<UUID, Pair> inside) {

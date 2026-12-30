@@ -73,6 +73,8 @@ import { StoresPage } from '@/features/settings/StoresPage'
 import { SchedulePage } from '@/features/staff-schedule/SchedulePage'
 import { TimePage } from '@/features/staff-time/TimePage'
 import { StaffPage } from '@/features/staff/StaffPage'
+import { TEAM_PATH } from '@/features/staff-team/api'
+import { TeamNowPage } from '@/features/staff-team/TeamNowPage'
 import { StaffRecordsPage } from '@/features/staff-records/StaffRecordsPage'
 import { SuppliersPage } from '@/features/suppliers/SuppliersPage'
 import { TOOL_ROUTES } from '@/features/tools/categories'
@@ -395,6 +397,7 @@ const routes: RouteObject[] = [
         ),
       },
       { path: '/czat', element: <ChatPage /> },
+      { path: TEAM_PATH, element: <TeamNowPage /> },
       {
         path: '/zgloszenia',
         element: (
