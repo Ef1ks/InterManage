@@ -9,7 +9,6 @@ import {
   useCanEditTransferNotes,
   useTransferNoteActions,
 } from '@/features/assistant/transfer-notes-api'
-import { useCurrentUser } from '@/features/auth/api'
 import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
 import { cn } from '@/lib/utils'
 
@@ -30,7 +29,6 @@ const total = (note: TransferNote, line: TransferNoteLine) =>
 export function ReceiptDraft({ storeId, note }: { storeId: string; note: TransferNote }) {
   const canEdit = useCanEditTransferNotes()
   const administers = useAdministersStore()
-  const me = useCurrentUser()
   const { approve, existingDialog, cancel, enter } = useTransferNoteActions(storeId)
   const [copies, setCopies] = useTransferCopies()
   const [editing, setEditing] = useState(false)
@@ -38,7 +36,6 @@ export function ReceiptDraft({ storeId, note }: { storeId: string; note: Transfe
   // Towar, który nie przyszedł, nie musi mieć artykułu w tym sklepie: nic z nim nie wejdzie do Mercalys.
   const unknown = lines.filter((line) => !line.itm8 && line.quantity !== 0)
   const entering = lines.filter((line) => line.itm8 && line.quantity)
-  const ownCount = !administers && note.countedById === me.id
 
   return (
     <>
@@ -86,11 +83,6 @@ export function ReceiptDraft({ storeId, note }: { storeId: string; note: Transfe
       </div>
       {canEdit && (
         <div className="grid gap-3 border-t bg-card px-4 py-3 sm:px-5">
-          {ownCount && (
-            <p className="text-sm font-medium">
-              Tę MM przyjmuje na komputerze inna osoba niż ta, która ją przeliczyła.
-            </p>
-          )}
           {unknown.length > 0 && (
             <p className="text-sm font-medium text-red-800 dark:text-red-300">
               Wybierz artykuł z kartoteki tego sklepu: {positions(unknown.length)}.
@@ -126,16 +118,14 @@ export function ReceiptDraft({ storeId, note }: { storeId: string; note: Transfe
                   Wprowadzone ręcznie
                 </Button>
               )}
-              {!ownCount && (
-                <Button
-                  loading={approve.isPending}
-                  disabled={unknown.length > 0 || cancel.isPending || enter.isPending}
-                  onClick={() => approve.mutate({ id: note.id, copies: Number(copies) })}
-                >
-                  <PackageCheckIcon data-icon="inline-start" />
-                  Przyjmij MM
-                </Button>
-              )}
+              <Button
+                loading={approve.isPending}
+                disabled={unknown.length > 0 || cancel.isPending || enter.isPending}
+                onClick={() => approve.mutate({ id: note.id, copies: Number(copies) })}
+              >
+                <PackageCheckIcon data-icon="inline-start" />
+                Przyjmij MM
+              </Button>
               {existingDialog}
             </div>
           </div>
@@ -185,6 +175,12 @@ function ReceiptLine({
               .filter(Boolean)
               .join(' · ')}
           </span>
+          {line.itm8 && line.source !== 'ADDED' && line.readName && line.readName !== line.name && (
+            <span className="mt-0.5 block text-xs wrap-anywhere text-muted-foreground">
+              Na MM: {line.readName}
+              {line.sourceEan && line.sourceEan !== line.ean && ` · EAN ${line.sourceEan}`}
+            </span>
+          )}
           {line.countNote && (
             <span className="mt-1 flex items-start gap-1 text-xs font-medium">
               <MessageSquareTextIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />

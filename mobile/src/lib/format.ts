@@ -63,6 +63,12 @@ export function addDays(iso: string, days: number) {
 
 export const withoutLeadingZeros = (code: string | null | undefined) => code?.replace(/^0+/, '') ?? ''
 
+/** Oficjalny EAN jest wszędzie tym samym towarem, a kody wagi i sklepu (od 2) w każdym sklepie innym. */
+export function isOfficialEan(ean: string | null | undefined) {
+  const code = withoutLeadingZeros(ean?.trim())
+  return /^\d{8,}$/.test(code) && !(code.length >= 12 && code.startsWith('2'))
+}
+
 /** Marża % od sprzedaży brutto, jak w aplikacji. */
 export function marginPercent(salePriceGross: number | null, purchaseNet: number | null, vatPercent: number | null) {
   if (salePriceGross == null || purchaseNet == null || vatPercent == null || salePriceGross <= 0) return null

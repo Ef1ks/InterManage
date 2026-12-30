@@ -35,6 +35,7 @@ export function inStore(me: Me, storeId: string | null): Me {
     permissions,
     roleName: me.storeRoles?.[store.id] ?? me.roleName,
     canAssignTasks: me.owner || (me.taskAssignStores ?? []).includes(store.id),
+    seesTeam: (me.teamStores ?? []).includes(store.id),
   }
 }
 

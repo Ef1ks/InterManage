@@ -1,5 +1,6 @@
 package com.intermanage.backend;
 
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -506,7 +507,36 @@ class SupplierGratisIntegrationTests {
                 .andExpect(jsonPath("$.months[1].total.lossCoverPercent").value(0))
                 .andExpect(jsonPath("$.months[1].regions[0].figures.liquidationValue").value(60))
                 .andExpect(jsonPath("$.summary.total.liquidationValue").value(60))
-                .andExpect(jsonPath("$.summary.total.lossCoverPercent").value(50));
+                .andExpect(jsonPath("$.summary.total.lossCoverPercent").value(50))
+                // Rejon 01 za cały okres: od kogo i ile, dostawcy od największej wartości, z dokumentami.
+                .andExpect(jsonPath("$.summary.regions[0].suppliers.length()").value(2))
+                .andExpect(jsonPath("$.summary.regions[0].suppliers[0].supplierId").value(honey))
+                .andExpect(jsonPath("$.summary.regions[0].suppliers[0].code").value("214"))
+                .andExpect(jsonPath("$.summary.regions[0].suppliers[0].tradeValue").value(99.99))
+                .andExpect(jsonPath("$.summary.regions[0].suppliers[0].lossValue").value(0))
+                .andExpect(jsonPath("$.summary.regions[0].suppliers[0].documents.length()").value(1))
+                .andExpect(jsonPath("$.summary.regions[0].suppliers[0].documents[0].documentNumber").value(transfer))
+                .andExpect(jsonPath("$.summary.regions[0].suppliers[0].documents[0].kind").value("TRADE"))
+                .andExpect(jsonPath("$.summary.regions[0].suppliers[1].name").value("SCAPR POLSKA SP.Z.O.O."))
+                .andExpect(jsonPath("$.summary.regions[0].suppliers[1].lossValue").value(30))
+                .andExpect(jsonPath("$.months[0].regions[0].suppliers.length()").value(1))
+                .andExpect(jsonPath("$.months[0].regions[0].suppliers[0].code").value("538"));
+
+        // Sklepy obok siebie: te same sumy co w Razem raportu sklepu; sklep bez dokumentów ma zera.
+        String emptyStore = createStore(owner, storeNumber());
+        String own = "$.stores[?(@.storeId == '" + storeId + "')]";
+        String empty = "$.stores[?(@.storeId == '" + emptyStore + "')]";
+        mvc.perform(get(report + "/stores").param("from", "2026-09").param("to", "2026-10").cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(own + ".documentCount").value(2))
+                .andExpect(jsonPath(own + ".figures.tradeValue").value(149.99))
+                .andExpect(jsonPath(own + ".figures.lossValue").value(30.0))
+                .andExpect(jsonPath(own + ".figures.liquidationValue").value(60.0))
+                .andExpect(jsonPath(own + ".figures.lossCoverPercent").value(50.0))
+                .andExpect(jsonPath(empty + ".documentCount").value(0))
+                .andExpect(jsonPath(empty + ".figures.lossCoverPercent").value(hasItem(nullValue())));
+        mvc.perform(get(report + "/stores").param("from", "2025-12").param("to", "2026-01").cookie(owner))
+                .andExpect(status().isBadRequest());
 
         // Jeden miesiąc: bez podsumowania. Cofnięty gratis znika z raportu.
         mvc.perform(delete(documentsUrl(storeId, "/ppp/" + lossesId + "/gratis")).cookie(owner).with(csrf()))

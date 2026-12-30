@@ -6,6 +6,7 @@ import java.util.UUID;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 /** Pracownik bez konta w aplikacji: samo imię i nazwisko, bez loginu i e-maila. */
@@ -13,5 +14,7 @@ public record CreatePlainEmployeeRequest(
         @NotBlank(message = "Podaj imię i nazwisko")
         @Size(max = 100, message = "Maksymalnie 100 znaków") String displayName,
         @NotNull(message = "Wybierz stanowisko") UUID positionId,
-        @NotNull @Size(max = 50, message = "Maksymalnie 50 godzin pracy") List<@Valid ShiftRequest> shifts) {
+        @NotNull @Size(max = 50, message = "Maksymalnie 50 godzin pracy") List<@Valid ShiftRequest> shifts,
+        @Pattern(regexp = "^\\s*$|^(?=(?:\\D*\\d){6})[0-9+()\\-. ]+$", message = "Podaj poprawny numer telefonu")
+        @Size(max = 30, message = "Maksymalnie 30 znaków") String phone) {
 }

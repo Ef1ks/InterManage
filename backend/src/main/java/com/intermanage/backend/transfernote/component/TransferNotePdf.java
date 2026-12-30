@@ -130,7 +130,8 @@ public class TransferNotePdf {
         for (int i = 0; i < lines.size(); i++) {
             Line line = lines.get(i);
             Phrase article = new Phrase(Objects.toString(line.name(), "Bez nazwy"), font(regular, 9.5f));
-            article.add(new Phrase("\nITM8 " + line.itm8(), muted(7.5f)));
+            article.add(new Phrase(line.itm8().isEmpty() ? "\nNie ma w kartotece" : "\nITM8 " + line.itm8(),
+                    muted(7.5f)));
             PdfBarcodes.addEan(article, canvas, line.ean());
             table.addCell(body(new Phrase(String.valueOf(i + 1), muted(9)), Element.ALIGN_RIGHT));
             table.addCell(body(article, Element.ALIGN_LEFT));

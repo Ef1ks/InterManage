@@ -30,6 +30,50 @@ export type Me = {
   storeRoles?: Record<string, string>
   /** Sklepy, w których konto zleca zadania. */
   taskAssignStores?: string[]
+  /** Sklepy, w których konto widzi liderów i „Aktualnie w pracy” (od zastępcy kierownika w górę). */
+  teamStores?: string[]
+  /** To samo dla wybranego sklepu (liczone w telefonie). */
+  seesTeam?: boolean
+}
+
+/** PRESENT = odbita karta, EXPECTED = ma zmianę i nie odbił karty, ABSENT = nie ma go teraz. */
+export type TeamState = 'PRESENT' | 'EXPECTED' | 'ABSENT'
+
+export type TeamPerson = {
+  employeeId: string
+  /** Konto do rozmowy w czacie; puste = bez konta. */
+  userId: string | null
+  name: string
+  avatarUrl: string | null
+  position: string
+  phone: string | null
+  state: TeamState
+  /** Godziny tylko z dostępem do Czasu pracy. */
+  start: string | null
+  end: string | null
+  since: string | null
+  /** Numer sklepu osoby, która przyszła na zmianę z innego sklepu firmy. */
+  otherStore: string | null
+}
+
+export type TeamDepartment = {
+  id: string
+  name: string
+  depth: number
+  /** Lider jest na ekranie głównym od razu, pozostali po kliknięciu. */
+  onDashboard: boolean
+  leader: TeamPerson | null
+  deputy: TeamPerson | null
+  people: TeamPerson[]
+}
+
+/** Zespół sklepu w tej chwili, działami w kolejności drzewa zespołu (TeamNowResponse). */
+export type TeamNow = {
+  at: string
+  hours: boolean
+  canSetLeaders: boolean
+  pendingOffers: number
+  departments: TeamDepartment[]
 }
 
 export type MobileLogin = { token: string; me: Me }
@@ -779,14 +823,7 @@ export type ChatLogoChange = { conversation: ChatConversation; previousLogoId: s
 
 /** Karta PLU ze zdjęcia etykiety (`/stores/{id}/plu-cards`). */
 export type PluCardStatus =
-  | 'TO_CONFIRM'
-  | 'WAITING'
-  | 'RUNNING'
-  | 'FAILED'
-  | 'LABELS'
-  | 'DONE'
-  | 'LABELS_FAILED'
-  | 'CANCELLED'
+  'TO_CONFIRM' | 'WAITING' | 'RUNNING' | 'FAILED' | 'LABELS' | 'DONE' | 'LABELS_FAILED' | 'CANCELLED'
 
 export type PluProductType = 'CHEESE' | 'COLD_CUT' | 'OTHER'
 

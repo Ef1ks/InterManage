@@ -57,6 +57,7 @@ public class TransferNoteController {
     private static final String EDIT = "hasAuthority('TRANSFERS:EDIT') and " + Access.STORE;
 
     private static final String EXPLAIN = "Różnicę bez poprawki zamknąć";
+    private static final String DISMISS = "MM usunąć z listy i przywrócić";
     private static final String ENTER = "MM wprowadzoną ręcznie potwierdzić";
 
     private final TransferNoteService service;
@@ -84,18 +85,13 @@ public class TransferNoteController {
         this.unassigned = unassigned;
     }
 
-    /** Osoba, która przyjmuje MM na komputerze; magazynier nie widzi ilości, które ma policzyć. */
-    private static boolean office(AppUserPrincipal principal) {
-        return principal.isOwner() || principal.has("TRANSFERS:EDIT");
-    }
-
     // --- panel ---
 
     /** MM przychodzące i wydane oraz niedokończone szkice. */
     @GetMapping("/board")
     @PreAuthorize(VIEW)
-    public TransferBoard board(@PathVariable UUID storeId, @AuthenticationPrincipal AppUserPrincipal principal) {
-        return boards.board(storeId, office(principal));
+    public TransferBoard board(@PathVariable UUID storeId) {
+        return boards.board(storeId);
     }
 
     /** Liczniki w menu. */
@@ -109,9 +105,8 @@ public class TransferNoteController {
     @GetMapping("/movement")
     @PreAuthorize(VIEW)
     public TransferMovement movement(@PathVariable UUID storeId, @RequestParam(required = false) UUID noteId,
-            @RequestParam(required = false) UUID documentId, @RequestParam(required = false) UUID receiptId,
-            @AuthenticationPrincipal AppUserPrincipal principal) {
-        return boards.movement(storeId, noteId, documentId, receiptId, office(principal));
+            @RequestParam(required = false) UUID documentId, @RequestParam(required = false) UUID receiptId) {
+        return boards.movement(storeId, noteId, documentId, receiptId);
     }
 
     /** Gotowa MM dla wskazanego sklepu: pliki, makro i od razu do przeliczenia w drugim sklepie. */
@@ -125,7 +120,7 @@ public class TransferNoteController {
 
     // --- „Przyjęcie MM” ---
 
-    /** MM do przeliczenia w tym sklepie, bez ilości. */
+    /** MM do przeliczenia w tym sklepie. */
     @GetMapping("/counts")
     @PreAuthorize(VIEW)
     public List<TransferCount.Task> tasks(@PathVariable UUID storeId) {
@@ -139,7 +134,7 @@ public class TransferNoteController {
         return counts.sheet(storeId, noteId, documentId);
     }
 
-    /** Magazynier zatwierdza, ile naprawdę przyszło; wystarcza podgląd, bo do Mercalys wprowadza to inna osoba. */
+    /** Magazynier zatwierdza, ile naprawdę przyszło; wystarcza podgląd, bo do Mercalys wprowadza to osoba z edycją MM. */
     @PostMapping("/counts")
     @PreAuthorize(VIEW)
     public TransferCount.Result count(@PathVariable UUID storeId, @Valid @RequestBody TransferCount.Submit request,
@@ -196,8 +191,8 @@ public class TransferNoteController {
     @GetMapping("/report")
     @PreAuthorize(VIEW)
     public List<TransferMovement> report(@PathVariable UUID storeId, @RequestParam LocalDate from,
-            @RequestParam LocalDate to, @AuthenticationPrincipal AppUserPrincipal principal) {
-        return reports.report(storeId, from, to, office(principal));
+            @RequestParam LocalDate to) {
+        return reports.report(storeId, from, to);
     }
 
     @GetMapping("/report/unresolved-count")
@@ -210,17 +205,15 @@ public class TransferNoteController {
     @PreAuthorize(VIEW)
     public ResponseEntity<byte[]> reportPdf(@PathVariable UUID storeId, @RequestParam LocalDate from,
             @RequestParam LocalDate to, @RequestParam(required = false) TransferReportService.Direction direction,
-            @RequestParam(defaultValue = "false") boolean differences,
-            @AuthenticationPrincipal AppUserPrincipal principal) {
-        return pdf(reports.print(storeId, from, to, direction, differences, office(principal)));
+            @RequestParam(defaultValue = "false") boolean differences) {
+        return pdf(reports.print(storeId, from, to, direction, differences));
     }
 
     @GetMapping("/movement/pdf")
     @PreAuthorize(VIEW)
     public ResponseEntity<byte[]> movementPdf(@PathVariable UUID storeId, @RequestParam(required = false) UUID noteId,
-            @RequestParam(required = false) UUID documentId, @RequestParam(required = false) UUID receiptId,
-            @AuthenticationPrincipal AppUserPrincipal principal) {
-        return pdf(reports.print(storeId, noteId, documentId, receiptId, office(principal)));
+            @RequestParam(required = false) UUID documentId, @RequestParam(required = false) UUID receiptId) {
+        return pdf(reports.print(storeId, noteId, documentId, receiptId));
     }
 
     private static ResponseEntity<byte[]> pdf(TransferReportService.ExportFile file) {
@@ -255,6 +248,24 @@ public class TransferNoteController {
             @AuthenticationPrincipal AppUserPrincipal principal) {
         requireManager(principal, ENTER);
         return manual.confirm(storeId, request, principal.getId());
+    }
+
+    /** „Usuń z listy”: MM, której ten sklep nie musi już liczyć. */
+    @PostMapping("/dismissals")
+    @PreAuthorize(EDIT)
+    public TransferMovement dismissMovement(@PathVariable UUID storeId,
+            @Valid @RequestBody TransferNoteRequests.Source request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        requireManager(principal, DISMISS);
+        return manual.dismiss(storeId, request.noteId(), request.documentId(), true, principal.getId());
+    }
+
+    @DeleteMapping("/dismissals")
+    @PreAuthorize(EDIT)
+    public TransferMovement restoreMovement(@PathVariable UUID storeId, @RequestParam(required = false) UUID noteId,
+            @RequestParam(required = false) UUID documentId, @AuthenticationPrincipal AppUserPrincipal principal) {
+        requireManager(principal, DISMISS);
+        return manual.dismiss(storeId, noteId, documentId, false, principal.getId());
     }
 
     @PostMapping("/{id}/entered")

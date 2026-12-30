@@ -43,6 +43,8 @@ public record MeResponse(
         List<UUID> taskAssignStores,
         /** Sklepy z włączoną mapą sklepu i datami ważności (włącza właściciel). */
         List<UUID> shelfMapStores,
+        /** Sklepy, w których konto widzi liderów działów i Aktualnie w pracy (zastępca kierownika i wyżej). */
+        List<UUID> teamStores,
         /** Pasek i licznik nowych wersji programów z „Do pobrania” (Moje konto, domyślnie wyłączone). */
         boolean downloadNotifications) {
 }

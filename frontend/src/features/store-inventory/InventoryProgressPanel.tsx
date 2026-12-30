@@ -42,7 +42,7 @@ function pathTo(groups: InventoryProgressGroup[], code: string) {
 const LEVELS = ['Rejony', 'Rodziny', 'Podrodziny']
 
 /**
- * Ile sklepu jest policzone: koło z całego sklepu i paski nomenklatur. Klik w pasek wchodzi poziom niżej, a z podrodziny
+ * Ile sklepu jest policzone: koło z liczby artykułów, koło z sumy ilości i paski nomenklatur. Klik w pasek wchodzi poziom niżej, a z podrodziny
  * do jej artykułów w Różnicach. Poziom jest w adresie (`dzial`), więc „wstecz” wraca wyżej.
  */
 export function InventoryProgressPanel({
@@ -68,7 +68,7 @@ export function InventoryProgressPanel({
       </Card>
     )
   }
-  const { all, onStock, negative, groups } = progress.data
+  const { all, quantity, groups } = progress.data
   if (all.total === 0) return null
 
   const path = pathTo(groups, params.get('dzial') ?? '')
@@ -96,24 +96,25 @@ export function InventoryProgressPanel({
   return (
     <Card className="gap-6 p-5">
       <div className="flex flex-wrap items-center justify-center gap-x-10 gap-y-5 sm:justify-start">
-        <Ring part={all} />
-        <dl className="grid min-w-56 flex-1 gap-4 sm:max-w-md">
-          <Line label="Na stanie" part={onStock} />
-          <Line label="Na minusie" part={negative} />
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-4">
-            <div>
-              <dt className="text-sm text-muted-foreground">Zostało do policzenia</dt>
-              <dd className="text-2xl font-semibold tracking-tight tabular-nums">
-                {countFormat.format(all.total - all.counted)}
-              </dd>
-            </div>
-            {all.counted < all.total && (
-              <Button variant="outline" onClick={() => showUncounted()}>
-                Pokaż niepoliczone
-              </Button>
-            )}
-          </div>
-        </dl>
+        <Ring title="Artykuły" hint="ze stanem innym niż 0" part={all} />
+        <Ring
+          title="Suma ilości"
+          hint="stan po odjęciu minusów"
+          part={{ counted: Math.round(quantity.counted), total: Math.round(quantity.stock) }}
+        />
+        <div className="grid justify-items-center gap-3 sm:justify-items-start">
+          <dl>
+            <dt className="text-sm text-muted-foreground">Artykuły do policzenia</dt>
+            <dd className="text-2xl font-semibold tracking-tight tabular-nums">
+              {countFormat.format(all.total - all.counted)}
+            </dd>
+          </dl>
+          {all.counted < all.total && (
+            <Button variant="outline" onClick={() => showUncounted()}>
+              Pokaż niepoliczone
+            </Button>
+          )}
+        </div>
       </div>
 
       <section className="grid gap-3 border-t pt-5" aria-label="Postęp nomenklatur">
@@ -169,56 +170,40 @@ export function InventoryProgressPanel({
 const RADIUS = 52
 const LENGTH = 2 * Math.PI * RADIUS
 
-function Ring({ part }: { part: InventoryProgressPart }) {
+/** Suma policzonych ilości bywa większa od stanu: koło jest wtedy pełne, a procent większy niż 100. */
+function Ring({ title, hint, part }: { title: string; hint: string; part: InventoryProgressPart }) {
+  const filled = part.total > 0 ? Math.min(Math.max(share(part), 0), 1) : 0
+  const value = part.total > 0 ? percent(part, 1) : '–'
   return (
-    <div
-      role="img"
-      aria-label={`Policzono ${percent(part, 1)} artykułów sklepu: ${ofTotal(part)}`}
-      className="relative size-52 shrink-0"
-    >
-      <svg viewBox="0 0 120 120" className="size-full -rotate-90" aria-hidden>
-        <circle cx="60" cy="60" r={RADIUS} fill="none" strokeWidth="11" className="stroke-border" />
-        {part.counted > 0 && (
-          <circle
-            cx="60"
-            cy="60"
-            r={RADIUS}
-            fill="none"
-            strokeWidth="11"
-            strokeLinecap="round"
-            strokeDasharray={LENGTH}
-            strokeDashoffset={LENGTH * (1 - share(part))}
-            className="stroke-success transition-[stroke-dashoffset] duration-500 ease-snappy motion-reduce:transition-none"
-          />
-        )}
-      </svg>
-      <div className="absolute inset-0 grid place-content-center text-center" aria-hidden>
-        <span className="text-4xl font-semibold tracking-tight">{percent(part, 1)}</span>
-        <span className="text-sm text-muted-foreground">policzone</span>
-        <span className="text-xs text-muted-foreground tabular-nums">{ofTotal(part)}</span>
-      </div>
-    </div>
-  )
-}
-
-function Line({ label, part }: { label: string; part: InventoryProgressPart }) {
-  return (
-    <div className="grid gap-1.5">
-      <div className="flex items-baseline justify-between gap-3">
-        <dt className="font-medium">{label}</dt>
-        <dd className="text-sm tabular-nums">
-          {part.total === 0 ? (
-            <span className="text-muted-foreground">brak artykułów</span>
-          ) : (
-            <>
-              <span className="text-muted-foreground">{ofTotal(part)}</span>{' '}
-              <span className="font-semibold">{percent(part)}</span>
-            </>
+    <figure className="grid shrink-0 justify-items-center gap-3">
+      <figcaption className="text-center">
+        <span className="block font-medium">{title}</span>
+        <span className="block text-xs text-muted-foreground">{hint}</span>
+      </figcaption>
+      <div role="img" aria-label={`${title}: policzono ${value}, ${ofTotal(part)}`} className="relative size-52">
+        <svg viewBox="0 0 120 120" className="size-full -rotate-90" aria-hidden>
+          <circle cx="60" cy="60" r={RADIUS} fill="none" strokeWidth="11" className="stroke-border" />
+          {filled > 0 && (
+            <circle
+              cx="60"
+              cy="60"
+              r={RADIUS}
+              fill="none"
+              strokeWidth="11"
+              strokeLinecap="round"
+              strokeDasharray={LENGTH}
+              strokeDashoffset={LENGTH * (1 - filled)}
+              className="stroke-success transition-[stroke-dashoffset] duration-500 ease-snappy motion-reduce:transition-none"
+            />
           )}
-        </dd>
+        </svg>
+        <div className="absolute inset-0 grid place-content-center text-center" aria-hidden>
+          <span className="text-4xl font-semibold tracking-tight">{value}</span>
+          <span className="text-sm text-muted-foreground">policzone</span>
+          <span className="text-xs text-muted-foreground tabular-nums">{ofTotal(part)}</span>
+        </div>
       </div>
-      <Track part={part} />
-    </div>
+    </figure>
   )
 }
 

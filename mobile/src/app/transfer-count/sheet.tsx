@@ -13,7 +13,7 @@ import { Button, ErrorState, Loading, Muted } from '@/components/ui'
 import { ApiError } from '@/lib/api'
 import type { ArticleCandidate } from '@/lib/assistant-tasks'
 import { useAuth } from '@/lib/auth'
-import { date, withoutLeadingZeros } from '@/lib/format'
+import { date, isOfficialEan, quantity as quantityText, withoutLeadingZeros } from '@/lib/format'
 import { useTheme } from '@/lib/theme'
 import { useCountDraft, type CountExtra } from '@/lib/transfer-count-draft'
 import {
@@ -102,11 +102,16 @@ function CountForm({ storeId, id, sheet }: { storeId: string; id: CountId; sheet
   if (!draft) return <Loading />
 
   const typed = (item: CountItem) => (draft.quantities[item.key] ?? '').trim()
-  const empty = items.filter((item) => !typed(item) || parseQuantity(typed(item)) === 0)
+  // Puste pole przyjmuje ilość z dokumentu; brak towaru wpisuje się jako 0.
+  const arrived = (item: CountItem) => (typed(item) ? parseQuantity(typed(item)) : item.issued)
+  const empty = items.filter((item) => !typed(item)).length
+  const different = items
+    .filter((item) => arrived(item) !== item.issued)
+    .map((item) => ({ item, arrived: arrived(item) ?? 0 }))
   const wrong = items.filter((item) => typed(item) && parseQuantity(typed(item)) === null).length
   const missing = draft.extras.filter(({ quantity }) => !parseQuantity(quantity)).length
   const ready = wrong + missing === 0
-  const total = items.length + draft.extras.length
+  const changes = different.length + draft.extras.length
 
   const onCode = (scanned: string) => {
     const code = withoutLeadingZeros(scanned)
@@ -122,9 +127,11 @@ function CountForm({ storeId, id, sheet }: { storeId: string; id: CountId; sheet
 
   const addExtra = (article: ArticleCandidate) => {
     setAdding(false)
+    // Kod od 2 może być na MM innym towarem niż w tym sklepie, więc musi się zgadzać też nazwa.
     const known = items.find(
-      ({ ean, codes }) =>
+      ({ ean, codes, name }) =>
         article.ean !== null &&
+        (isOfficialEan(article.ean) || plain(name ?? '') === plain(article.name ?? '')) &&
         (withoutLeadingZeros(ean) === withoutLeadingZeros(article.ean) ||
           codes.some((one) => withoutLeadingZeros(one) === withoutLeadingZeros(article.ean))),
     )
@@ -151,7 +158,7 @@ function CountForm({ storeId, id, sheet }: { storeId: string; id: CountId; sheet
       {
         lines: items.map((item) => ({
           key: item.key,
-          quantity: parseQuantity(typed(item)),
+          quantity: arrived(item),
           note: draft.notes[item.key]?.trim() || undefined,
         })),
         extras: draft.extras.map(({ article, quantity }) => ({
@@ -167,7 +174,7 @@ function CountForm({ storeId, id, sheet }: { storeId: string; id: CountId; sheet
           showSnack(
             confirmed
               ? `Potwierdzone. ${task.fromStore} zobaczy, że ilości są te same.`
-              : 'MM przyjęta. Teraz ktoś inny zatwierdzi ją na komputerze.',
+              : 'MM przyjęta. Teraz trzeba ją zatwierdzić na komputerze.',
           )
         },
         onError: () => setChecking(false),
@@ -227,7 +234,8 @@ function CountForm({ storeId, id, sheet }: { storeId: string; id: CountId; sheet
             ) : null}
             <Muted style={styles.intro}>
               {date(task.date)} · {task.number}
-              {'\n'}Wpisz, ile naprawdę przyszło. Puste pole znaczy, że towaru nie ma.
+              {'\n'}Wpisz tylko to, co przyszło inaczej niż na dokumencie. Puste pole przyjmie ilość z dokumentu, a gdy
+              towaru nie ma, wpisz 0.
             </Muted>
           </View>
         }
@@ -281,10 +289,12 @@ function CountForm({ storeId, id, sheet }: { storeId: string; id: CountId; sheet
             ? `Popraw ilości: ${wrong}`
             : missing > 0
               ? 'Wpisz ilość towaru spoza listy'
-              : `Z ilością: ${total - empty.length} z ${total}`}
+              : changes > 0
+                ? `Inaczej niż na dokumencie: ${changes}`
+                : positions(items.length)}
         </Text>
         <View style={{ minWidth: 130 }}>
-          <Button title="Dalej" disabled={!ready} onPress={check} />
+          <Button title={ready && changes === 0 ? 'Wszystko się zgadza' : 'Dalej'} disabled={!ready} onPress={check} />
         </View>
       </View>
 
@@ -304,9 +314,9 @@ function CountForm({ storeId, id, sheet }: { storeId: string; id: CountId; sheet
       />
       <FullSheet visible={checking} title="Sprawdź przed zatwierdzeniem" onClose={() => setChecking(false)}>
         <CheckView
+          different={different}
           empty={empty}
           busy={submit.isPending}
-          total={total}
           onBack={() => setChecking(false)}
           onConfirm={save}
         />
@@ -340,7 +350,7 @@ const CountRow = memo(function CountRow({
   return (
     <View style={[styles.row, { borderColor: t.border }]}>
       <View style={styles.line}>
-        <ItemName item={item} />
+        <ItemName item={item} issued={item.issued} />
         {note === undefined ? (
           <Pressable
             onPress={() => onNote(item.key, '')}
@@ -359,7 +369,7 @@ const CountRow = memo(function CountRow({
           selectTextOnFocus
           keyboardType="decimal-pad"
           returnKeyType="done"
-          placeholder={item.unit ?? undefined}
+          placeholder={quantityText(item.issued)}
           placeholderTextColor={t.mutedText}
           accessibilityLabel={`Ile przyszło: ${name}`}
           style={[
@@ -388,7 +398,13 @@ const CountRow = memo(function CountRow({
 })
 
 /** Marka jest wyraźna: przy mięsie to jego rodzaj. */
-function ItemName({ item }: { item: Pick<CountItem, 'name' | 'brand' | 'ean'> }) {
+function ItemName({
+  item,
+  issued,
+}: {
+  item: Pick<CountItem, 'name' | 'brand' | 'ean'> & { unit?: string | null }
+  issued?: number
+}) {
   const t = useTheme()
   return (
     <View style={{ flex: 1, gap: 2 }}>
@@ -397,6 +413,14 @@ function ItemName({ item }: { item: Pick<CountItem, 'name' | 'brand' | 'ean'> })
       </Text>
       {item.brand ? <Text style={{ color: t.text, fontSize: 14, lineHeight: 19 }}>{item.brand}</Text> : null}
       {item.ean ? <Muted style={styles.numbers}>EAN {item.ean}</Muted> : null}
+      {issued === undefined ? null : (
+        <Text style={[styles.numbers, { color: t.text, fontSize: 15, lineHeight: 20 }]}>
+          Na dokumencie:{' '}
+          <Text style={{ fontWeight: '700' }}>
+            {quantityText(issued)} {item.unit}
+          </Text>
+        </Text>
+      )}
     </View>
   )
 }
@@ -442,16 +466,16 @@ function ExtraRow({
   )
 }
 
-/** Ostatnie spojrzenie: czego nie ma w dostawie, bo te pozycje zapiszą się z zerem. */
+/** Ostatnie spojrzenie: co przyszło inaczej niż na dokumencie i ile pozycji przyjmie ilość z dokumentu. */
 function CheckView({
+  different,
   empty,
-  total,
   busy,
   onBack,
   onConfirm,
 }: {
-  empty: CountItem[]
-  total: number
+  different: { item: CountItem; arrived: number }[]
+  empty: number
   busy: boolean
   onBack: () => void
   onConfirm: () => void
@@ -462,22 +486,27 @@ function CheckView({
     <>
       <FlatList
         style={{ flex: 1 }}
-        data={empty}
-        keyExtractor={(item) => item.key}
-        renderItem={({ item }) => (
+        data={different}
+        keyExtractor={({ item }) => item.key}
+        renderItem={({ item: { item, arrived } }) => (
           <View style={[styles.row, { borderColor: t.border }]}>
-            <ItemName item={item} />
+            <ItemName item={item} issued={item.issued} />
+            <Text style={[styles.numbers, { color: t.text, fontSize: 16, fontWeight: '700' }]}>
+              Przyszło: {quantityText(arrived)}
+            </Text>
           </View>
         )}
         ListHeaderComponent={
           <View style={{ gap: 6, paddingBottom: 8 }}>
             <Text style={{ color: t.text, fontSize: 20, lineHeight: 26, fontWeight: '700' }}>
-              {empty.length > 0 ? `Nie przyszło: ${positions(empty.length)}` : 'Wszystko ma wpisaną ilość'}
+              {different.length > 0
+                ? `Inaczej niż na dokumencie: ${positions(different.length)}`
+                : 'Zgadza się z dokumentem'}
             </Text>
             <Text style={{ color: t.text, fontSize: 15, lineHeight: 21 }}>
-              {empty.length > 0
-                ? 'Te pozycje zapiszą się z ilością 0. Sprawdź, czy na pewno ich nie ma.'
-                : `Zatwierdzasz ${positions(total)}. Po zatwierdzeniu ilości może zmienić tylko biuro.`}
+              {empty > 0
+                ? `Z ilością z dokumentu zapisze się bez wpisywania: ${positions(empty)}. Zatwierdź tylko wtedy, gdy ten towar naprawdę przyszedł.`
+                : 'Każda pozycja ma wpisaną ilość. Po zatwierdzeniu może ją zmienić tylko biuro.'}
             </Text>
           </View>
         }

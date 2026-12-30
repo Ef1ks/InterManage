@@ -64,7 +64,7 @@ class GratisReportPdfTests {
     private static Tile tile(YearMonth from, YearMonth to, String label, int regions) {
         List<Region> rows = IntStream.range(0, regions)
                 .mapToObj(i -> new Region(String.format("%02d", i + 1), "REJON NUMER " + (i + 1) + " ŚWIEŻE",
-                        figures()))
+                        figures(), List.of()))
                 .toList();
         return new Tile(from, to, label, regions, rows, figures());
     }

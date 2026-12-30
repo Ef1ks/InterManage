@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { positions } from '@/features/assistant/transfer-notes'
-import { formatDocumentDate } from '@/features/documents/format'
+import { formatDocumentDate, formatQuantity } from '@/features/documents/format'
 import { ApiError } from '@/lib/api'
 import { matchesSearch } from '@/lib/search'
 import { cn } from '@/lib/utils'
@@ -25,7 +25,7 @@ type Props = {
   onOpenChange: (open: boolean) => void
 }
 
-/** „Przyjęcie MM” na komputerze: to samo liczenie co w telefonie magazyniera, bez ilości z wydania. */
+/** „Przyjęcie MM” na komputerze: to samo liczenie co w telefonie magazyniera, z ilością z dokumentu obok. */
 export function CountDialog({ storeId, movement, open, onOpenChange }: Props) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -110,7 +110,10 @@ function CountForm({
   const visible = items.filter((item) =>
     matchesSearch([item.name, item.brand, item.ean, ...item.codes], deferredQuery.trim()),
   )
-  const empty = items.filter((item) => !typed(item) || parseQuantity(typed(item)) === 0)
+  /** Puste pole przyjmuje ilość z dokumentu; brak towaru wpisuje się jako 0. */
+  const arrived = (item: CountItem) => (typed(item) ? parseQuantity(typed(item)) : item.issued)
+  const empty = items.filter((item) => !typed(item))
+  const different = items.filter((item) => arrived(item) !== item.issued)
   const wrong =
     items.filter((item) => typed(item) && parseQuantity(typed(item)) === null).length +
     draft.extras.filter((extra) => !parseQuantity(extra.quantity)).length
@@ -155,7 +158,7 @@ function CountForm({
       {
         lines: items.map((item) => ({
           key: item.key,
-          quantity: parseQuantity(typed(item)),
+          quantity: arrived(item),
           note: draft.notes[item.key]?.trim() || undefined,
         })),
         extras: draft.extras.map((extra) => ({ code: extra.code, quantity: parseQuantity(extra.quantity) ?? 0 })),
@@ -166,7 +169,7 @@ function CountForm({
           toast.success(confirmed ? 'Potwierdzono wcześniejsze ilości' : 'MM przyjęta', {
             description: confirmed
               ? `${task.fromStore} zobaczy, że po ponownym przeliczeniu ilości są te same.`
-              : 'Teraz ktoś inny kliknie „Przyjmij MM” na komputerze.',
+              : 'Teraz trzeba kliknąć „Przyjmij MM” na komputerze.',
           })
           onClose()
         },
@@ -182,22 +185,28 @@ function CountForm({
     return (
       <>
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
-          {empty.length > 0 ? (
-            <>
-              <h3 className="font-medium">Tego nie ma w dostawie: {positions(empty.length)}</h3>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Te pozycje zapiszą się z ilością 0. Sprawdź, czy na pewno nie przyszły.
-              </p>
-              <ul className="mt-3 divide-y rounded-lg border bg-background dark:bg-input/20">
-                {empty.map((item) => (
-                  <li key={item.key} className="px-3 py-2">
-                    <ItemName item={item} />
-                  </li>
-                ))}
-              </ul>
-            </>
-          ) : (
-            <p className="font-medium">Wszystkie pozycje mają ilość. Zatwierdzić przyjęcie?</p>
+          <h3 className="font-medium">
+            {different.length > 0
+              ? `Inaczej niż na dokumencie: ${positions(different.length)}`
+              : 'Zgadza się z dokumentem'}
+          </h3>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {empty.length > 0
+              ? `Z ilością z dokumentu zapisze się bez wpisywania: ${positions(empty.length)}. Zatwierdź tylko wtedy, gdy ten towar naprawdę przyszedł.`
+              : 'Każda pozycja ma wpisaną ilość.'}
+          </p>
+          {different.length > 0 && (
+            <ul className="mt-3 divide-y rounded-lg border bg-background dark:bg-input/20">
+              {different.map((item) => (
+                <li key={item.key} className="flex items-center gap-3 px-3 py-2">
+                  <ItemName item={item} />
+                  <p className="shrink-0 text-right text-sm tabular-nums">
+                    <span className="block text-muted-foreground">Dokument: {formatQuantity(item.issued)}</span>
+                    <span className="block font-semibold">Przyszło: {formatQuantity(arrived(item) ?? 0)}</span>
+                  </p>
+                </li>
+              ))}
+            </ul>
           )}
         </div>
         <div className="flex flex-wrap justify-end gap-2 border-t bg-card px-4 py-3 sm:px-5">
@@ -220,7 +229,10 @@ function CountForm({
             <strong>Przelicz jeszcze raz:</strong> {task.reason}
           </p>
         )}
-        <p className="text-sm">Wpisz, ile naprawdę przyszło. Puste pole znaczy, że towaru nie ma.</p>
+        <p className="text-sm">
+          Wpisz tylko to, co przyszło inaczej niż na dokumencie. Puste pole przyjmie ilość z dokumentu, a gdy towaru nie
+          ma, wpisz 0.
+        </p>
         <SearchInput
           inputRef={searchRef}
           autoFocus
@@ -238,7 +250,7 @@ function CountForm({
             return (
               <li key={item.key} className="grid gap-2 px-3 py-2.5">
                 <div className="flex items-center gap-3">
-                  <ItemName item={item} />
+                  <ItemName item={item} issued />
                   <Button
                     variant="ghost"
                     size="icon"
@@ -255,7 +267,7 @@ function CountForm({
                     aria-invalid={invalid ? true : undefined}
                     inputMode="decimal"
                     autoComplete="off"
-                    placeholder={item.unit ?? undefined}
+                    placeholder={formatQuantity(item.issued)}
                     value={value}
                     onFocus={(event) => event.currentTarget.select()}
                     onChange={(event) => setQuantity(item, event.target.value)}
@@ -322,23 +334,33 @@ function CountForm({
         <p className="text-sm tabular-nums">
           {wrong > 0
             ? `Popraw ilości: ${wrong}`
-            : `Z ilością: ${items.length - empty.length + draft.extras.length} z ${items.length + draft.extras.length}`}
+            : different.length + draft.extras.length > 0
+              ? `Inaczej niż na dokumencie: ${different.length + draft.extras.length}`
+              : positions(items.length)}
         </p>
         <Button size="lg" disabled={wrong > 0} onClick={check}>
-          Dalej
+          {wrong + different.length + draft.extras.length > 0 ? 'Dalej' : 'Wszystko się zgadza'}
         </Button>
       </div>
     </>
   )
 }
 
-function ItemName({ item }: { item: CountItem }) {
+function ItemName({ item, issued = false }: { item: CountItem; issued?: boolean }) {
   return (
     <div className="min-w-0 flex-1">
       <p className="font-medium wrap-anywhere">{item.name ?? 'Artykuł bez nazwy'}</p>
       <p className="text-xs text-muted-foreground tabular-nums">
         {[item.brand, item.ean && `EAN ${item.ean}`].filter(Boolean).join(' · ')}
       </p>
+      {issued && (
+        <p className="text-sm tabular-nums">
+          Na dokumencie:{' '}
+          <strong>
+            {formatQuantity(item.issued)} {item.unit}
+          </strong>
+        </p>
+      )}
     </div>
   )
 }

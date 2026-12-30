@@ -6,7 +6,7 @@ import type { ArticleCandidate } from './assistant-tasks'
 /** Towar spoza MM, który też przyszedł. */
 export type CountExtra = { article: ArticleCandidate; quantity: string }
 
-/** Wpisane przez magazyniera, a jeszcze niezatwierdzone. Puste pole znaczy, że towaru nie ma. */
+/** Wpisane przez magazyniera, a jeszcze niezatwierdzone. Puste pole przyjmuje ilość z dokumentu. */
 export type CountDraft = {
   quantities: Record<string, string>
   notes: Record<string, string>

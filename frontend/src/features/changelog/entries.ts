@@ -31,9 +31,123 @@ export type Release = {
 
 export const CHANGELOG: Release[] = [
   {
-    date: '2026-12-29',
-    title: 'MM między sklepami pod kontrolą',
+    date: '2026-12-30',
+    title: 'Szybsze przyjęcie MM',
     changes: [
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'MM między sklepami',
+        text: 'Osoba, która przeliczyła towar, może sama kliknąć „Przyjmij MM”. Nie trzeba się przelogowywać.',
+      },
+      {
+        kind: 'fixed',
+        area: 'RetiloDo',
+        topic: 'Wersja 1.53',
+        text: 'Zmiana cen w nowym oknie Mercalys nie zatrzymuje się już na komunikacie „Art.w promocji nie będą uwzględnione”. RetiloDo sam go zamyka i idzie dalej.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Inwentaryzacja',
+        text: 'Postęp liczenia pokazuje jedną wspólną liczbę artykułów, bez podziału na stan na plusie i na minusie. Drugie koło obok pokazuje sumę ilości: ile policzono z całego stanu sklepu, od którego odjęte są stany na minusie.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'MM między sklepami',
+        text: 'Czekającą MM, której nie trzeba już liczyć, Aderon sklepu i właściciel usuwają przyciskiem „Usuń z listy”. W Mercalys nic się nie zmienia, a MM można przywrócić.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'MM między sklepami',
+        text: 'Przy liczeniu widać ilość z dokumentu. Gdy przyszło wszystko, klikasz „Wszystko się zgadza”. Puste pole przyjmuje ilość z dokumentu, a gdy towaru nie ma, trzeba wpisać 0.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja mobilna',
+        topic: 'Przyjęcie MM',
+        text: 'Przy liczeniu widać ilość z dokumentu. Gdy przyszło wszystko, klikasz „Wszystko się zgadza”. Puste pole przyjmuje ilość z dokumentu, a gdy towaru nie ma, trzeba wpisać 0.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'MM między sklepami',
+        text: 'Kod wagi z innego sklepu nie wskaże już po cichu innego towaru. Gdy nazwa się różni, wybierasz artykuł z kartoteki, a pod nim widać nazwę z drugiego sklepu.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja mobilna',
+        topic: 'Przyjęcie MM',
+        text: 'Towar spoza listy można dodać także wtedy, gdy jego kod wagi ma na MM inny produkt.',
+      },
+    ],
+  },
+  {
+    date: '2026-12-29',
+    title: 'Drzewo zespołu i MM między sklepami pod kontrolą',
+    changes: [
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Pracownicy',
+        text: 'Nowa zakładka „Drzewo zespołu”: przeciągasz działy i stanowiska, żeby pokazać, kto nad kim jest w sklepie, i ustawiasz lidera oraz zastępcę każdego działu. Zmianę cofniesz przyciskiem „Cofnij”.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Pracownicy',
+        text: 'Schemat działów i stanowisk można przesłać do sklepu zaprzyjaźnionego, w całości albo jedną gałąź. Kierownik drugiego sklepu przyjmuje go albo odrzuca. Osoby i telefony nie są wysyłane.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Pulpit',
+        text: 'Liderzy działów: od razu widać, kto z nich jest w pracy, można do niego napisać albo zadzwonić. Kliknięcie w lidera otwiera „Aktualnie w pracy” na jego dziale. Panel widzą Zastępca kierownika i wyżej.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Pracownicy',
+        text: 'Pracownik może mieć wpisany telefon, także bez konta w aplikacji.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Pulpit',
+        text: 'Największe działy zniknęły z panelu „Dzisiaj”. Są w raporcie „Sprzedaż dzisiaj”.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja mobilna',
+        topic: 'Ekran główny',
+        text: 'Liderzy działów z informacją, kto jest teraz w pracy, z wiadomością i dzwonieniem jednym dotknięciem. Lider otwiera ekran „Aktualnie w pracy” na swoim dziale.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja mobilna',
+        topic: 'Ekran główny',
+        text: 'Największe działy są teraz na osobnym ekranie, który otwierasz z karty „Dzisiaj”.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Przyjęte gratisy',
+        text: 'Kto ma kilka sklepów, widzi najpierw tabelę sklepów: gratisy za ekspozycję, za straty, straty sklepu i jaki % strat jest zrekompensowany. Kliknięcie w sklep otwiera jego raport.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Przyjęte gratisy',
+        text: 'Kliknięcie w rejon pokazuje, od którego dostawcy ile przyszło za ekspozycję i za straty, a kliknięcie w dostawcę jego gratisy z odnośnikiem do dokumentu.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Raport protokołów',
+        text: '„Rozliczenie strat dostawców” jest na początku zwinięte. Rozwiniesz je kliknięciem.',
+      },
       {
         kind: 'added',
         area: 'Aplikacja',

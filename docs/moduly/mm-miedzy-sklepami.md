@@ -1,6 +1,6 @@
 # MM między sklepami
 
-Towar wydany z jednego sklepu i przeliczony w drugim, bez podglądu ilości po drodze. Backend: moduł `transfernote` (V316, V327, V335, V336), front `features/transfers`, telefon `app/transfer-count` i `app/transfers.tsx`, oba kolektory. Ustalenia z użytkownikiem z 29.12.2026.
+Towar wydany z jednego sklepu i przeliczony w drugim. Backend: moduł `transfernote` (V316, V327, V335, V336, V339), front `features/transfers`, telefon `app/transfer-count` i `app/transfers.tsx`, oba kolektory. Ustalenia z użytkownikiem z 29.12.2026, zmienione 30.12.2026.
 
 ## Zasady
 
@@ -8,8 +8,9 @@ Towar wydany z jednego sklepu i przeliczony w drugim, bez podglądu ilości po d
 - **Tylko ten sam NIP** (`SameCompany`). Zamówienie garmażu dla sklepu z innym NIP-em zostaje przy pliku, z napisem „Inny NIP: potrzebna faktura”.
 - **Drugi sklep widzi MM od razu po utworzeniu**, nie po makrze. Nieudane makro widzi i ponawia sklep wydający.
 - **Wydanie na plus, przyjęcie na minus.** Osoba zawsze wpisuje zwykłe ilości, znak ustawia program.
-- **Liczący nie zna wydanych ilości.** Do zakończenia przyjęcia serwer oddaje osobie bez EDIT puste `issued`, także w PDF-ach i raporcie; pilnuje tego `TransferReceiptIntegrationTests`.
-- **Przeliczył ktoś inny niż przyjmuje na komputerze**, a kto wydał MM, ten jej nie liczy. Wyjątek: kierownik (Aderon) i właściciel.
+- **Liczący widzi ilość z dokumentu** (od 30.12.2026; wcześniej była ukryta). `CountItem.issued`, a `issued` w panelu, raporcie i PDF-ach nie jest już przed nikim ukryte.
+- **ITM8 jest w każdym sklepie inne, a kody od 2 (waga, sklep) znaczą w każdym inny towar.** `TransferOwnArticles` bierze artykuł bez pytania po oficjalnym EAN-ie, a przy kodzie od 2 tylko z tymi samymi słowami w nazwie (`TransferArticles.matchOther`); inaczej biuro wybiera artykuł przy „Przyjmij MM”. Na szkicu przyjęcia pod naszą nazwą jest „Na MM: …” z nazwą drugiego sklepu. Przyjęcie bez liczenia łączy z dokumentem według tej samej zasady, a nierozpoznany towar zostaje bez `itm8` (tylko `readName` i `source_*`), nigdy z ITM8 drugiego sklepu.
+- **Kto przeliczył, może też przyjąć na komputerze** (od 30.12.2026, potrzebna edycja MM; wcześniej musiała to być inna osoba). Kto wydał MM, ten jej nie liczy. Wyjątek: kierownik (Aderon) i właściciel.
 
 ## Przebieg
 
@@ -24,13 +25,15 @@ Towar wydany z jednego sklepu i przeliczony w drugim, bez podglądu ilości po d
 | `WITHDRAWN` | Wycofana | nic |
 | `UNISSUED` | Przyjęta bez wydania | MM zrobiona w Mercalys poza kontrolą |
 
-- **Liczenie:** wszystkie artykuły (nazwa, marka, EAN; przy mięsie marka to jego rodzaj), puste pole = 0, przed zatwierdzeniem lista pustych. Można wpisać więcej, niż wydano (sprawdza biuro), dodać towar spoza listy i uwagę do pozycji. `counted_quantity` zostaje, a `quantity` to ilość po poprawce na komputerze (kto i kiedy: `changed_by`, `changed_at`).
+- **Liczenie:** wszystkie artykuły (nazwa, marka, EAN; przy mięsie marka to jego rodzaj), obok ilość z dokumentu. Puste pole = ilość z dokumentu, brak towaru wpisuje się jako 0. Bez zmian przycisk to „Wszystko się zgadza”, ze zmianami „Dalej”; przed zatwierdzeniem lista różnic i liczba pozycji bez wpisu. Ilość z dokumentu wysyła ekran: `null` w `POST /counts` nadal znaczy 0, bo tak zapisuje brak starsza aplikacja mobilna. Można wpisać więcej, niż wydano (sprawdza biuro), dodać towar spoza listy i uwagę do pozycji. `counted_quantity` zostaje, a `quantity` to ilość po poprawce na komputerze (kto i kiedy: `changed_by`, `changed_at`).
 - **Różnice** sklep wydający dostaje dopiero, gdy przyjęcie weszło do Mercalys. Brak = minus u wydającego (wydano 10, przyszło 8 → −2), nadwyżka = plus. „Wprowadź poprawki” robi MM z samymi różnicami (`POST /differences`), po niej oba sklepy mają zero różnic i widać ją przy MM jako „Poprawka sklepu”.
 - **„Nie zgadzam się”** (`POST /disputes`, tabela `transfer_disputes`) wymaga opisu. Ponowne liczenie potwierdza ilości (`CONFIRMED`) albo tworzy poprawkę przyjęcia (`CORRECTED`), a jej linie to zmiany ze znakiem.
 - **Wycofanie:** do przeliczenia tylko cała MM („Wycofaj całą MM”, `TransferNoteResponse.withdrawal`), pojedyncze ilości dopiero po zakończeniu.
 - **„Wyjaśnione”** (różnica zostaje bez dokumentu) może wpisać tylko kierownik i właściciel.
 
 ## Bez makra i poza programem
+
+- **„Usuń z listy”** (`POST /dismissals`, przywrócenie `DELETE`, tabela `transfer_dismissals`): czekająca MM, której nie trzeba już liczyć, np. dawno wprowadzona. W Mercalys nic się nie zmienia, znika z liczenia, liczników i przypomnień, a wydający widzi, kto ją usunął. W panelu jest 30 dni w grupie „Usunięte z listy”, potem przywraca się ją z Raportu MM.
 
 Tylko kierownik (Aderon) i właściciel. Wszystko da się cofnąć, a w MM zostaje, kto i kiedy.
 

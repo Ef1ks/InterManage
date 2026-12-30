@@ -31,11 +31,14 @@ type EmployeeForm = {
   positionId: string
   shifts: StaffShift[]
   extraPositionIds: string[]
+  phone: string
 }
 
 type Mode = 'plain' | 'invite' | 'existing'
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+/** Jak na serwerze: co najmniej 6 cyfr, poza nimi tylko znaki używane w numerach. */
+const PHONE_PATTERN = /^\s*$|^(?=(?:\D*\d){6})[0-9+()\-. ]+$/
 const MODES: { value: Mode; label: string }[] = [
   { value: 'plain', label: 'Bez konta' },
   { value: 'invite', label: 'Nowe konto' },
@@ -136,6 +139,7 @@ function EmployeeFormBody({
       positionId: employee?.positionId ?? '',
       shifts: employee?.shifts ?? [],
       extraPositionIds: employee?.extraPositionIds ?? [],
+      phone: employee?.phone ?? '',
     },
   })
 
@@ -170,7 +174,9 @@ function EmployeeFormBody({
   }))
 
   const onError = (error: unknown) =>
-    setFormError(applyServerErrors(error, setError, ['displayName', 'email', 'username', 'userId', 'positionId']))
+    setFormError(
+      applyServerErrors(error, setError, ['displayName', 'email', 'username', 'userId', 'positionId', 'phone']),
+    )
 
   const onSubmit = handleSubmit((values) => {
     setFormError(null)
@@ -187,6 +193,7 @@ function EmployeeFormBody({
             extraPositionIds: values.extraPositionIds.filter((id) =>
               extraOptions.some((option) => option.value === id),
             ),
+            phone: values.phone.trim(),
           },
         },
         {
@@ -199,7 +206,7 @@ function EmployeeFormBody({
       )
     } else if (withoutAccount) {
       createWithoutAccount.mutate(
-        { displayName: values.displayName, positionId: chosenPosition, shifts },
+        { displayName: values.displayName, positionId: chosenPosition, shifts, phone: values.phone.trim() },
         {
           onSuccess: (created) => {
             toast.success(`${created.displayName} jest już na liście pracowników`)
@@ -384,6 +391,24 @@ function EmployeeFormBody({
                   message: 'Login: 3-50 znaków, litery, cyfry, kropka, myślnik lub podkreślnik',
                 },
                 onChange: () => setLoginEdited(true),
+              })}
+            />
+          )}
+          {(employee || withoutAccount) && (
+            <TextField
+              label="Telefon (opcjonalnie)"
+              type="tel"
+              inputMode="tel"
+              autoComplete="off"
+              hint={
+                withoutAccount
+                  ? 'Do dzwonienia z pulpitu i z „Aktualnie w pracy”.'
+                  : 'Do dzwonienia z pulpitu i z „Aktualnie w pracy”. Bez numeru używamy telefonu z profilu w czacie.'
+              }
+              error={errors.phone?.message}
+              {...register('phone', {
+                pattern: { value: PHONE_PATTERN, message: 'Podaj numer, np. 600 100 200' },
+                maxLength: { value: 30, message: 'Maksymalnie 30 znaków' },
               })}
             />
           )}

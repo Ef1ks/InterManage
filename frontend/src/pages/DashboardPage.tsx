@@ -8,6 +8,7 @@ import { PresenceCard } from '@/features/dashboard/PresenceCard'
 import { TodayCard } from '@/features/dashboard/TodayCard'
 import { StoreResultsPanel } from '@/features/dashboard/StoreResultsPanel'
 import { OtherStoresCard } from '@/features/store-results/StoreGoalMini'
+import { LeadersCard } from '@/features/staff-team/LeadersCard'
 import { useCurrentStore } from '@/features/stores/current-store'
 import { TasksPanel } from '@/features/tasks/TasksPanel'
 import { TOOL_ROUTES, isTool, usePermissionCategories } from '@/features/tools/categories'
@@ -27,7 +28,13 @@ export function DashboardPage() {
     <>
       <PageHeader title={`Witaj, ${me.displayName}`} description={`Rola: ${me.roleName}`} />
 
-      {store && showResults ? <TodayCard key={store.id} storeId={store.id} /> : null}
+      {/* Obok siebie, a gdy sklep nie ma sprzedaży w trakcie dnia albo konto nie widzi liderów, jeden panel na całość. */}
+      {store && (showResults || me.seesTeam) ? (
+        <div className="mb-4 flex flex-col gap-4 empty:hidden lg:flex-row lg:items-start lg:*:min-w-0 lg:*:flex-1">
+          {showResults ? <TodayCard key={`today-${store.id}`} storeId={store.id} /> : null}
+          {me.seesTeam ? <LeadersCard key={`team-${store.id}`} storeId={store.id} /> : null}
+        </div>
+      ) : null}
 
       {/* Najważniejsze informacje sklepu, dokładane stopniowo: wyniki (uprawnienie Pełny pulpit) na 2/3 szerokości,
           obok obecność i sprawy do reakcji. Bez wyników kafelki stoją obok siebie. */}

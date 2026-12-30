@@ -174,6 +174,8 @@ export type TransferMovement = {
   toStore: string
   status: MovementStatus
   /** Sprzed kontroli ilości: nie trzeba jej liczyć. */
+  /** Sklep przyjmujący usunął czekającą MM z listy. */
+  dismissal?: { by: string | null; at: string } | null
   legacy: boolean
   issue: { status: 'WAITING' | 'RUNNING' | 'DONE' | 'FAILED'; failure: string | null } | null
   count: { by: string | null; at: string } | null
@@ -216,6 +218,8 @@ export type CountItem = {
   unit: string | null
   /** Wszystkie kody artykułu: szukanie i aparat. */
   codes: string[]
+  /** Ilość na dokumencie. */
+  issued: number
 }
 
 export type CountSheet = { task: CountTask; items: CountItem[] }

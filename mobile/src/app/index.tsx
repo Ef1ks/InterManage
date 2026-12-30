@@ -6,6 +6,7 @@ import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, V
 import { KeyboardScreen } from '@/components/KeyboardScreen'
 import { ArrowRightIcon } from '@/components/icons'
 import { useDockInset } from '@/components/FloatingDock'
+import { LeadersCard } from '@/components/LeadersCard'
 import { MyScheduleCard } from '@/components/MyScheduleCard'
 import { SearchField } from '@/components/SearchField'
 import { StoreResultsCard } from '@/components/StoreResultsCard'
@@ -69,6 +70,7 @@ export default function HomeScreen() {
       <MyScheduleCard storeNumber={store?.number} />
     </>
   )
+  const leaders = store && me.seesTeam ? <LeadersCard key={store.id} storeId={store.id} /> : null
   const refreshControl = <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={t.mutedText} />
 
   if (!canSeeArticles) {
@@ -78,6 +80,7 @@ export default function HomeScreen() {
         refreshControl={refreshControl}
       >
         <ToolsGrid />
+        {leaders}
         {today}
         <EmptyState title="Brak dostępu do artykułów">
           Twoja rola nie ma dostępu do Magazynu ani raportów sprzedaży. Poproś właściciela o uprawnienie.
@@ -127,6 +130,7 @@ export default function HomeScreen() {
         </View>
 
         <ToolsGrid />
+        {leaders}
         {store && (me.owner || me.permissions.DASHBOARD) ? <TodayCard storeId={store.id} /> : null}
         {today}
         {store && (me.owner || me.permissions.DASHBOARD) ? (

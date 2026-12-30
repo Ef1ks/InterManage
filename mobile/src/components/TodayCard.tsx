@@ -1,14 +1,17 @@
-import { StyleSheet, Text, View } from 'react-native'
+import { router } from 'expo-router'
+import { Pressable, StyleSheet, Text, View } from 'react-native'
 
+import { ChevronRightIcon } from '@/components/icons'
 import { Card, Muted } from '@/components/ui'
-import { money, nomenclatureName, percent, quantity, shortDate, timeOf, zloty } from '@/lib/format'
+import { money, percent, quantity, shortDate, timeOf, zloty } from '@/lib/format'
 import { useTodayPanel } from '@/lib/queries'
 import { useTheme } from '@/lib/theme'
 import type { TodayPanel } from '@/lib/types'
 
 /**
  * Sprzedaż trwającego dnia, jak panel „Dzisiaj” na pulpicie w przeglądarce: obrót, klienci i koszyk z kas wobec tych
- * samych godzin tydzień temu i największe działy. Sklep, który nie pobiera sprzedaży w trakcie dnia, karty nie ma.
+ * samych godzin tydzień temu (największe działy są
+ * głębiej, w „Sprzedaż dzisiaj”). Sklep, który nie pobiera sprzedaży w trakcie dnia, karty nie ma.
  */
 export function TodayCard({ storeId }: { storeId: string }) {
   const t = useTheme()
@@ -27,7 +30,16 @@ export function TodayCard({ storeId }: { storeId: string }) {
       ) : (
         <Muted style={styles.note}>Obrót pojawi się po pierwszym dzisiejszym pobraniu z programu kasowego.</Muted>
       )}
-      {data.departments.length > 0 ? <Departments data={data} /> : null}
+      {data.departments.length > 0 ? (
+        <Pressable
+          onPress={() => router.push('/reports/today')}
+          accessibilityRole="link"
+          style={({ pressed }) => [styles.more, { borderColor: t.border, opacity: pressed ? 0.6 : 1 }]}
+        >
+          <Text style={[styles.name, { color: t.text }]}>Największe działy</Text>
+          <ChevronRightIcon color={t.mutedText} size={20} />
+        </Pressable>
+      ) : null}
     </Card>
   )
 }
@@ -77,32 +89,6 @@ function Figure({ label, value }: { label: string; value: string }) {
   )
 }
 
-function Departments({ data }: { data: TodayPanel }) {
-  const t = useTheme()
-  const largest = Math.max(1, ...data.departments.map((row) => row.gross))
-  return (
-    <View style={[styles.departments, { borderColor: t.border }]}>
-      <Muted>Największe działy{data.departmentsAt ? ` · stan na ${data.departmentsAt.slice(11, 16)}` : ''}</Muted>
-      {data.departments.map((row) => (
-        <View key={row.code} style={{ gap: 5 }}>
-          <View style={styles.row}>
-            <Text style={[styles.name, { color: t.text }]} numberOfLines={1}>
-              {row.name ? nomenclatureName(row.name) : 'Bez nomenklatury'}
-            </Text>
-            <Text style={[styles.value, { color: t.text }]}>{zloty(row.gross)}</Text>
-          </View>
-          <View style={[styles.track, { backgroundColor: t.muted }]}>
-            <View style={[styles.bar, { backgroundColor: t.chartNow, width: `${(row.gross / largest) * 100}%` }]} />
-          </View>
-          <Muted style={{ fontSize: 12 }}>
-            {percent(row.share)} obrotu{row.previousShare != null ? `, tydzień temu ${percent(row.previousShare)}` : ''}
-          </Muted>
-        </View>
-      ))}
-    </View>
-  )
-}
-
 const styles = StyleSheet.create({
   card: { gap: 16 },
   title: { fontSize: 17, fontWeight: '700' },
@@ -112,9 +98,14 @@ const styles = StyleSheet.create({
   pill: { borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3 },
   pillText: { fontSize: 14, fontWeight: '700' },
   figure: { fontSize: 18, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  departments: { gap: 12, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 14 },
+  more: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 44,
+    marginBottom: -10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 6,
+  },
   name: { flex: 1, fontSize: 15 },
-  value: { fontSize: 15, fontWeight: '600', fontVariant: ['tabular-nums'] },
-  track: { height: 6, borderRadius: 3, overflow: 'hidden' },
-  bar: { height: 6, borderRadius: 3 },
 })

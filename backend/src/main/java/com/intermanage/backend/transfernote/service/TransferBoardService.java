@@ -47,11 +47,11 @@ public class TransferBoardService {
         this.transaction = transaction;
     }
 
-    public TransferBoard board(UUID storeId, boolean office) {
+    public TransferBoard board(UUID storeId) {
         return transaction.execute(status -> {
             LocalDate today = LocalDate.now(StoreTime.ZONE);
             LocalDate finished = today.minusDays(FINISHED_DAYS);
-            List<TransferMovement> incoming = new ArrayList<>(waiting(storeId));
+            List<TransferMovement> incoming = new ArrayList<>(waiting(storeId, finished));
             List<TransferMovement> outgoing = new ArrayList<>();
             for (TransferMovement movement : recent(storeId, today)) {
                 if (closed(movement) && movement.date().isBefore(finished)) {
@@ -65,18 +65,21 @@ public class TransferBoardService {
             }
             List<TransferNoteResponse> drafts = notes.findDrafts(storeId, TransferNoteService.daysAgo(DRAFT_DAYS))
                     .stream().map(service::response).filter(draft -> !draft.lines().isEmpty()).toList();
-            return new TransferBoard(incoming.stream().map(movement -> movement.seenBy(storeId, office)).toList(),
-                    outgoing, drafts);
+            return new TransferBoard(incoming, outgoing, drafts);
         });
     }
 
     private static boolean closed(TransferMovement movement) {
-        return FINISHED.contains(movement.status()) || movement.explanation() != null
+        return FINISHED.contains(movement.status()) || movement.explanation() != null || movement.dismissal() != null
                 || movement.status() == Status.UNISSUED;
     }
 
-    private List<TransferMovement> waiting(UUID storeId) {
-        return ledger.waiting(storeId).stream().map(TransferLedger.Movement::summary).toList();
+    /** Czekające bez względu na wiek; usunięte z listy znikają po {@value #FINISHED_DAYS} dniach. */
+    private List<TransferMovement> waiting(UUID storeId, LocalDate finished) {
+        return ledger.waiting(storeId).stream().map(TransferLedger.Movement::summary)
+                .filter(movement -> movement.dismissal() == null
+                        || !LocalDate.ofInstant(movement.dismissal().at(), StoreTime.ZONE).isBefore(finished))
+                .toList();
     }
 
     private List<TransferMovement> recent(UUID storeId, LocalDate today) {
@@ -108,16 +111,16 @@ public class TransferBoardService {
                 && movement.correctionId() == null && storeId.equals(movement.fromStoreId());
     }
 
-    public TransferMovement movement(UUID storeId, UUID noteId, UUID documentId, UUID receiptId, boolean office) {
+    public TransferMovement movement(UUID storeId, UUID noteId, UUID documentId, UUID receiptId) {
         return transaction.execute(status -> {
             TransferMovement found = ledger.find(storeId, noteId, documentId, receiptId).summary();
-            return found.withCorrections(ledger.corrections(found)).seenBy(storeId, office);
+            return found.withCorrections(ledger.corrections(found));
         });
     }
 
     /** Dla starszych wersji aplikacji mobilnej: same nagłówki czekających MM, bez artykułów i ilości. */
     public IncomingTransferNotes incoming(UUID storeId) {
         return transaction.execute(status -> new IncomingTransferNotes(ledger.toCount(storeId).stream()
-                .map(movement -> movement.summary().seenBy(storeId, false).withoutLines()).toList(), List.of(), List.of()));
+                .map(movement -> movement.summary().withoutLines()).toList(), List.of(), List.of()));
     }
 }

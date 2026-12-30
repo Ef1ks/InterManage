@@ -52,8 +52,7 @@ public class TransferReportService {
         this.transaction = transaction;
     }
 
-    /** {@code office}: osoba, która przyjmuje MM na komputerze (magazynier nie widzi ilości, które ma policzyć). */
-    public List<TransferMovement> report(UUID storeId, LocalDate from, LocalDate to, boolean office) {
+    public List<TransferMovement> report(UUID storeId, LocalDate from, LocalDate to) {
         if (to.isBefore(from)) {
             throw ApiException.badRequest("Koniec okresu jest przed początkiem");
         }
@@ -61,13 +60,13 @@ public class TransferReportService {
             throw ApiException.badRequest("Raport obejmuje najwyżej rok");
         }
         return transaction.execute(status -> ledger.between(storeId, from, to).stream()
-                .map(movement -> movement.summary().seenBy(storeId, office)).toList());
+                .map(TransferLedger.Movement::summary).toList());
     }
 
     /** MM z różnicą, której nikt nie poprawił ani nie wyjaśnił. */
     public long unresolvedCount(UUID storeId) {
         LocalDate today = LocalDate.now(StoreTime.ZONE);
-        return report(storeId, today.minusDays(ATTENTION_DAYS), today, true).stream()
+        return report(storeId, today.minusDays(ATTENTION_DAYS), today).stream()
                 .filter(TransferMovement::unresolved).count();
     }
 
@@ -79,9 +78,8 @@ public class TransferReportService {
     public record ExportFile(String fileName, byte[] content) {
     }
 
-    public ExportFile print(UUID storeId, LocalDate from, LocalDate to, Direction direction, boolean differences,
-            boolean office) {
-        List<TransferMovement> found = report(storeId, from, to, office).stream()
+    public ExportFile print(UUID storeId, LocalDate from, LocalDate to, Direction direction, boolean differences) {
+        List<TransferMovement> found = report(storeId, from, to).stream()
                 .filter(movement -> direction == null || storeId.equals(direction == Direction.ISSUED
                         ? movement.fromStoreId() : movement.toStoreId()))
                 .filter(movement -> !differences || movement.status() != Status.RECEIVED).toList();
@@ -91,9 +89,9 @@ public class TransferReportService {
                         + (differences ? " · tylko różnice" : ""), differences, found)));
     }
 
-    public ExportFile print(UUID storeId, UUID noteId, UUID documentId, UUID receiptId, boolean office) {
+    public ExportFile print(UUID storeId, UUID noteId, UUID documentId, UUID receiptId) {
         TransferMovement movement = transaction.execute(status -> ledger.find(storeId, noteId, documentId, receiptId)
-                .summary().seenBy(storeId, office));
+                .summary());
         return new ExportFile("mm-" + movement.number().replaceAll("[^A-Za-z0-9_-]+", "-") + ".pdf",
                 pdf.pdf(new TransferReportPdf.Print("Wydano i przyjęto na MM", store(storeId), false,
                         List.of(movement))));

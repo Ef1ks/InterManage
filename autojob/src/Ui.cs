@@ -1190,9 +1190,21 @@ static class UiDialog
         var buttons = docs.Where(Html.PageLoaded).SelectMany(doc => Html.ClickableElements(doc).Select(element => new Found(doc, element))).ToList();
         if (IsQuestion(docs))
             return null;
-        return buttons.FirstOrDefault(item => new[] { "Fermer", "Zamknij", "OK", "Close" }.Any(name => Ahk.Eq(Caption(item.Element), name)))
+        return buttons.FirstOrDefault(item => CloseNames.Any(name => Ahk.Eq(Caption(item.Element), name)))
             ?? (buttons.Count == 1 ? buttons[0] : null);
     }
+
+    /// <summary>Przycisk zamknięcia po napisie, tylko na stronach komunikatów nowego okna; na pytaniu i zwykłej stronie null.</summary>
+    public static Found? NamedCloseButton(List<object> docs)
+    {
+        var pages = docs.Where(doc => doc is UiNode { DialogKey: not "" }).ToList();
+        if (pages.Count == 0 || IsQuestion(pages))
+            return null;
+        return pages.Where(Html.PageLoaded).SelectMany(doc => Html.ClickableElements(doc).Select(element => new Found(doc, element)))
+            .FirstOrDefault(item => CloseNames.Any(name => Ahk.Eq(Caption(item.Element), name)));
+    }
+
+    static readonly string[] CloseNames = { "Fermer", "Zamknij", "OK", "Close" };
 
     public static bool IsQuestion(List<object> docs) =>
         new[] { "Oui", "Non", "Tak", "Nie" }.Any(name => Html.FindElements(docs, name).Count > 0);

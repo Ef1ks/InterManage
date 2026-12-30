@@ -36,11 +36,13 @@ public class AuthService {
     private final UserAvatarService avatarService;
     private final AutoLogout autoLogout;
     private final ShelfFeatureService shelfFeatures;
+    private final StoreRankCheck rankCheck;
 
     public AuthService(AppUserRepository users, PasswordEncoder passwordEncoder, ActivationService activationService,
             UserMapper userMapper, StoreService storeService, StoreSidebarService sidebarService,
             UserBackgroundService backgroundService, UserAvatarService avatarService, AutoLogout autoLogout,
-            ShelfFeatureService shelfFeatures) {
+            ShelfFeatureService shelfFeatures, StoreRankCheck rankCheck) {
+        this.rankCheck = rankCheck;
         this.shelfFeatures = shelfFeatures;
         this.users = users;
         this.passwordEncoder = passwordEncoder;
@@ -87,7 +89,8 @@ public class AuthService {
         return userMapper.toMeResponse(user, stores,
                 sidebarService.orders(stores.stream().map(StoreSummary::id).toList()), backgroundService.current(userId),
                 avatarService.current(userId), autoLogout.idleMinutes(userId),
-                shelfFeatures.enabledStores(stores.stream().map(StoreSummary::id).toList()));
+                shelfFeatures.enabledStores(stores.stream().map(StoreSummary::id).toList()),
+                rankCheck.teamStores(user, stores.stream().map(StoreSummary::id).toList()));
     }
 
     /** Zmienia własne hasło i zwraca nowy principal, dla którego trzeba wystawić nowy token. */

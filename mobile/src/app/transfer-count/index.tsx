@@ -13,7 +13,7 @@ import { useTheme } from '@/lib/theme'
 import { countKey, positions, useCountTasks, type CountTask } from '@/lib/transfer-notes'
 import { useRefresh } from '@/lib/use-refresh'
 
-/** „Przyjęcie MM”: towar z innych sklepów, który magazynier ma przeliczyć. Wydanych ilości tu nie widać. */
+/** „Przyjęcie MM”: towar z innych sklepów, który magazynier ma przeliczyć. */
 export default function TransferCountScreen() {
   const { store } = useAuth()
   const t = useTheme()
@@ -29,7 +29,9 @@ export default function TransferCountScreen() {
         renderItem={({ item }) => <TaskRow task={item} />}
         ListHeaderComponent={
           tasks.data?.length ? (
-            <Muted style={styles.intro}>Wybierz MM, z którą przyjechał towar, i wpisz, ile naprawdę przyszło.</Muted>
+            <Muted style={styles.intro}>
+              Wybierz MM, z którą przyjechał towar, i sprawdź, czy towar zgadza się z dokumentem.
+            </Muted>
           ) : undefined
         }
         ListEmptyComponent={

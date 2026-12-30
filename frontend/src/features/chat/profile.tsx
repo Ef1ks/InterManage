@@ -12,6 +12,7 @@ import { UserAvatar } from '@/components/UserAvatar'
 import { useCurrentStore } from '@/features/stores/current-store'
 import { ApiError } from '@/lib/api'
 import { applyServerErrors } from '@/lib/form-errors'
+import { telHref } from '@/lib/phone'
 import type { ChatProfile } from '@/lib/types'
 
 import { useChatActions, useChatProfile, useSaveChatProfile } from './api'
@@ -78,9 +79,6 @@ export function ProfileDialogHost() {
     </Dialog>
   )
 }
-
-/** „+48 600 100 200” → „tel:+48600100200”. */
-const telHref = (phone: string) => `tel:${phone.replace(/[^\d+]/g, '')}`
 
 function ProfileContent({ userId }: { userId: string }) {
   const storeId = useCurrentStore()?.id

@@ -27,16 +27,16 @@ const OPEN_KEY = 'intermanage.lossControlPanelsOpen'
 
 function readOpen() {
   try {
-    return window.localStorage.getItem(OPEN_KEY) !== '0'
+    return window.localStorage.getItem(OPEN_KEY) === '1'
   } catch {
-    return true
+    return false
   }
 }
 
 function saveOpen(open: boolean) {
   try {
-    if (open) window.localStorage.removeItem(OPEN_KEY)
-    else window.localStorage.setItem(OPEN_KEY, '0')
+    if (open) window.localStorage.setItem(OPEN_KEY, '1')
+    else window.localStorage.removeItem(OPEN_KEY)
   } catch {
     // Bez localStorage wybór działa do odświeżenia strony.
   }
@@ -48,7 +48,7 @@ const money = (value: number) => `${formatMoney(value)} zł`
  * Rozliczenie strat dostawców do kontroli nad tabelą: wiersz na dostawcę ze stratami jego artykułów w okresie (zakup
  * netto i sprzedaż brutto), gratisami za pokrycie strat od podpiętego dostawcy z listy dostawców (po miesiącu
  * rozliczenia: wybranym przy gratisie albo z daty dokumentu) i tym, co zostało do rozliczenia w cenach sprzedaży
- * brutto. Zwarta tabela, bo dostawców bywa kilkanaście; całość da się zwinąć (pamięta przeglądarka), a gratisy
+ * brutto. Zwarta tabela, bo dostawców bywa kilkanaście; całość jest domyślnie zwinięta (rozwinięcie pamięta przeglądarka), a gratisy
  * dostawcy rozwija klik w kwotę rozliczoną. Klik w nazwę filtruje raport do tego dostawcy.
  */
 export function ControlPanels({

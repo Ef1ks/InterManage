@@ -1,18 +1,21 @@
 package com.intermanage.backend.inventory.component;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.TreeMap;
 
 import com.intermanage.backend.inventory.component.InventoryComparison.Row;
 import com.intermanage.backend.inventory.dto.InventoryDtos.Progress;
 import com.intermanage.backend.inventory.dto.InventoryDtos.ProgressGroup;
 import com.intermanage.backend.inventory.dto.InventoryDtos.ProgressPart;
+import com.intermanage.backend.inventory.dto.InventoryDtos.ProgressQuantity;
 
 /**
  * Ile artykułów ze stanem na plusie albo na minusie jest już policzonych: cały sklep, a w nim rejony, rodziny
- * i podrodziny. Artykuł ze stanem 0 nie wchodzi, także policzony.
+ * i podrodziny. Artykuł ze stanem 0 nie wchodzi, także policzony. Osobno suma ilości z całego sklepu.
  */
 public final class InventoryProgress {
 
@@ -24,9 +27,15 @@ public final class InventoryProgress {
 
     public static Progress of(List<Row> rows, Map<String, String> names) {
         List<Row> stocked = rows.stream().filter(row -> row.stock().signum() != 0).toList();
-        return new Progress(part(stocked), part(stocked.stream().filter(row -> row.stock().signum() > 0).toList()),
-                part(stocked.stream().filter(row -> row.stock().signum() < 0).toList()),
-                groups(stocked, REGION, names));
+        return new Progress(part(stocked), quantity(rows), groups(stocked, REGION, names));
+    }
+
+    /** Stany na minusie zmniejszają sumę. Policzone są wszystkie ilości, także artykułów ze stanem 0. */
+    private static ProgressQuantity quantity(List<Row> rows) {
+        return new ProgressQuantity(
+                InventoryComparison.plain(rows.stream().map(Row::counted).filter(Objects::nonNull)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add)),
+                InventoryComparison.plain(rows.stream().map(Row::stock).reduce(BigDecimal.ZERO, BigDecimal::add)));
     }
 
     private static ProgressPart part(List<Row> rows) {

@@ -23,8 +23,9 @@ Strona `/inwentaryzacja` (menu Magazyn i dane, od 2026-12-27, V329): trwająca i
 
 ## Postęp i zmiana ilości (V337, 2026-12-29)
 
-- **Koło nad zakładkami:** ile artykułów ze stanem na plusie albo na minusie jest policzonych, z liczby artykułów (nie z wartości). Osobno „Na stanie” i „Na minusie”. Artykuł ze stanem 0 nie wchodzi, także policzony. Zawsze cały sklep, bez filtrów. Procent zaokrągla się w dół, więc 100% znaczy „wszystko”.
-- **Paski nomenklatur pod kołem**, od najmniej policzonej: klik w rejon pokazuje jego rodziny, w rodzinę podrodziny, a w podrodzinę niepoliczone artykuły w Różnicach. Poziom jest w adresie (`dzial`).
+- **Koło „Artykuły” nad zakładkami:** ile artykułów ze stanem na plusie albo na minusie jest policzonych, z liczby artykułów (nie z wartości). Jedna wspólna liczba, bez podziału na stan na plusie i na minusie (ustalone 2026-12-30). Artykuł ze stanem 0 nie wchodzi, także policzony. Zawsze cały sklep, bez filtrów. Procent zaokrągla się w dół, więc 100% znaczy „wszystko”.
+- **Koło „Suma ilości”** (2026-12-30): suma policzonych ilości z sumy stanów, w której stany na minusie są odjęte (20 000 − 5 000 = 15 000). Wchodzą ilości wszystkich policzonych artykułów, także ze stanem 0, więc może wyjść ponad 100%. Sztuki i kilogramy są dodane razem.
+- **Paski nomenklatur pod kołami**, od najmniej policzonej: klik w rejon pokazuje jego rodziny, w rodzinę podrodziny, a w podrodzinę niepoliczone artykuły w Różnicach. Poziom jest w adresie (`dzial`).
 - **Ołówek w Różnicach** zmienia policzoną ilość, w dwóch krokach: wpisanie i „Na pewno zmienić ilość?”. Tylko w aplikacji, w Mercalys poprawia ją człowiek (plikiem się nie da). Wymaga `INVENTORY:EDIT` i trwającej inwentury.
 - **Zapisana jest zmiana, nie ilość końcowa:** 10 poprawione na 12 to +2, więc lista z 3 sztukami wgrana później daje 15, jak w Mercalys. Gdy w trakcie wpisywania doszła lista, serwer odrzuca zmianę (409).
 - Niepoliczony po wpisaniu ilości, także 0, jest policzony. Przy artykule widać kto, kiedy i z ilu na ile; „Cofnij” cofa ostatnią zmianę.

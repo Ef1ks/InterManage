@@ -21,6 +21,7 @@ import com.intermanage.backend.agent.service.AgentMacroService;
 import com.intermanage.backend.auth.entity.AppUser;
 import com.intermanage.backend.auth.repository.AppUserRepository;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
+import com.intermanage.backend.common.component.PairEan;
 import com.intermanage.backend.common.component.StoreTime;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.document.entity.Document;
@@ -33,6 +34,7 @@ import com.intermanage.backend.product.entity.Product;
 import com.intermanage.backend.product.repository.ProductRepository;
 import com.intermanage.backend.store.component.DefaultFolders;
 import com.intermanage.backend.store.service.StoreFileQueueService;
+import com.intermanage.backend.transfernote.component.NameSimilarity;
 import com.intermanage.backend.transfernote.component.TransferArticles;
 import com.intermanage.backend.transfernote.component.TransferDocuments;
 import com.intermanage.backend.transfernote.component.TransferLedger;
@@ -42,10 +44,12 @@ import com.intermanage.backend.transfernote.dto.TransferManual;
 import com.intermanage.backend.transfernote.dto.TransferMovement;
 import com.intermanage.backend.transfernote.dto.TransferNoteRequests;
 import com.intermanage.backend.transfernote.dto.TransferNoteResponse;
+import com.intermanage.backend.transfernote.entity.TransferDismissal;
 import com.intermanage.backend.transfernote.entity.TransferLineSource;
 import com.intermanage.backend.transfernote.entity.TransferNote;
 import com.intermanage.backend.transfernote.entity.TransferNoteKind;
 import com.intermanage.backend.transfernote.entity.TransferNoteLine;
+import com.intermanage.backend.transfernote.repository.TransferDismissalRepository;
 import com.intermanage.backend.transfernote.repository.TransferNoteLineRepository;
 import com.intermanage.backend.transfernote.repository.TransferNoteRepository;
 
@@ -66,6 +70,7 @@ public class TransferManualService {
     private final TransferArticles articles;
     private final TransferNoteRepository notes;
     private final TransferNoteLineRepository lines;
+    private final TransferDismissalRepository dismissals;
     private final DocumentTransferTargetRepository targets;
     private final DocumentTransferService transfers;
     private final AgentMacroService macros;
@@ -78,7 +83,8 @@ public class TransferManualService {
 
     public TransferManualService(TransferNoteService service, TransferReceiptService receipts, TransferLedger ledger,
             TransferDocuments documents, TransferOwnArticles own, TransferArticles articles,
-            TransferNoteRepository notes, TransferNoteLineRepository lines, DocumentTransferTargetRepository targets,
+            TransferNoteRepository notes, TransferNoteLineRepository lines,
+            TransferDismissalRepository dismissals, DocumentTransferTargetRepository targets,
             DocumentTransferService transfers, AgentMacroService macros, StoreFileQueueService fileQueue,
             ProductRepository products, AppUserRepository users, TransferNotices notices, ApplicationEventPublisher events,
             TransactionTemplate transaction) {
@@ -90,6 +96,7 @@ public class TransferManualService {
         this.articles = articles;
         this.notes = notes;
         this.lines = lines;
+        this.dismissals = dismissals;
         this.targets = targets;
         this.transfers = transfers;
         this.macros = macros;
@@ -117,7 +124,7 @@ public class TransferManualService {
                     if (note.getKind() != TransferNoteKind.RECEIPT) {
                         throw ApiException.conflict("Najpierw utwórz tę MM");
                     }
-                    TransferNoteService.requireCounted(note, TransferNoteService.Actor.of(principal));
+                    TransferNoteService.requireCounted(note);
                     if (lines.findByNoteIdOrderByPosition(id).stream()
                             .anyMatch(line -> line.counts() && line.getItm8() == null)) {
                         throw ApiException.conflict("Najpierw wybierz artykuł przy nierozpoznanych pozycjach");
@@ -295,6 +302,41 @@ public class TransferManualService {
         return movement;
     }
 
+    static void requireListed(TransferMovement movement) {
+        if (movement.dismissal() != null) {
+            throw ApiException.conflict("Ta MM jest usunięta z listy (" + movement.dismissal().by()
+                    + "). Najpierw ją przywróć");
+        }
+    }
+
+    /**
+     * „Usuń z listy” i przywrócenie: czekająca MM, której ten sklep nie musi już liczyć. W Mercalys i w sklepie
+     * wydającym nic się nie zmienia, a wydający widzi, kto ją usunął.
+     */
+    public TransferMovement dismiss(UUID storeId, UUID noteId, UUID documentId, boolean value, UUID userId) {
+        TransferMovement result = transaction.execute(status -> {
+            TransferMovement seen = ledger.find(storeId, noteId, documentId, null).summary();
+            service.lockAll(seen.fromStoreId(), seen.toStoreId());
+            TransferMovement movement = waiting(storeId, noteId, documentId).summary();
+            if ((movement.dismissal() != null) == value) {
+                return movement;
+            }
+            AppUser user = users.getReferenceById(userId);
+            if (value) {
+                dismissals.saveAndFlush(new TransferDismissal(movement.noteId(), movement.noteId() == null
+                        ? movement.documentId() : null, user));
+            } else {
+                dismissals.findActive(Stream.of(movement.noteId()).filter(Objects::nonNull).toList(),
+                        Stream.of(movement.documentId()).filter(Objects::nonNull).toList())
+                        .forEach(one -> one.remove(user));
+                dismissals.flush();
+            }
+            return ledger.find(storeId, noteId, documentId, null).summary();
+        });
+        notices.changed(result.fromStoreId(), result.toStoreId());
+        return result;
+    }
+
     /**
      * MM, która jest już w Mercalys, bez liczenia i bez makra: ilości przyjęte są z wybranego dokumentu. Zaległą można
      * zamknąć bez dokumentu, z opisem; wtedy przyjęte jest to, co wydano.
@@ -305,6 +347,7 @@ public class TransferManualService {
             service.lockAll(seen.fromStoreId(), seen.toStoreId());
             TransferLedger.Movement movement = waiting(storeId, request.noteId(), request.documentId());
             TransferMovement summary = movement.summary();
+            requireListed(summary);
             String description = request.description() == null || request.description().isBlank() ? null
                     : request.description().strip();
             Document document = null;
@@ -367,7 +410,10 @@ public class TransferManualService {
             if (document != null) {
                 if (itm8 == null || !received.containsKey(itm8)) {
                     // Na dokumencie ten sam kod może mieć inne ITM8 niż dziś w kartotece.
-                    itm8 = byEan.getOrDefault(TransferArticles.key(item.ean()), itm8);
+                    String coded = byEan.get(TransferArticles.key(item.ean()));
+                    if (coded != null && sameGoods(item, named.get(coded))) {
+                        itm8 = coded;
+                    }
                 }
                 BigDecimal found = itm8 == null ? null : received.remove(itm8);
                 quantity = found == null ? BigDecimal.ZERO : found;
@@ -375,28 +421,34 @@ public class TransferManualService {
             TransferNoteLine line = new TransferNoteLine(null, result.size() + 1, TransferLineSource.TRANSFER,
                     item.issued(), quantity, item.name(), null);
             line.sourceArticle(item.itm8(), item.ean());
-            article(line, itm8, priced, named, item);
+            article(line, itm8, priced, named);
             result.add(line);
         }
         received.forEach((itm8, quantity) -> {
             TransferNoteLine line = new TransferNoteLine(null, result.size() + 1, TransferLineSource.ADDED,
                     BigDecimal.ZERO, quantity, null, null);
-            article(line, itm8, priced, named, null);
+            article(line, itm8, priced, named);
             result.add(line);
         });
         return result;
     }
 
-    /** Artykuł z kartoteki sklepu, a gdy go w niej nie ma, dane z dokumentu albo z MM drugiego sklepu. */
+    /** Kod wagi i sklepu (od 2) jest w drugim sklepie innym towarem, więc bez tej samej nazwy niczego nie dowodzi. */
+    private static boolean sameGoods(TransferLedger.Item item, DocumentLine line) {
+        return PairEan.of(item.ean()) != null || NameSimilarity.same(item.name(), line.getName());
+    }
+
+    /**
+     * Artykuł z kartoteki sklepu, a gdy go w niej nie ma, dane z dokumentu. Nieznany zostaje bez artykułu: ITM8 z MM
+     * drugiego sklepu może tu być innym towarem.
+     */
     private void article(TransferNoteLine line, String itm8, Map<String, TransferArticles.Article> priced,
-            Map<String, DocumentLine> named, TransferLedger.Item item) {
+            Map<String, DocumentLine> named) {
         if (itm8 != null && priced.containsKey(itm8)) {
             service.set(line, priced.get(itm8));
         } else if (itm8 != null && named.containsKey(itm8)) {
             DocumentLine found = named.get(itm8);
             line.article(itm8, found.getEan(), found.getName(), found.getBrand(), found.getUnit(), null, null);
-        } else if (item != null) {
-            line.article(item.itm8(), item.ean(), item.name(), item.brand(), item.unit(), null, null);
         }
     }
 }

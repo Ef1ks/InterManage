@@ -15,13 +15,13 @@ import com.intermanage.backend.transfernote.entity.TransferDispute;
  * na komputerze albo takie, które stanęło. {@code correctionId}: poprawka sklepu wydającego, która nie jest jeszcze w
  * Mercalys. {@code since}: od kiedy MM jest w tym stanie. {@code outside}: przyjęta w Mercalys bez przeliczenia w
  * aplikacji. {@code legacy}: czeka, ale jest sprzed kontroli ilości, więc nie trzeba jej liczyć.
- * {@code corrections}: tylko w szczegółach jednej MM, na listach puste.
+ * {@code dismissal}: sklep przyjmujący usunął czekającą MM z listy. {@code corrections}: tylko w szczegółach jednej MM, na listach puste.
  */
 public record TransferMovement(UUID noteId, UUID documentId, UUID receiptId, UUID transferId, String number,
         LocalDate date, UUID fromStoreId, String fromStore, UUID toStoreId, String toStore, Status status, Instant since,
         Issue issue, Count count, Dispute dispute, List<Receipt> receipts, List<Correction> corrections,
         UUID openReceiptId, UUID correctionId, boolean outside, boolean legacy, Explanation explanation,
-        List<Line> lines) {
+        Dismissal dismissal, List<Line> lines) {
 
     public enum Status {
         /** Magazynier jeszcze nie przeliczył towaru. */
@@ -78,14 +78,17 @@ public record TransferMovement(UUID noteId, UUID documentId, UUID receiptId, UUI
     public record CorrectionLine(String name, String unit, BigDecimal quantity) {
     }
 
+    /** „Usuń z listy”: kto i kiedy. */
+    public record Dismissal(String by, Instant at) {
+    }
+
     /** „Wyjaśnione” z opisem. */
     public record Explanation(UUID id, String description, String by, Instant at) {
     }
 
     /**
      * {@code received - issued = difference}. ITM8, EAN i nazwa są ze sklepu wydającego, a bez wydania z przyjęcia.
-     * {@code counted}: ilość z przyjęcia, które jest w toku (czeka na komputer albo na makro). Ilości puste = ukryte
-     * przed sklepem, który ma ten towar dopiero policzyć.
+     * {@code counted}: ilość z przyjęcia, które jest w toku (czeka na komputer albo na makro).
      */
     public record Line(String key, String itm8, String ean, String name, String brand, String unit, BigDecimal issued,
             BigDecimal counted, BigDecimal received, BigDecimal difference, LineStatus status) {
@@ -96,32 +99,15 @@ public record TransferMovement(UUID noteId, UUID documentId, UUID receiptId, UUI
         return explanation == null && (status == Status.DIFFERENCE || status == Status.UNISSUED);
     }
 
-    /**
-     * Sklep, który ma dopiero policzyć towar, nie widzi, ile wydano. {@code office}: osoba, która przyjmuje MM na
-     * komputerze; przy ponownym liczeniu i w zaległej MM ilości są ukryte tylko przed magazynierem.
-     */
-    public boolean hiddenFrom(UUID storeId, boolean office) {
-        return storeId.equals(toStoreId) && (status == Status.WAITING && !(legacy && office)
-                || status == Status.RECOUNT && !office);
-    }
-
     public TransferMovement withoutLines() {
         return new TransferMovement(noteId, documentId, receiptId, transferId, number, date, fromStoreId, fromStore,
                 toStoreId, toStore, status, since, issue, count, dispute, receipts, corrections, openReceiptId,
-                correctionId, outside, legacy, explanation, List.of());
+                correctionId, outside, legacy, explanation, dismissal, List.of());
     }
 
     public TransferMovement withCorrections(List<Correction> found) {
         return new TransferMovement(noteId, documentId, receiptId, transferId, number, date, fromStoreId, fromStore,
                 toStoreId, toStore, status, since, issue, count, dispute, receipts, found, openReceiptId, correctionId,
-                outside, legacy, explanation, lines);
-    }
-
-    public TransferMovement seenBy(UUID storeId, boolean office) {
-        return !hiddenFrom(storeId, office) ? this : new TransferMovement(noteId, documentId, receiptId, transferId, number,
-                date, fromStoreId, fromStore, toStoreId, toStore, status, since, null, count, dispute, receipts,
-                List.of(), openReceiptId, correctionId, outside, legacy, explanation, lines.stream()
-                        .map(line -> new Line(line.key(), line.itm8(), line.ean(), line.name(), line.brand(),
-                                line.unit(), null, null, null, null, line.status())).toList());
+                outside, legacy, explanation, dismissal, lines);
     }
 }

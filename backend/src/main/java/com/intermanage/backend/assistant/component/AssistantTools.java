@@ -1644,7 +1644,7 @@ public class AssistantTools {
     }
 
     private static final String RECEIVED_ELSEWHERE = "Towaru z innego sklepu nie przyjmuje się w rozmowie. Powiedz "
-            + "osobie: magazynier przelicza go w telefonie w „Przyjęciu MM”, a potem inna osoba klika „Przyjmij MM” w "
+            + "osobie: magazynier przelicza go w telefonie w „Przyjęciu MM”, a potem na komputerze klika się „Przyjmij MM” w "
             + "Zakupach, w „MM między sklepami”";
 
     private Object updateTransferNote(Call call) {

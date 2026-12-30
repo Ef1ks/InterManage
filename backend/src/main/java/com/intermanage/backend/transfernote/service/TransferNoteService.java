@@ -183,15 +183,15 @@ public class TransferNoteService {
     }
 
     /** Kto tworzy MM: osoba albo kolektor, na którym nikt się nie loguje ({@code userId} puste). */
-    public record Actor(UUID userId, String login, boolean administers, boolean editsOrders) {
+    public record Actor(UUID userId, String login, boolean editsOrders) {
 
         public static Actor of(AppUserPrincipal principal) {
-            return new Actor(principal.getId(), principal.getUsername(), principal.administers(),
+            return new Actor(principal.getId(), principal.getUsername(),
                     principal.isOwner() || principal.has("DELI_ORDERS:EDIT"));
         }
 
         public static Actor collector() {
-            return new Actor(null, COLLECTOR_LOGIN, false, false);
+            return new Actor(null, COLLECTOR_LOGIN, false);
         }
     }
 
@@ -501,7 +501,7 @@ public class TransferNoteService {
                 sameCompany.require(storeId, note.getTargetStoreId());
             }
             if (received) {
-                requireCounted(note, actor);
+                requireCounted(note);
             }
             List<TransferNoteLine> found = counted(id);
             long unknown = found.stream().filter(line -> line.getItm8() == null).count();
@@ -587,14 +587,10 @@ public class TransferNoteService {
                 .withProperty("existing", found);
     }
 
-    /** Towar liczy magazynier, a do Mercalys wprowadza go inna osoba. */
-    static void requireCounted(TransferNote note, Actor actor) {
+    /** Do Mercalys wchodzi tylko przeliczony towar; przyjąć może też osoba, która go przeliczyła. */
+    static void requireCounted(TransferNote note) {
         if (note.getCountedAt() == null) {
             throw ApiException.conflict("Tę MM trzeba najpierw przeliczyć w „Przyjęciu MM”");
-        }
-        if (!actor.administers() && note.getCountedBy() != null
-                && note.getCountedBy().getId().equals(actor.userId())) {
-            throw ApiException.conflict("Osoba, która przeliczyła towar, nie może sama przyjąć tej MM na komputerze");
         }
     }
 
@@ -722,12 +718,20 @@ public class TransferNoteService {
     private static List<FileLine> merged(List<TransferNoteLine> found) {
         Map<String, FileLine> result = new LinkedHashMap<>();
         for (TransferNoteLine line : found) {
-            result.merge(line.getItm8(), new FileLine(line.getEan(), line.getItm8(), line.getName(), line.getUnit(),
-                    line.getQuantity(), line.getUnitNet(), line.getVatPercent()),
+            result.merge(line.getItm8() != null ? line.getItm8() : "?" + line.getId(), fileLine(line),
                     (a, b) -> new FileLine(a.ean(), a.itm8(), a.name(), a.unit(), a.quantity().add(b.quantity()),
                             a.unitNet(), a.vatPercent()));
         }
         return result.values().stream().filter(line -> line.quantity().signum() != 0).toList();
+    }
+
+    /** Towar drugiego sklepu, którego ten nie ma w kartotece, jest pod nazwą z MM, bez kodów tamtego sklepu. */
+    private static FileLine fileLine(TransferNoteLine line) {
+        return line.getItm8() != null
+                ? new FileLine(line.getEan(), line.getItm8(), line.getName(), line.getUnit(), line.getQuantity(),
+                        line.getUnitNet(), line.getVatPercent())
+                : new FileLine("", "", line.getReadName(), line.getUnit(), line.getQuantity(), line.getUnitNet(),
+                        line.getVatPercent());
     }
 
     /** Ilości z MM trafiają do zamówienia; bez prawa do zamówień albo przy błędzie zostaje powód, a MM powstaje. */
