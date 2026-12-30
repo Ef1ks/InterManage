@@ -996,14 +996,19 @@ static class UiSelection
     static readonly HashSet<string> Known = new(App.Setting(Setting).Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries));
 
     /// <summary>"" = wiersz jest zaznaczony, inaczej opis tego, co widać (do błędu makra).</summary>
-    public static string Confirm(UiNode clicked, string grid, Action<int> pause)
+    /// <param name="retry">Wiersz, który jest na liście, ale nie wygląda na zaznaczony (można kliknąć jeszcze raz); inaczej null.</param>
+    public static string Confirm(UiNode clicked, string grid, Action<int> pause, out UiNode? retry)
     {
+        retry = null;
         var text = Html.RowText(clicked);
         var first = Wait(clicked, text, grid, pause, state => state.Unique);
         if (first.Target == null)
             return "wiersz zniknął z listy";
         if (!first.Unique)
+        {
+            retry = first.Target;
             return "wygląda jak inne wiersze: " + first;
+        }
         if (first.Other == null || Known.Contains(grid + first.Look))
             return "";
         first.Other.Click();
@@ -1019,6 +1024,26 @@ static class UiSelection
         if (Known.Count <= 100)
             App.SaveSetting(Setting, string.Join("\n", Known));
         return "";
+    }
+
+    /// <summary>
+    /// Ponowny klik w wiersz, którego poprzedni klik nie zaznaczył. Lista mogła się tymczasem przeładować, więc wiersz
+    /// szukamy od nowa (po numerze elementu albo jednoznacznej treści).
+    /// </summary>
+    public static string ClickAgain(UiNode row, string grid, Action<int> pause, out UiNode? retry)
+    {
+        retry = null;
+        var now = Read(row, Html.RowText(row), grid);
+        if (now.Target == null)
+            return "wiersz zniknął z listy";
+        try { now.Target.Click(); }
+        catch (Exception problem) when (problem is InvalidOperationException or ElementNotAvailableException)
+        {
+            // Strona przeładowała się między odczytem a klikiem: następna próba czyta listę od nowa.
+            retry = now.Target;
+            return "klik nieudany: " + problem.Message;
+        }
+        return Confirm(now.Target, grid, pause, out retry);
     }
 
     sealed class State

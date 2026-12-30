@@ -23,7 +23,7 @@ type Props = { storeId: string; movement: TransferMovement; onClose: () => void 
 export function ConfirmReceiptDialog({ open, onClose, ...props }: Props & { open: boolean }) {
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="max-h-[85dvh] gap-5 overflow-y-auto p-6 sm:max-w-lg">
+      <DialogContent className="flex max-h-[85dvh] flex-col gap-5 p-6 sm:max-w-lg">
         {open && <ConfirmReceipt onClose={onClose} {...props} />}
       </DialogContent>
     </Dialog>
@@ -81,6 +81,7 @@ function ConfirmReceipt({ storeId, movement, onClose }: Props) {
   }
   return (
     <Form
+      className="flex min-h-0 flex-col"
       onSubmit={(event) => {
         event.preventDefault()
         if (!value) {
@@ -115,6 +116,8 @@ function ConfirmReceipt({ storeId, movement, onClose }: Props) {
       {header}
       <RadioGroup
         aria-label="Dokument przyjęcia"
+        // Przewija się sama lista: tytuł i przyciski zostają na miejscu.
+        className="min-h-20 overflow-y-auto overscroll-contain pr-1"
         value={value}
         onValueChange={(next) => {
           setPicked(next as string)

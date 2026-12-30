@@ -15,7 +15,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
-/** „To nie jest MM dla sklepu” przy dokumencie wystawionym prosto w Mercalys (V336). */
+/** „Ruch wewnątrz sklepu”: MM z Mercalys, która nie ma drugiego sklepu (V336, opis od V342). */
 @Entity
 @Table(name = "transfer_dismissed_documents")
 public class TransferDismissedDocument {
@@ -26,6 +26,9 @@ public class TransferDismissedDocument {
 
     @Column(name = "document_id", nullable = false, updatable = false)
     private UUID documentId;
+
+    @Column(length = 500, updatable = false)
+    private String description;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "created_by", nullable = false, updatable = false)
@@ -44,8 +47,9 @@ public class TransferDismissedDocument {
     protected TransferDismissedDocument() {
     }
 
-    public TransferDismissedDocument(UUID documentId, AppUser createdBy) {
+    public TransferDismissedDocument(UUID documentId, String description, AppUser createdBy) {
         this.documentId = documentId;
+        this.description = description;
         this.createdBy = createdBy;
         this.createdAt = Instant.now();
     }
@@ -57,6 +61,10 @@ public class TransferDismissedDocument {
 
     public UUID getDocumentId() {
         return documentId;
+    }
+
+    public String getDescription() {
+        return description;
     }
 
     public AppUser getCreatedBy() {

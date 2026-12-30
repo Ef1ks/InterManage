@@ -24,11 +24,12 @@ public interface MeatMapper {
     @Mapping(target = "article", source = "product")
     MeatDeliveryResponse.Line toResponse(MeatDeliveryLine line);
 
-    @Mapping(target = "scanId", source = "scan.id")
-    @Mapping(target = "scanContentType", source = "scan.contentType")
-    @Mapping(target = "createdBy", source = "createdBy.displayName")
-    @Mapping(target = "updatedBy", source = "updatedBy.displayName")
-    MeatDeliveryResponse toResponse(MeatDelivery delivery);
+    @Mapping(target = "scanId", source = "delivery.scan.id")
+    @Mapping(target = "scanContentType", source = "delivery.scan.contentType")
+    @Mapping(target = "scanPageTypes", source = "scanPageTypes")
+    @Mapping(target = "createdBy", source = "delivery.createdBy.displayName")
+    @Mapping(target = "updatedBy", source = "delivery.updatedBy.displayName")
+    MeatDeliveryResponse toResponse(MeatDelivery delivery, List<String> scanPageTypes);
 
     @Mapping(target = "hasScan", expression = "java(delivery.getScan() != null)")
     @Mapping(target = "fromKsef", expression = "java(delivery.getKsefInvoiceId() != null)")

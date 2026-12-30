@@ -104,11 +104,20 @@ public class TransferIssueService {
             service.target(storeId, id, new TransferNoteRequests.ChangeTarget(request.orderId(), request.storeId()),
                     principal);
             return service.approve(storeId, id, new TransferNoteRequests.Approve(request.copies(), request.documentId(),
-                    request.separate()), TransferNoteService.Actor.of(principal));
+                    request.separate()), TransferNoteService.Actor.of(principal), orderQuantities(request));
         } catch (RuntimeException e) {
             discard(storeId, id, principal.getId());
             throw e;
         }
+    }
+
+    private static Map<UUID, BigDecimal> orderQuantities(TransferNoteRequests.Issue request) {
+        if (request.orderId() == null || request.orderItems() == null || request.orderItems().isEmpty()) {
+            return null;
+        }
+        Map<UUID, BigDecimal> result = new LinkedHashMap<>();
+        request.orderItems().forEach(item -> result.put(item.id(), item.quantity()));
+        return result;
     }
 
     /** Zamówienie z kilkoma działami może mieć kilka MM, ale drugą trzeba potwierdzić. */

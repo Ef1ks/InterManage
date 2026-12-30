@@ -47,6 +47,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.intermanage.backend.agent.entity.AgentMacroKind;
+import com.intermanage.backend.agent.entity.AgentMacroStatus;
+import com.intermanage.backend.agent.service.AgentMacroService;
 import com.intermanage.backend.agent.service.PriceControlMacroService;
 import com.intermanage.backend.auth.security.JwtService;
 import com.intermanage.backend.common.component.LiveEvents;
@@ -462,6 +465,67 @@ class DeliveryAutomationIntegrationTests {
                 .andExpect(jsonPath("$[0].id").value(rebilled));
     }
 
+    /**
+     * 2026-12-29, Waldi: refaktura bazy 0956386413 wystawiona 8 dni po dostawie obejmuje WZ 21565 i 21575 z tego samego
+     * dnia, bez ich numerów.
+     */
+    @Test
+    void lateRebilledInvoiceOfTwoWzIsPickedBySupplyDateAndSharedWithTheOther() throws Exception {
+        jdbc.update("""
+                insert into ksef_base_supplier_codes (id, nip, code, name, supplier_nip, supplier_id, created_at)
+                values (gen_random_uuid(), ?, '10831', 'WALDI', ?, ?::uuid, now())""", nip, SELLER_NIP, supplierId);
+        jdbc.update("update stores set address = 'ul. Szosa Kisielińska 22, 65-247 Zielona Góra' where id = ?::uuid",
+                storeId);
+        String rebilled = rebilled("0956386413", 8, day);
+        // Towar z innego dnia, wystawiona tak samo późno.
+        rebilled("0956386425", 8, day.plusDays(4));
+        when(picker.available()).thenReturn(true);
+        when(picker.pick(anyList(), anyList())).thenAnswer(call -> {
+            List<DeliveryInvoicePicker.Candidate> candidates = call.getArgument(1);
+            assertThat(candidates).singleElement().satisfies(candidate -> {
+                assertThat(candidate.invoiceNumber()).isEqualTo("0956386413");
+                assertThat(candidate.supplyDate()).isEqualTo(day);
+            });
+            return new DeliveryInvoicePicker.Pick(1, true, "Ilości zgodne");
+        });
+
+        String first = confirmedDelivery("21565/12/2026/WZ", "DOCUMENT");
+        waitFor("select count(*) from deliveries where id = ?::uuid and ksef_invoice_id = ?::uuid", first, rebilled);
+        String second = confirmedDelivery("21575/12/2026/WZ", "DOCUMENT");
+        waitFor("select count(*) from deliveries where id = ?::uuid and shared_invoice_id = ?::uuid", second, rebilled);
+        mvc.perform(get(path("/" + second)).cookie(owner))
+                .andExpect(jsonPath("$.progress.stage").value("SHARED_INVOICE"))
+                .andExpect(jsonPath("$.progress.sharedInvoice.id").value(first))
+                .andExpect(jsonPath("$.progress.sharedInvoice.invoiceNumber").value("0956386413"));
+        mvc.perform(get(path("/" + second + "/invoice-candidates")).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(rebilled))
+                .andExpect(jsonPath("$[0].supplyDate").value(day.toString()))
+                .andExpect(jsonPath("$[0].buyerStore", org.hamcrest.Matchers.endsWith("Sklep automatu")))
+                .andExpect(jsonPath("$[0].otherStore").value(false))
+                .andExpect(jsonPath("$[0].summary.baseSupplierName").value("WALDI"))
+                .andExpect(jsonPath("$[0].summary.entered").value(false));
+
+        jdbc.update("update deliveries set entry_state = 'ENTERED', entered_at = now() where id = ?::uuid", first);
+        invoiceMatching.matchAll();
+        mvc.perform(get(path("/" + second)).cookie(owner))
+                .andExpect(jsonPath("$.progress.stage").value("ENTERED"));
+    }
+
+    private String rebilled(String number, int issuedAfter, LocalDate supply) {
+        String id = invoice(number);
+        jdbc.update("""
+                update ksef_invoices set seller_nip = '7821977018', seller_name = 'SCA PR POLSKA', issue_date = ?::date,
+                    base_supplier_code = '10831', base_supplier_invoice = 'F17976/202',
+                    delivery_address = ' ul szosa kisielinska 22 zielona gora ' where id = ?::uuid""",
+                day.plusDays(issuedAfter).toString(), id);
+        jdbc.update("""
+                update ksef_invoice_xml set content = convert_to(replace(convert_from(content, 'UTF8'), '<P_15>',
+                    '<OkresFa><P_6_Od>' || ? || '</P_6_Od></OkresFa><P_15>'), 'UTF8') where invoice_id = ?::uuid""",
+                supply.toString(), id);
+        return id;
+    }
+
     @Test
     void invoiceRejectedByAiIsNotTakenByDateLater() throws Exception {
         // Druga otwarta dostawa blokuje dopasowanie po dacie, AI ze zdjęcia odrzuca jedyną fakturę.
@@ -492,9 +556,28 @@ class DeliveryAutomationIntegrationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").value(invoiceId));
         jdbc.update("update ksef_invoices set issue_date = '2025-01-10' where id = ?::uuid", invoiceId);
+        // Bez szukania lista też nie ma granicy dat, a faktura sprzed lat daje się przypiąć.
+        String closer = invoice("FS 1600/MAG/12/2026");
+        mvc.perform(get(path("/" + id + "/invoice-candidates")).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(closer))
+                .andExpect(jsonPath("$[1].id").value(invoiceId));
+        String old = rebilled("0950000001", 0, day.minusYears(2));
+        jdbc.update("update ksef_invoices set issue_date = '2024-12-20' where id = ?::uuid", old);
+        jdbc.update("""
+                insert into ksef_base_supplier_codes (id, nip, code, name, supplier_nip, created_at)
+                values (gen_random_uuid(), ?, '10831', 'WALDI', ?, now())""", nip, SELLER_NIP);
+        mvc.perform(get(path("/" + id + "/invoice-candidates")).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[2].id").value(old));
         mvc.perform(get(path("/" + id + "/invoice-candidates")).param("q", "1505/MAG").cookie(owner))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").value(invoiceId));
+        mvc.perform(put(path("/" + id + "/invoice")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"invoiceId\":\"" + invoiceId + "\"}"))
+                .andExpect(status().is2xxSuccessful());
+        assertThat(jdbc.queryForObject("select ksef_invoice_id::text from deliveries where id = ?::uuid", String.class,
+                id)).isEqualTo(invoiceId);
     }
 
     private void note(String invoiceId, String number) {
@@ -637,6 +720,77 @@ class DeliveryAutomationIntegrationTests {
         assertThat(jdbc.queryForObject("""
                 select count(*) from store_file_queue where store_id = ?::uuid and folder_key = 'data-entry-xml'
                 and removed_at is null""", Integer.class, storeId)).isZero();
+    }
+
+    @Test
+    void enteredDeliveryLeavesNothingToCloseInDataEntry() throws Exception {
+        String invoiceId = invoice(NUMBER);
+        String id = confirmedDelivery(NUMBER);
+        waitFor("select count(*) from deliveries where id = ?::uuid and ksef_invoice_id = ?::uuid", id, invoiceId);
+        jdbc.update("insert into store_agent_settings (store_id, enabled, updated_at) values (?::uuid, true, now())",
+                storeId);
+        mvc.perform(post(path("/" + id + "/entry/preview")).cookie(owner).with(csrf()))
+                .andExpect(status().isOk());
+        mvc.perform(post(path("/" + id + "/entry/accept")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"lines\":[]}"))
+                .andExpect(status().isOk());
+        UUID xmlItem = jdbc.queryForObject("select xml_queue_item_id from deliveries where id = ?::uuid", UUID.class,
+                id);
+        transactions.executeWithoutResult(status -> events.publishEvent(
+                new StoreFileQueueService.FileSavedByAgent(UUID.fromString(storeId), xmlItem, "data-entry-xml")));
+        waitFor("select count(*) from deliveries where id = ?::uuid and close_queued_at is not null", id);
+        // Ta sama faktura zapisana też we Wprowadzaniu danych z innym kodem dostawcy i inna faktura tego sprzedawcy.
+        jdbc.update("""
+                insert into data_entry_invoice_closings (store_id, export_id, supplier_code, document_number,
+                    document_date, net_value)
+                select store_id, export_id, '16538', document_number, document_date, net_value
+                from data_entry_invoice_closings where store_id = ?::uuid and document_number = ?""", storeId, NUMBER);
+        UUID otherExport = jdbc.queryForObject("""
+                insert into data_entry_xml_exports (store_id, file_name, document_number, document_date, line_count,
+                    net_value, content, kind, saved_at)
+                values (?::uuid, 'inna.xml', 'INNA/1', current_date, 1, 1, ''::bytea, 'SAVED', now())
+                returning id""", UUID.class, storeId);
+        jdbc.update("""
+                insert into data_entry_invoice_closings (store_id, export_id, supplier_code, document_number,
+                    document_date, net_value)
+                values (?::uuid, ?, '50', 'INNA/1', current_date, 1)""", storeId, otherExport);
+        mvc.perform(get("/api/stores/" + storeId + "/data-entry/invoice-closings").cookie(owner))
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].documentNumber").value("INNA/1"));
+
+        // Makro skończyło się bez błędu, ale tej faktury nie zamknęło: dostawa ma błąd, a faktura wraca na listę.
+        String stopped = closeJob("Kody utworzone teraz: 0\nBony z listy: 1\n\nBEZ WYNIKU, sprawdź ręcznie:\n"
+                + NUMBER + " (dostawca 50)\n\nKoniec listy.");
+        endClose(id, stopped);
+        waitFor("select count(*) from deliveries where id = ?::uuid and entry_state = 'FAILED'", id);
+        mvc.perform(get("/api/stores/" + storeId + "/data-entry/invoice-closings").cookie(owner))
+                .andExpect(jsonPath("$.length()").value(3));
+
+        // Makro zamknęło fakturę: znika z listy pod każdym kodem dostawcy, też jako wygenerowana.
+        jdbc.update("update data_entry_invoice_closings set generated_at = now() where store_id = ?::uuid"
+                + " and document_number = ? and supplier_code <> '16538'", storeId, NUMBER);
+        endClose(id, closeJob("Bony z listy: 1\n\nNr BL -> Nr Zamów:\n" + NUMBER + " -> 11798\n\nZamknięte: \n11798 "
+                + NUMBER + "\nWszystkie dostawy z listy są zamknięte."));
+        waitFor("select count(*) from deliveries where id = ?::uuid and entry_state = 'ENTERED'", id);
+        mvc.perform(get("/api/stores/" + storeId + "/data-entry/invoice-closings").cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].documentNumber").value("INNA/1"));
+    }
+
+    private String closeJob(String message) {
+        return jdbc.queryForObject("""
+                insert into agent_macro_jobs (id, store_id, kind, title, macro, item_count, status, result_message,
+                    created_at, finished_at)
+                values (gen_random_uuid(), ?::uuid, 'INVOICE_CLOSE', 'Zamknij faktury (1)', '#', 1, 'DONE', ?, now(),
+                    now()) returning id::text""", String.class, storeId, message);
+    }
+
+    private void endClose(String delivery, String job) {
+        jdbc.update("update deliveries set entry_state = 'CLOSING', close_job_id = ?::uuid where id = ?::uuid", job,
+                delivery);
+        transactions.executeWithoutResult(status -> events.publishEvent(new AgentMacroService.MacroEnded(
+                UUID.fromString(storeId), UUID.fromString(job), AgentMacroKind.INVOICE_CLOSE, AgentMacroStatus.DONE)));
     }
 
     @Test
@@ -1117,6 +1271,135 @@ class DeliveryAutomationIntegrationTests {
                         .param("unitNet", "5.50").cookie(owner))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.suggestedPrice").value(nullValue()));
+    }
+
+    private static final String KETCHUP_EAN = "5901234123457";
+    private static final String OIL_EAN = "5900000000482";
+
+    /** Kuchnia: dostawca ma w podrodzinie 366006 kupowany olej bez sprzedaży i nowy ketchup 5 kg na fakturze. */
+    private String kitchenPreview(boolean oilSold) throws Exception {
+        String nomenclatureImport = jdbc.queryForObject("""
+                insert into nomenclature_imports (store_id, file_name, total_rows, created_count, updated_count,
+                    missing_count)
+                values (?::uuid, 'nomenklatury.pdf', 3, 3, 0, 0) returning id""", String.class, storeId);
+        for (String[] item : new String[][] {{"36", "REGION", "GARMAZ"}, {"3660", "FAMILY", "DANIA GOTOWE TRAD"},
+                {"366006", "SUBFAMILY", "INNE"}}) {
+            jdbc.update("""
+                    insert into nomenclatures (store_id, code, level, name, last_import_id, parent_id)
+                    values (?::uuid, ?, ?, ?, ?::uuid, (select n.id from nomenclatures n
+                        where n.store_id = ?::uuid and n.code = left(?, length(?) - 2)))""",
+                    storeId, item[0], item[1], item[2], nomenclatureImport, storeId, item[0], item[0]);
+        }
+        String productImport = jdbc.queryForObject("select id::text from product_imports where store_id = ?::uuid",
+                String.class, storeId);
+        product(productImport, "0000099025987", OIL_EAN, "OLEJ RZEPAKOWY 5L GARMAZ", "30.00", "85.99");
+        jdbc.update("update products set nomenclature = '36 60 06' where store_id = ?::uuid and itm8 = '0000099025987'",
+                storeId);
+        String documentImport = jdbc.queryForObject("""
+                insert into document_imports (store_id, file_name, total_lines, saved_lines, created_count,
+                    updated_count, skipped_lines)
+                values (?::uuid, 'dokumenty.xlsx', 1, 1, 1, 0, 0) returning id::text""", String.class, storeId);
+        String document = jdbc.queryForObject("""
+                insert into documents (store_id, type, number, document_date, supplier_code, supplier_name, line_count,
+                    purchase_value, sale_value_gross, first_import_id, last_import_id)
+                values (?::uuid, 'PZ', '77', ?::date - 20, '00050', 'PIEKARNIA SIKORA', 1, 300, 0, ?::uuid, ?::uuid)
+                returning id::text""", String.class, storeId, day.toString(), documentImport, documentImport);
+        jdbc.update("""
+                insert into document_lines (document_id, line_number, itm8, ean, name, quantity, purchase_price,
+                    purchase_value, supplier_code, supplier_name)
+                values (?::uuid, 1, '0000099025987', ?, 'OLEJ RZEPAKOWY 5L GARMAZ', 10, 30, 300, '00050',
+                    'PIEKARNIA SIKORA')""", document, OIL_EAN);
+        String salesImport = jdbc.queryForObject("""
+                insert into sales_imports (store_id, file_name, period_from, period_to, total_rows, created_count,
+                    existing_count, conflict_count)
+                values (?::uuid, 'sprzedaz.xlsx', ?::date - 5, ?::date - 1, 1, 1, 0, 0) returning id::text""", String.class, storeId, day.toString(),
+                day.toString());
+        // Bez raportu sprzedaży brak sprzedaży nic nie znaczy, więc sklep ma zawsze sprzedany chleb.
+        for (String[] sold : oilSold ? new String[][] {{"11111111", BREAD_EAN}, {"0000099025987", OIL_EAN}}
+                : new String[][] {{"11111111", BREAD_EAN}}) {
+            jdbc.update("""
+                    insert into sales (store_id, sale_date, itm8, ean, quantity, cost_value, sale_value_gross,
+                        vat_value, margin_value, margin_percent, import_id)
+                    values (?::uuid, ?::date - 1, ?, ?, 2, 6, 10, 1, 3, 30, ?::uuid)""",
+                    storeId, day.toString(), sold[0], sold[1], salesImport);
+        }
+        when(assistant.available()).thenReturn(true);
+        when(assistant.kitchen(any(), any(), any())).thenAnswer(call -> {
+            List<String> examples = call.getArgument(1);
+            List<DeliveryEntryAssistant.KitchenQuestion> questions = call.getArgument(2);
+            assertThat(examples).containsExactly("OLEJ RZEPAKOWY 5L GARMAZ");
+            return Map.of(questions.getFirst().no(), "opakowanie gastronomiczne 5 kg");
+        });
+        return enteredPreview(NUMBER, kitchenLines(), "91.00");
+    }
+
+    private static String kitchenLines() {
+        return "<FaWiersz><NrWierszaFa>4</NrWierszaFa><P_7>OLEJ RZEPAKOWY 5L</P_7><GTIN>" + OIL_EAN
+                + "</GTIN><P_8A>SZT</P_8A><P_8B>1</P_8B><P_9A>30.00</P_9A><P_11>30.00</P_11><P_12>5</P_12></FaWiersz>"
+                + "<FaWiersz><NrWierszaFa>5</NrWierszaFa><P_7>KETCHUP LAGODNY 5KG</P_7><GTIN>" + KETCHUP_EAN
+                + "</GTIN><P_8A>SZT</P_8A><P_8B>1</P_8B><P_9A>33.50</P_9A><P_11>33.50</P_11><P_12>8</P_12></FaWiersz>";
+    }
+
+    @Test
+    void articlesForKitchenAreMarkedPricedWithKitchenMarginAndRemembered() throws Exception {
+        String id = kitchenPreview(false);
+        String proposal = mvc.perform(get(path("/" + id + "/entry")).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.lines[0].kitchen").value(nullValue()))
+                .andExpect(jsonPath("$.lines[2].itm8").value("0000099025987"))
+                .andExpect(jsonPath("$.lines[2].kitchen.marked").value(true))
+                .andExpect(jsonPath("$.lines[2].flags").isEmpty())
+                .andExpect(jsonPath("$.lines[3].known").value(false))
+                .andExpect(jsonPath("$.lines[3].kitchen.marked").value(true))
+                .andExpect(jsonPath("$.lines[3].kitchen.reason").value("AI: opakowanie gastronomiczne 5 kg"))
+                .andExpect(jsonPath("$.lines[3].subfamilyCode").value("366006"))
+                .andExpect(jsonPath("$.lines[3].priceSource").value("Marża produktów na kuchnię 60%"))
+                .andReturn().getResponse().getContentAsString();
+        // Marża 60% zamiast stałej ceny dostawcy (3,49 zł); AI jest do sprawdzenia, więc automat stoi.
+        assertThat(((Number) JsonPath.read(proposal, "$.lines[3].margin")).doubleValue()).isBetween(60.0, 62.0);
+        List<String> flags = JsonPath.read(proposal, "$.lines[3].flags");
+        assertThat(flags).anyMatch(flag -> flag.contains("na kuchnię"));
+
+        // Olej człowiek uznał za zwykły towar, ketchup zostaje na kuchnię.
+        acceptEntry(id, "{\"lines\":[{\"no\":3,\"kitchen\":false}]}");
+        assertThat(jdbc.queryForList("select ean || ' ' || kitchen from kitchen_article_choices where store_id = "
+                + "?::uuid and replaced_at is null order by ean", String.class, storeId))
+                .containsExactly(OIL_EAN + " false", KETCHUP_EAN + " true");
+
+        // Następna faktura: wybory z pamięci, bez pytania AI i bez uwagi.
+        org.mockito.Mockito.clearInvocations(assistant);
+        String next = enteredPreview("2040/10/2026/FA", kitchenLines(), "91.00");
+        proposal = mvc.perform(get(path("/" + next + "/entry")).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.lines[2].kitchen").value(nullValue()))
+                .andExpect(jsonPath("$.lines[3].kitchen.reason").value("Zapamiętane z wcześniejszej dostawy"))
+                .andReturn().getResponse().getContentAsString();
+        flags = JsonPath.read(proposal, "$.lines[3].flags");
+        assertThat(flags).noneMatch(flag -> flag.contains("na kuchnię"));
+        org.mockito.Mockito.verify(assistant, org.mockito.Mockito.never()).kitchen(any(), any(), any());
+    }
+
+    @Test
+    void soldArticleOfKitchenSubfamilyIsNotForKitchen() throws Exception {
+        String id = kitchenPreview(true);
+        mvc.perform(get(path("/" + id + "/entry")).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.lines[2].kitchen").value(nullValue()))
+                .andExpect(jsonPath("$.lines[3].kitchen").value(nullValue()));
+        org.mockito.Mockito.verify(assistant, org.mockito.Mockito.never()).kitchen(any(), any(), any());
+    }
+
+    @Test
+    void unmarkedKitchenArticleNeedsOtherSubfamily() throws Exception {
+        String id = kitchenPreview(false);
+        jdbc.update("insert into store_agent_settings (store_id, enabled, updated_at) values (?::uuid, true, now())",
+                storeId);
+        mvc.perform(post(path("/" + id + "/entry/accept")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"lines\":[{\"no\":4,\"kitchen\":false}]}"))
+                .andExpect(status().isBadRequest());
+        assertThat(jdbc.queryForObject("select count(*) from kitchen_article_choices where store_id = ?::uuid",
+                Integer.class, storeId)).isZero();
     }
 
     @Test

@@ -44,7 +44,7 @@ public class CollectorTransferService {
         TransferNoteResponse note = issues.issue(storeId, new TransferNoteRequests.Issue(request.storeId(), null,
                 request.copies(), rows(storeId, request.ids()).stream()
                         .map(row -> new TransferNoteRequests.IssueLine(code(row), row.quantity())).toList(), false,
-                request.documentId(), request.separate()), principal);
+                request.documentId(), request.separate(), null), principal);
         lists.markSaved(storeId, CollectorListOutput.TRANSFER, request.ids(), fileName(note), principal.getId());
         return note;
     }

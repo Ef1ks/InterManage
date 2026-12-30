@@ -88,9 +88,12 @@ function FulfillForm({
     return quantity ? [{ code: item.ean, quantity }] : []
   })
 
+  // Także zera: pozycja, która nie pojechała, nie jest na MM, ale zamówienie musi o niej wiedzieć.
+  const orderItems = order.items.map((item) => ({ id: item.id, quantity: parsed.get(item.id)?.value ?? 0 }))
+
   const createTransfer = (again: boolean) =>
     issue.mutate(
-      { orderId: order.id, copies: Number(copies), lines, again },
+      { orderId: order.id, copies: Number(copies), lines, orderItems, again },
       {
         onSuccess: (note) => {
           onDone()

@@ -136,6 +136,22 @@ public class TransferNote {
     @Column(name = "document_chosen", nullable = false)
     private boolean documentChosen;
 
+    /** „To ta MM”: przyjęcie bez wydania połączyła z MM drugiego sklepu osoba. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "linked_by")
+    private AppUser linkedBy;
+
+    @Column(name = "linked_at")
+    private Instant linkedAt;
+
+    /** Sklep wskazany przy dokumencie razem z połączeniem. */
+    @Column(name = "linked_target_id")
+    private UUID linkedTargetId;
+
+    /** Przyjęcie drugiego sklepu, do którego powstaje to wydanie. */
+    @Column(name = "receipt_note_id")
+    private UUID receiptNoteId;
+
     protected TransferNote() {
     }
 
@@ -191,6 +207,26 @@ public class TransferNote {
         sourceNoteId = noteId;
         sourceDocumentId = document;
         sourceNumber = number;
+    }
+
+    /** „To ta MM”: przyjęcie bez wydania dostaje MM drugiego sklepu. */
+    public void link(UUID noteId, UUID document, String number, UUID target, AppUser by) {
+        source(noteId, document, number);
+        linkedTargetId = target;
+        linkedBy = by;
+        linkedAt = Instant.now();
+    }
+
+    public void unlink() {
+        source(null, null, null);
+        linkedTargetId = null;
+        linkedBy = null;
+        linkedAt = null;
+    }
+
+    /** Wydanie do przyjęcia, które drugi sklep ma już w Mercalys. */
+    public void forReceipt(UUID receipt) {
+        receiptNoteId = receipt;
     }
 
     public void target(UUID store, String name) {
@@ -416,6 +452,27 @@ public class TransferNote {
 
     public String getEnteredNote() {
         return enteredNote;
+    }
+
+    public AppUser getLinkedBy() {
+        return linkedBy;
+    }
+
+    public Instant getLinkedAt() {
+        return linkedAt;
+    }
+
+    public UUID getLinkedTargetId() {
+        return linkedTargetId;
+    }
+
+    public UUID getReceiptNoteId() {
+        return receiptNoteId;
+    }
+
+    /** Przyjęcie, do którego nie wiadomo, kto wydał towar. */
+    public boolean isUnissued() {
+        return kind == TransferNoteKind.RECEIPT && sourceNoteId == null && sourceDocumentId == null;
     }
 
     public boolean isDocumentChosen() {

@@ -662,7 +662,8 @@ class AssistantSalesReports {
                 null, null, null, null, null, null,
                 null,
                 null, null, null, null, null,
-                null, null, null, null));
+                null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null, null));
         UriComponentsBuilder page = withCodes(page("lista-artykulow"), request.nomenclatures());
         if (!words.isEmpty()) {
             page.queryParam("szukaj", words);

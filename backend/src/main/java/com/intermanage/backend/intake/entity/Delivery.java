@@ -128,6 +128,10 @@ public class Delivery {
     @Column(name = "invoice_picked_by_ai", nullable = false)
     private boolean invoicePickedByAi;
 
+    /** Refaktura bazy innej dostawy, na której są też pozycje tej WZ (rozpoznane przez AI). */
+    @Column(name = "shared_invoice_id")
+    private UUID sharedInvoiceId;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "entry_state", length = 20)
     private EntryState entryState;
@@ -349,6 +353,16 @@ public class Delivery {
         this.invoiceLinkedAt = invoiceId == null ? null : Instant.now();
         this.correctionInvoiceId = null;
         this.invoicePickedByAi = false;
+        this.sharedInvoiceId = null;
+    }
+
+    /** Pozycje tej WZ są na fakturze innej dostawy: wchodzą razem z tamtą. */
+    public void sharedInvoice(UUID invoiceId) {
+        this.sharedInvoiceId = invoiceId;
+    }
+
+    public UUID getSharedInvoiceId() {
+        return sharedInvoiceId;
     }
 
     /** Faktura wybrana przez AI ze zdjęcia WZ (dopasowana sama, z uzasadnieniem modelu). */

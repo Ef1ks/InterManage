@@ -64,7 +64,7 @@ public class ProductCatalogService {
     private static final int EAN_LENGTH = 13;
     /** Kolumny sortowania z parametru {@code sort}; bez niego (albo "name") po nazwie, najpierw aktywne. */
     private static final Map<String, String> SORTS = Map.of("itm8", "itm8", "stock", "stock", "rotation",
-            "rotation", "price", "salePrice");
+            "rotation", "price", "salePrice", "purchase", "purchasePrice");
 
     private final ProductRepository products;
     private final ProductCatalogMapper mapper;
@@ -90,10 +90,14 @@ public class ProductCatalogService {
     /**
      * Artykuły sklepu pasujące do wyszukiwania (każde słowo jako fragment nazwy, marki, ITM8 albo początek EAN-u, jak
      * {@link ProductSearch}) i filtrów; bez nich cała kartoteka. Domyślnie najpierw aktywne, alfabetycznie; przy
-     * sortowaniu po stanie, rotacji albo cenie puste na końcu. Strony po {@link #PAGE_SIZE}.
+     * sortowaniu po stanie, rotacji albo cenie puste na końcu. Strony po {@link #PAGE_SIZE}. {@code withPurchase}: czy
+     * pytający widzi ceny zakupu (karta artykułu); bez tego nie ma ich na liście ani w filtrach.
      */
     @Transactional(readOnly = true)
-    public ProductListPage list(UUID storeId, ProductListRequest request) {
+    public ProductListPage list(UUID storeId, ProductListRequest request, boolean withPurchase) {
+        if (!withPurchase && request.usesPurchasePrice()) {
+            throw ApiException.forbidden("Nie masz dostępu do cen zakupu.");
+        }
         LocalDate today = LocalDate.now(STORE_ZONE);
         List<String> words = ProductSearch.words(request.query());
         // Kody (zeskanowany EAN, ITM8) najpierw po indeksach, potem lista tylko z tych artykułów. Krótki początek kodu
@@ -110,7 +114,10 @@ public class ProductCatalogService {
         }
         Specification<Product> spec = ProductSearch.inStoreMatching(storeId, words, codeMatches)
                 .and(ProductSearch.withStock(request.stock(), request.stockFrom(), request.stockTo()))
-                .and(ProductSearch.withRotation(request.rotationFrom(), request.rotationTo()));
+                .and(ProductSearch.withRotation(request.rotationFrom(), request.rotationTo()))
+                .and(ProductSearch.withPrices(request.purchaseFrom(), request.purchaseTo(), request.saleFrom(),
+                        request.saleTo()))
+                .and(ProductSearch.withStockValue(request.valueFrom(), request.valueTo()));
         List<String> codes = request.nomenclatures() == null ? List.of() : request.nomenclatures().stream()
                 .map(code -> code.replaceAll("\\D", ""))
                 .filter(code -> !code.isEmpty() && code.length() <= 6)
@@ -125,7 +132,7 @@ public class ProductCatalogService {
         Page<Product> found = products.findAll(spec, PageRequest.of(page, PAGE_SIZE, sort(request)));
         UUID newestReport = imports.findNewestReportIds(storeId, Limit.of(1)).stream().findFirst().orElse(null);
         List<ProductListItem> items = found.getContent().stream()
-                .map(product -> mapper.toListItem(product, today, newestReport))
+                .map(product -> mapper.toListItem(product, today, newestReport, withPurchase))
                 .toList();
         return new ProductListPage(items, found.getTotalElements(), found.hasNext());
     }

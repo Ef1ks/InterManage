@@ -31,7 +31,7 @@ public interface TransferNoteMapper {
     @Mapping(target = "computer", source = "macro.computer")
     @Mapping(target = "queuePosition", source = "macro.queuePosition")
     TransferNoteResponse toResponse(TransferNote note, String status, String failure, boolean withdrawal,
-            TransferNoteResponse.Order order, List<String> warnings, List<TransferNoteResponse.Line> lines,
+            boolean receiptCorrection, boolean forReceipt, TransferNoteResponse.Order order, List<String> warnings, List<TransferNoteResponse.Line> lines,
             AgentMacroApi.Job macro);
 
     @Mapping(target = "removed", expression = "java(line.getRemovedAt() != null)")

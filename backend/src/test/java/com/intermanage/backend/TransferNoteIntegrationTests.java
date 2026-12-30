@@ -206,6 +206,25 @@ class TransferNoteIntegrationTests {
     }
 
     @Test
+    void zeroInOrderClosesItWithoutLineOnNote() throws Exception {
+        List<String> items = jdbc.queryForList("""
+                select i.id::text from deli_order_items i join products p on p.id = i.product_id
+                where i.order_id = ?::uuid order by p.name""", String.class, orderId);
+        String request = "{\"orderId\":\"" + orderId + "\",\"copies\":0,\"lines\":[{\"code\":\"" + kabanosy.ean()
+                + "\",\"quantity\":1}],\"orderItems\":[{\"id\":\"" + items.get(0) + "\",\"quantity\":1},{\"id\":\""
+                + items.get(1) + "\",\"quantity\":%s}]}";
+        send(owner, post(url("/issue")), request.formatted("-1")).andExpect(status().isBadRequest());
+        String note = JsonPath.read(body(send(owner, post(url("/issue")), request.formatted("0"))
+                .andExpect(jsonPath("$.orderMessage").isEmpty())
+                .andExpect(jsonPath("$.order.fulfilled").value(true))), "$.id");
+        assertThat(export(note, "proto")).isEqualTo(kabanosy.ean() + "000001000\r\n");
+        assertThat(jdbc.queryForObject("""
+                select string_agg(i.ordered_quantity || '/' || i.quantity, ',' order by p.name) from deli_order_items i
+                join products p on p.id = i.product_id where i.order_id = ?::uuid""", String.class, orderId))
+                .isEqualTo("1.250/1.000,2.000/0.000");
+    }
+
+    @Test
     void codesFromPersonMakeNoteWithoutForm() throws Exception {
         String reply = ask("update_transfer_note", "{\"note\":\"\",\"direction\":\"issue\",\"store\":\"" + shopNumber + "\",\"items\":[{\"code\":\""
                 + kabanosy.ean() + "\",\"quantity\":2.5},{\"code\":\"1234\",\"quantity\":1},{\"code\":\""
@@ -227,8 +246,10 @@ class TransferNoteIntegrationTests {
                 .andExpect(jsonPath("$.lines[1].removed").value(true));
         act(note, "approve", "{\"copies\":0}").andExpect(jsonPath("$.status").value("WAITING"));
         assertThat(export(note, "proto")).isEqualTo(kabanosy.ean() + "000003000\r\n");
-        assertThat(pdfText(note)).contains(kabanosy.ean(), "KABANOSY 1KG", "60,00", shopNumber)
-                .doesNotContain(pasztet.ean(), "ANULOWANA");
+        String print = pdfText(note);
+        assertThat(print).contains("KABANOSY 1KG", "60,00", shopNumber).doesNotContain("ANULOWANA");
+        // Cyfry pod kreskami EAN-13 stoją osobno, więc w tekście z PDF są między nimi odstępy.
+        assertThat(print.replaceAll("\\s", "")).contains(kabanosy.ean()).doesNotContain(pasztet.ean());
         act(note, "cancel", "{}").andExpect(jsonPath("$.status").value("CANCELLED"));
         assertThat(pdfText(note)).contains("ANULOWANA");
         act(note, "restore", "{}").andExpect(jsonPath("$.status").value("FAILED"));
@@ -436,13 +457,23 @@ class TransferNoteIntegrationTests {
                 imported);
     }
 
+    /** EAN-13 z dobrą cyfrą kontrolną: inny kod drukuje się jako Code 128 i wydruk wygląda inaczej. */
+    private static String ean() {
+        String digits = "590" + "%09d".formatted(ThreadLocalRandom.current().nextLong(1_000_000_000L));
+        int sum = 0;
+        for (int i = 0; i < 12; i++) {
+            sum += (digits.charAt(i) - '0') * (i % 2 == 0 ? 1 : 3);
+        }
+        return digits + (10 - sum % 10) % 10;
+    }
+
     private Item product(String name, String unit, String purchasePrice) {
         String imported = jdbc.queryForObject("""
                 insert into product_imports (store_id, file_name, total_rows, created_count, updated_count,
                     unchanged_count, missing_count)
                 values (?::uuid, 'test.xlsx', 1, 1, 0, 0, 0) returning id::text""", String.class, supplier);
         String itm8 = "%013d".formatted(ThreadLocalRandom.current().nextLong(10_000_000, 99_999_999));
-        String ean = "59" + ThreadLocalRandom.current().nextLong(10_000_000_000L, 99_999_999_999L);
+        String ean = ean();
         String id = jdbc.queryForObject("""
                 insert into products (store_id, itm8, ean, name, unit, vat_code, purchase_price, sale_price, active,
                     first_seen_import_id, last_seen_import_id)

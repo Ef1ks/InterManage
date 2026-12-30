@@ -28,7 +28,9 @@ export const meatPaths = {
 const meatKey = (storeId: string) => ['stores', storeId, 'meat'] as const
 const path = (storeId: string) => `/stores/${storeId}/meat-deliveries`
 
-export const scanFileUrl = (storeId: string, scanId: string) => `/api${path(storeId)}/scans/${scanId}`
+/** `page` od 1. */
+export const scanFileUrl = (storeId: string, scanId: string, page = 1) =>
+  `/api${path(storeId)}/scans/${scanId}${page > 1 ? `?page=${page}` : ''}`
 
 /** Odczyt skanu z ostatniego wgrania; trzymany w pamięci zapytań, żeby edytor dostał go po przejściu na podstronę. */
 export const scanKey = (storeId: string, scanId: string) => [...meatKey(storeId), 'scan', scanId] as const
@@ -115,12 +117,12 @@ export function exportMeatReport(
   return downloadFile(`${base}/${kind}?${query}`, `zakup-miesa.${kind}`)
 }
 
-/** Odczyt skanu przez AI: zapisuje sam skan, więc nie unieważnia danych na ekranie. */
+/** Odczyt skanu przez AI (kilka plików = strony jednego dokumentu): zapisuje sam skan, więc nie unieważnia danych na ekranie. */
 export function useScanMeatDocument(storeId: string) {
   return useMutation({
-    mutationFn: (file: Blob & { name?: string }) => {
+    mutationFn: (files: File[]) => {
       const form = new FormData()
-      form.append('file', file, file.name ?? 'wz.jpg')
+      files.forEach((file) => form.append('file', file, file.name))
       return api<MeatScanResult>(`${path(storeId)}/scan`, { method: 'POST', formData: form })
     },
     meta: { invalidates: false },

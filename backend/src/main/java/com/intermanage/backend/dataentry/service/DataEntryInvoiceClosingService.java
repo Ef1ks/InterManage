@@ -69,7 +69,7 @@ public class DataEntryInvoiceClosingService {
 
     @Transactional(readOnly = true)
     public List<InvoiceClosingItem> list(UUID storeId) {
-        return closings.findByStoreIdAndDeletedAtIsNullOrderByCreatedAtDescIdDesc(storeId).stream().map(mapper::toItem)
+        return closings.findListed(storeId).stream().map(mapper::toItem)
                 .toList();
     }
 

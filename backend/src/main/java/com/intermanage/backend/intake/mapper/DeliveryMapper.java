@@ -12,6 +12,7 @@ import com.intermanage.backend.intake.dto.DeliveryScanResponse;
 import com.intermanage.backend.intake.entity.Delivery;
 import com.intermanage.backend.intake.entity.DeliveryPhoto;
 import com.intermanage.backend.intake.entity.IntakeSupplierSettings;
+import com.intermanage.backend.ksef.dto.KsefInvoiceSummary;
 import com.intermanage.backend.ksef.entity.KsefInvoice;
 import com.intermanage.backend.supplier.entity.Supplier;
 
@@ -52,12 +53,25 @@ public interface DeliveryMapper {
 
     DeliveryResponse.InvoiceRef toInvoice(KsefInvoice invoice);
 
+    @Mapping(target = "id", source = "invoice.id")
+    @Mapping(target = "invoiceNumber", source = "invoice.invoiceNumber")
+    @Mapping(target = "issueDate", source = "invoice.issueDate")
+    @Mapping(target = "sellerName", source = "invoice.sellerName")
+    @Mapping(target = "sellerNip", source = "invoice.sellerNip")
+    @Mapping(target = "netAmount", source = "invoice.netAmount")
+    @Mapping(target = "grossAmount", source = "invoice.grossAmount")
+    @Mapping(target = "baseSupplierInvoice", source = "invoice.baseSupplierInvoice")
     @Mapping(target = "correction", expression = "java(invoice.isCorrection())")
     @Mapping(target = "numberMatches", source = "numberMatches")
     @Mapping(target = "takenBy", source = "takenBy")
     @Mapping(target = "entered", source = "entered")
+    @Mapping(target = "supplyDate", source = "supplyDate")
+    @Mapping(target = "buyerStore", source = "buyerStore")
+    @Mapping(target = "otherStore", source = "otherStore")
+    @Mapping(target = "summary", source = "summary")
     InvoiceCandidate toCandidate(KsefInvoice invoice, boolean numberMatches, java.time.LocalDate takenBy,
-            boolean entered);
+            boolean entered, java.time.LocalDate supplyDate, String buyerStore, boolean otherStore,
+            KsefInvoiceSummary summary);
 
     @Mapping(target = "supplierId", source = "settings.supplier.id")
     @Mapping(target = "supplierCode", source = "settings.supplier.code")

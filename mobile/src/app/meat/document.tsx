@@ -2,12 +2,15 @@ import * as Haptics from 'expo-haptics'
 import { Image } from 'expo-image'
 import { router, Stack, useLocalSearchParams } from 'expo-router'
 import { memo, useCallback, useMemo, useState } from 'react'
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Alert, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
+import { TrashIcon } from '@/components/icons'
 import { KeyboardScreen } from '@/components/KeyboardScreen'
+import { useRemoveMeatScan } from '@/components/meat-scans'
 import { PhotoViewer } from '@/components/PhotoViewer'
 import { PickerField, type PickerOption } from '@/components/PickerField'
+import { showError, showSnack } from '@/components/Snackbar'
 import { Badge, Button, Card, ErrorText, Field, Loading, Muted } from '@/components/ui'
 import { ApiError, imageSource } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
@@ -177,6 +180,7 @@ function Editor({
   const suppliers = useSuppliers(storeId)
   const articles = useMeatArticles(storeId)
   const { save, remove, restore } = useMeatActions(storeId)
+  const scanRemoval = useRemoveMeatScan(storeId)
 
   const canEdit = !!me && (me.owner || me.permissions.MEAT_PURCHASES === 'EDIT')
   const deleted = saved?.deletedAt != null
@@ -273,12 +277,52 @@ function Editor({
   const fail = (e: Error) => Alert.alert('Nie udało się', e instanceof ApiError ? e.message : undefined)
 
   const scanId = saved?.scanId ?? scan?.scanId ?? null
-  const contentType = saved ? saved.scanContentType : (scan?.contentType ?? null)
+  const pageTypes = (saved ? saved.scanPageTypes : scan?.pageTypes) ?? []
   const today = todayIso()
+
+  const removeDocument = () => {
+    if (saved) {
+      remove.mutate(saved.id, {
+        onSuccess: () => {
+          showSnack(`Usunięto WZ ${saved.documentNumber}`, {
+            action: {
+              label: 'Przywróć',
+              run: () => void restore.mutateAsync(saved.id).catch(showError('Nie udało się przywrócić')),
+            },
+          })
+          router.back()
+        },
+        onError: fail,
+      })
+    } else if (scan?.scanId) {
+      scanRemoval.remove(scan.scanId, () => router.back())
+    }
+  }
+  const removable = !readOnly && (saved !== null || scan?.scanId != null)
+  const removing = remove.isPending || scanRemoval.pending
 
   return (
     <KeyboardScreen>
-      <Stack.Screen options={{ title: saved ? `WZ ${saved.documentNumber}` : 'Nowy dokument WZ' }} />
+      <Stack.Screen
+        options={{
+          title: saved ? `WZ ${saved.documentNumber}` : 'Nowy dokument WZ',
+          headerRight: removable
+            ? () => (
+                <Pressable
+                  onPress={removeDocument}
+                  disabled={removing}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel={saved ? 'Usuń dokument' : 'Usuń odczyt'}
+                  style={({ pressed }) => [styles.headerButton, { opacity: removing || pressed ? 0.5 : 1 }]}
+                >
+                  <TrashIcon color={t.danger} size={20} />
+                  <Text style={{ color: t.danger, fontSize: 16, fontWeight: '600' }}>Usuń</Text>
+                </Pressable>
+              )
+            : undefined,
+        }}
+      />
       <ScrollView
         contentContainerStyle={{ padding: 20, gap: 16, paddingBottom: insets.bottom + 24 }}
         keyboardShouldPersistTaps="handled"
@@ -308,7 +352,7 @@ function Editor({
               .join(' · ')}
           </Muted>
         ) : null}
-        {scanId ? <ScanPreview storeId={storeId} scanId={scanId} contentType={contentType} /> : null}
+        {scanId ? <ScanPreview storeId={storeId} scanId={scanId} pageTypes={pageTypes} /> : null}
 
         {scan?.duplicateId ? (
           <Card style={{ backgroundColor: t.warnBg, borderColor: t.warnBg }}>
@@ -383,12 +427,13 @@ function Editor({
             ) : null}
             {error ? <ErrorText>{error}</ErrorText> : null}
             <Button title={saved ? 'Zapisz zmiany' : 'Zapisz dokument'} loading={save.isPending} onPress={submit} />
-            {saved ? (
+            {removable ? (
               <Button
-                title="Usuń dokument"
+                title={saved ? 'Usuń dokument' : 'Usuń odczyt'}
                 variant="ghost"
-                loading={remove.isPending}
-                onPress={() => remove.mutate(saved.id, { onError: fail })}
+                icon={<TrashIcon color={t.danger} size={20} />}
+                loading={removing}
+                onPress={removeDocument}
               />
             ) : null}
           </>
@@ -549,28 +594,66 @@ const LineCard = memo(function LineCard({
   )
 })
 
-/** Zdjęcie dokumentu nad pozycjami, żeby porównać ceny; dotknięcie powiększa. PDF tylko w przeglądarce. */
-function ScanPreview({
-  storeId,
-  scanId,
-  contentType,
-}: {
-  storeId: string
-  scanId: string
-  contentType: string | null
-}) {
+/** Zdjęcia dokumentu nad pozycjami, żeby porównać ceny; dotknięcie powiększa. PDF tylko w przeglądarce. */
+function ScanPreview({ storeId, scanId, pageTypes }: { storeId: string; scanId: string; pageTypes: string[] }) {
   const t = useTheme()
-  const [open, setOpen] = useState(false)
-  const source = useMemo(() => imageSource(scanImagePath(storeId, scanId)), [storeId, scanId])
-  if (contentType === 'application/pdf') {
-    return <Muted>Skan tego dokumentu to PDF. Obejrzysz go w aplikacji w przeglądarce.</Muted>
-  }
+  const { width } = useWindowDimensions()
+  const [open, setOpen] = useState<number | null>(null)
+  const images = useMemo(
+    () =>
+      pageTypes.flatMap((type, index) =>
+        type === 'application/pdf'
+          ? []
+          : [{ page: index + 1, source: imageSource(scanImagePath(storeId, scanId, index + 1)) }],
+      ),
+    [storeId, scanId, pageTypes],
+  )
+  const pdf = images.length < pageTypes.length
+  const several = pageTypes.length > 1
+  const shown = images.find((image) => image.page === open)
+  const label = (page: number) => (several ? `Zdjęcie WZ, strona ${page} z ${pageTypes.length}` : 'Zdjęcie WZ')
+  // Przy kilku stronach brzeg następnej wystaje, więc widać, że można przesunąć.
+  const pageWidth = width - 40 - (images.length > 1 ? 48 : 0)
   return (
     <>
-      <Pressable onPress={() => setOpen(true)} accessibilityRole="imagebutton" accessibilityLabel="Powiększ zdjęcie WZ">
-        <Image source={source} style={[styles.photo, { backgroundColor: t.muted }]} contentFit="cover" />
-      </Pressable>
-      <PhotoViewer source={open ? source : null} title="Zdjęcie WZ" onClose={() => setOpen(false)} />
+      {images.length > 0 ? (
+        <ScrollView
+          horizontal
+          scrollEnabled={images.length > 1}
+          showsHorizontalScrollIndicator={false}
+          snapToInterval={pageWidth + 10}
+          decelerationRate="fast"
+          contentContainerStyle={{ gap: 10 }}
+        >
+          {images.map(({ page, source }) => (
+            <Pressable
+              key={page}
+              onPress={() => setOpen(page)}
+              accessibilityRole="imagebutton"
+              accessibilityLabel={`Powiększ: ${label(page)}`}
+            >
+              <Image
+                source={source}
+                style={[styles.photo, { width: pageWidth, backgroundColor: t.muted }]}
+                contentFit="cover"
+              />
+              {several ? (
+                <View style={styles.pageNumber}>
+                  <Text style={styles.pageNumberText}>
+                    {page} / {pageTypes.length}
+                  </Text>
+                </View>
+              ) : null}
+            </Pressable>
+          ))}
+        </ScrollView>
+      ) : null}
+      {pdf ? <Muted>Skan tego dokumentu to PDF. Obejrzysz go w aplikacji w przeglądarce.</Muted> : null}
+      <PhotoViewer
+        source={shown?.source ?? null}
+        title={shown ? label(shown.page) : 'Zdjęcie WZ'}
+        onClose={() => setOpen(null)}
+      />
     </>
   )
 }
@@ -578,5 +661,16 @@ function ScanPreview({
 const styles = StyleSheet.create({
   linesHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   step: { width: 50, height: 50, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  photo: { width: '100%', height: 220, borderRadius: 14 },
+  photo: { height: 220, borderRadius: 14 },
+  headerButton: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  pageNumber: {
+    position: 'absolute',
+    right: 10,
+    bottom: 10,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+  },
+  pageNumberText: { color: '#ffffff', fontSize: 13, fontWeight: '600', fontVariant: ['tabular-nums'] },
 })

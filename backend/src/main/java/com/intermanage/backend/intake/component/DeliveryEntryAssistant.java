@@ -93,4 +93,17 @@ public interface DeliveryEntryAssistant {
     default Map<Integer, SubfamilyChoice> subfamilies(String supplierName, List<SubfamilyQuestion> questions) {
         return Map.of();
     }
+
+    /** Nowy artykuł z faktury do pytania, czy to produkt na kuchnię. */
+    record KitchenQuestion(int no, String invoiceName, String name, String invoiceUnit, BigDecimal unitNet) {
+    }
+
+    /**
+     * Które nowe artykuły kupiono na kuchnię sklepu, a nie na sprzedaż: pozycja → krótki powód. {@code examples}: co
+     * sklep kupuje na kuchnię od tego dostawcy. Brak klucza = towar na sprzedaż albo model nie jest pewny.
+     */
+    default Map<Integer, String> kitchen(String supplierName, List<String> examples,
+            List<KitchenQuestion> questions) {
+        return Map.of();
+    }
 }

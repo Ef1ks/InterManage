@@ -231,7 +231,17 @@ sealed partial class Player
     {
         if (item.Row is UiNode clicked)
         {
-            var doubt = UiSelection.Confirm(clicked, item.Grid, Pause);
+            var doubt = UiSelection.Confirm(clicked, item.Grid, Pause, out var retry);
+            // Klik w wiersz potrafi przepaść, gdy strona stoi po bonie PDF albo jeszcze się przeładowuje: zaznaczony
+            // zostaje pierwszy wiersz listy (09575, 30.12.2026, zamknięcie 18. faktury z 19). Ponowny klik w ten sam wiersz
+            // niczego nie zmienia, a dalej makro idzie i tak dopiero po widocznym zaznaczeniu.
+            for (var attempt = 2; retry != null && attempt <= 4; attempt++)
+            {
+                AutoClosePdfs();
+                Pause(1000 * (attempt - 1));
+                UiTrace.Add("wiersz nadal niezaznaczony, klik " + attempt + ": " + doubt);
+                doubt = UiSelection.ClickAgain(retry, item.Grid, Pause, out retry);
+            }
             return doubt == "" ? "" : "Nie widać, czy wiersz \"" + (Html.CellText(item.Row, 0) + " " + Html.CellText(item.Row, 1)).Trim()
                 + "\" jest zaznaczony (" + doubt + ").";
         }

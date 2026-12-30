@@ -16,6 +16,7 @@ import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,6 +35,8 @@ import com.intermanage.backend.intake.entity.IntakeStoreSettings;
 import com.intermanage.backend.intake.mapper.DeliveryMapper;
 import com.intermanage.backend.intake.repository.DeliveryRepository;
 import com.intermanage.backend.intake.repository.IntakeStoreSettingsRepository;
+import com.intermanage.backend.ksef.component.KsefInvoiceReader;
+import com.intermanage.backend.ksef.dto.KsefInvoiceSummary;
 import com.intermanage.backend.ksef.entity.KsefBaseSupplierCode;
 import com.intermanage.backend.ksef.entity.KsefConnection;
 import com.intermanage.backend.ksef.entity.KsefInvoice;
@@ -41,6 +44,7 @@ import com.intermanage.backend.ksef.repository.KsefBaseSupplierCodeRepository;
 import com.intermanage.backend.ksef.repository.KsefConnectionRepository;
 import com.intermanage.backend.ksef.repository.KsefInvoiceRepository;
 import com.intermanage.backend.ksef.repository.KsefInvoiceSearch;
+import com.intermanage.backend.ksef.repository.KsefInvoiceXmlRepository;
 import com.intermanage.backend.ksef.service.KsefInvoiceService;
 import com.intermanage.backend.push.service.PushService;
 import com.intermanage.backend.store.entity.Store;
@@ -71,6 +75,9 @@ public class DeliveryInvoiceService {
     private static final int DOCUMENT_DAYS_AFTER = 7;
     /** Tyle znaków numeru faktury dostawcy podaje refaktura bazy ({@code DDDNrFaDostawcy}). */
     private static final int BASE_INVOICE_CUT = 10;
+    /** Okno ręcznego przypięcia: tyle faktur bez szukania i tyle wyników wyszukiwarki. */
+    private static final int MANUAL_LIST = 60;
+    private static final int MANUAL_SEARCH = 100;
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("d.MM HH:mm");
     private static final Pattern DIGITS = Pattern.compile("\\d+");
     private static final Pattern DATE_SUFFIX =
@@ -84,6 +91,8 @@ public class DeliveryInvoiceService {
     private final KsefConnectionRepository connections;
     private final KsefBaseSupplierCodeRepository baseSupplierCodes;
     private final KsefInvoiceService ksefInvoices;
+    private final KsefInvoiceXmlRepository xmlFiles;
+    private final KsefInvoiceReader reader;
     private final DeliveryProgressService progress;
     private final IntakeStoreSettingsRepository storeSettings;
     private final StoreRepository stores;
@@ -95,13 +104,16 @@ public class DeliveryInvoiceService {
 
     public DeliveryInvoiceService(DeliveryRepository deliveries, KsefInvoiceRepository invoices,
             KsefConnectionRepository connections, KsefBaseSupplierCodeRepository baseSupplierCodes,
-            KsefInvoiceService ksefInvoices, DeliveryProgressService progress, IntakeStoreSettingsRepository storeSettings,
+            KsefInvoiceService ksefInvoices, KsefInvoiceXmlRepository xmlFiles, KsefInvoiceReader reader,
+            DeliveryProgressService progress, IntakeStoreSettingsRepository storeSettings,
             StoreRepository stores, SupplierRepository suppliers, AppUserRepository users, PushService push, DeliveryMapper mapper, TransactionTemplate transaction) {
         this.deliveries = deliveries;
         this.invoices = invoices;
         this.connections = connections;
         this.baseSupplierCodes = baseSupplierCodes;
         this.ksefInvoices = ksefInvoices;
+        this.xmlFiles = xmlFiles;
+        this.reader = reader;
         this.progress = progress;
         this.storeSettings = storeSettings;
         this.stores = stores;
@@ -310,7 +322,7 @@ public class DeliveryInvoiceService {
     /**
      * Faktury do ręcznego przypięcia: z {@code query} wyszukiwarka faktur sklepu (numer, sprzedawca, NIP) bez
      * ograniczenia dat, bo data dokumentu bywa źle odczytana albo faktura przychodzi dużo później; bez niego
-     * faktury sprzedawcy dostawy z miesiąca wokół dostawy.
+     * faktury sprzedawcy dostawy z całej historii, {@link #MANUAL_LIST} najbliższych dnia dostawy.
      */
     @Transactional(readOnly = true)
     public List<InvoiceCandidate> candidates(UUID storeId, UUID deliveryId, String query) {
@@ -320,7 +332,7 @@ public class DeliveryInvoiceService {
         if (query != null && !query.isBlank()) {
             List<UUID> ids = ksefInvoices.ids(storeId, new KsefInvoiceSearch.Filter(query.strip(),
                     null, null, KsefInvoiceSearch.Entered.ALL, KsefInvoiceSearch.Kind.ALL,
-                    null, true), null, 30);
+                    null, true), null, MANUAL_SEARCH);
             Map<UUID, KsefInvoice> byId = invoices.findAllById(ids).stream()
                     .collect(Collectors.toMap(KsefInvoice::getId, invoice -> invoice));
             found = ids.stream().map(byId::get).filter(invoice -> invoice != null).toList();
@@ -328,7 +340,8 @@ public class DeliveryInvoiceService {
             String companyNip = companyNip(storeId);
             String sellerNip = sellerNip(delivery);
             found = companyNip == null || sellerNip == null ? List.of()
-                    : ofSeller(storeId, companyNip, sellerNip, day.minusDays(30), day.plusDays(15));
+                    : Stream.concat(lateRebilled(storeId, companyNip, sellerNip, day, 0).stream(),
+                            closestOfSeller(storeId, companyNip, sellerNip, day).stream()).distinct().toList();
         }
         Map<UUID, LocalDate> takenBy = new HashMap<>();
         if (!found.isEmpty()) {
@@ -345,11 +358,23 @@ public class DeliveryInvoiceService {
                     });
         }
         Set<UUID> entered = progress.entered(storeId, found.stream().map(KsefInvoice::getId).toList());
+        Map<UUID, KsefInvoiceSummary> summaries = ksefInvoices
+                .summariesOf(storeId, found.stream().map(KsefInvoice::getId).toList()).stream()
+                .collect(Collectors.toMap(KsefInvoiceSummary::id, summary -> summary));
+        Map<UUID, KsefInvoiceService.BuyerStore> buyers = ksefInvoices.buyerStores(storeId, found);
         return found.stream()
-                .map(invoice -> mapper.toCandidate(invoice, numberMatches(invoice, delivery.getDocumentNumber()),
-                        takenBy.get(invoice.getId()), entered.contains(invoice.getId())))
+                .map(invoice -> {
+                    KsefInvoiceService.BuyerStore buyer = buyers.get(invoice.getId());
+                    return mapper.toCandidate(invoice, numberMatches(invoice, delivery.getDocumentNumber()),
+                            takenBy.get(invoice.getId()), entered.contains(invoice.getId()), supplyDate(invoice),
+                            buyer == null ? null : buyer.label(), buyer != null && !buyer.id().equals(storeId),
+                            summaries.get(invoice.getId()));
+                })
+                // Refaktura bazy przychodzi kilka dni po dostawie, więc bliżej jest ta z datą dostawy z WZ.
                 .sorted(Comparator.comparing(InvoiceCandidate::numberMatches).reversed()
-                        .thenComparing(candidate -> Math.abs(candidate.issueDate().toEpochDay() - day.toEpochDay())))
+                        .thenComparing(InvoiceCandidate::otherStore)
+                        .thenComparing(candidate -> daysFrom(day, candidate.supplyDate() != null
+                                ? candidate.supplyDate() : candidate.issueDate())))
                 .toList();
     }
 
@@ -646,9 +671,7 @@ public class DeliveryInvoiceService {
         List<KsefInvoice> found = new ArrayList<>(invoices.findOfSeller(companyNip, sellerNip, from, to));
         // Towar dostawcy fakturowany przez bazę (refaktura SCA PR z jego kodem, przypisanym do NIP-u dostawcy w oknie
         // „Kody z bazy” Wprowadzania danych; 2026-12-18, Kraina Ciast): faktura jest od bazy, nie od dostawcy.
-        Set<String> codes = baseSupplierCodes.findByNipAndDeletedAtIsNull(companyNip).stream()
-                .filter(code -> sellerNip.equals(nip(code.getSupplierNip())))
-                .map(KsefBaseSupplierCode::getCode).collect(Collectors.toSet());
+        Set<String> codes = baseCodes(companyNip, sellerNip);
         if (!codes.isEmpty()) {
             invoices.findBaseRebilled(companyNip, from, to).stream()
                     .filter(invoice -> codes.contains(KsefBaseSupplierCode.normalize(invoice.getBaseSupplierCode())))
@@ -659,8 +682,54 @@ public class DeliveryInvoiceService {
         return ksefInvoices.visibleInStore(storeId, found);
     }
 
+    /** Faktury i refaktury bazy sprzedawcy bez ograniczenia dat, najbliższe dnia dostawy (ręczne przypięcie). */
+    private List<KsefInvoice> closestOfSeller(UUID storeId, String companyNip, String sellerNip, LocalDate day) {
+        Set<String> codes = baseCodes(companyNip, sellerNip);
+        // Zapas na faktury innych sklepów firmy, które odpadają po IDWew.
+        return ksefInvoices.visibleInStore(storeId, invoices.findClosestOfSeller(companyNip, sellerNip,
+                        codes.isEmpty() ? Set.of("-") : codes, day, MANUAL_LIST * 3))
+                .stream().limit(MANUAL_LIST).toList();
+    }
+
+    /** Kody dostawcy w bazie (bez zer wiodących) przypisane do jego NIP-u w oknie „Kody z bazy”. */
+    private Set<String> baseCodes(String companyNip, String sellerNip) {
+        return baseSupplierCodes.findByNipAndDeletedAtIsNull(companyNip).stream()
+                .filter(code -> sellerNip.equals(nip(code.getSupplierNip())))
+                .map(KsefBaseSupplierCode::getCode).collect(Collectors.toSet());
+    }
+
+    /**
+     * Refaktury bazy wystawione później niż {@code afterDays} dni po dostawie, ale za towar z tego dnia: zwykle przychodzą
+     * po 1-3 dniach, bywa po 8 i więcej (2026-12-29, Waldi: refaktura 0956386413 za WZ 21565 i 21575 z 21.12), a datę
+     * dostawy podają w XML.
+     */
+    List<KsefInvoice> lateRebilled(UUID storeId, String companyNip, String sellerNip, LocalDate day, int afterDays) {
+        return ofSeller(storeId, companyNip, sellerNip, day.plusDays(afterDays + 1L), day.plusDays(NUMBER_DAYS_AFTER))
+                .stream().filter(invoice -> !invoice.isCorrection() && rebilledByBase(invoice, sellerNip))
+                .filter(invoice -> {
+                    LocalDate supply = supplyDate(invoice);
+                    return supply != null && daysFrom(day, supply) <= DAYS_CLOSE;
+                }).toList();
+    }
+
+    /** Data dostawy z XML faktury; {@code null}, gdy jej nie podaje albo XML nie jest pobrany. */
+    LocalDate supplyDate(KsefInvoice invoice) {
+        return xmlFiles.findById(invoice.getId()).map(xml -> {
+            try {
+                KsefInvoiceReader.Invoice read = reader.read(xml.getContent());
+                return read.saleDate() != null ? read.saleDate() : read.periodFrom();
+            } catch (KsefInvoiceReader.InvalidInvoiceException e) {
+                return null;
+            }
+        }).orElse(null);
+    }
+
+    static long daysFrom(LocalDate day, LocalDate date) {
+        return Math.abs(date.toEpochDay() - day.toEpochDay());
+    }
+
     /** Refaktura bazy (SCA PR) za towar dostawcy, a nie faktura samej bazy dla dostawy od bazy. */
-    private static boolean rebilledByBase(KsefInvoice invoice, String sellerNip) {
+    static boolean rebilledByBase(KsefInvoice invoice, String sellerNip) {
         return invoice.getBaseSupplierCode() != null && !invoice.getBaseSupplierCode().isBlank()
                 && !sellerNip.equals(nip(invoice.getSellerNip()));
     }

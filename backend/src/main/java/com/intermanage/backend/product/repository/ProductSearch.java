@@ -197,6 +197,23 @@ public final class ProductSearch {
         return (root, query, cb) -> cb.and(between(cb, root.get("rotation"), from, to).toArray(Predicate[]::new));
     }
 
+    /** Cena zakupu netto i cena sprzedaży brutto (w promocji regularna) w przedziałach, granice włącznie. */
+    public static Specification<Product> withPrices(BigDecimal purchaseFrom, BigDecimal purchaseTo,
+            BigDecimal saleFrom, BigDecimal saleTo) {
+        return (root, query, cb) -> {
+            List<Predicate> all = new ArrayList<>(between(cb, root.get("purchasePrice"), purchaseFrom, purchaseTo));
+            all.addAll(between(cb, root.get("salePrice"), saleFrom, saleTo));
+            return cb.and(all.toArray(Predicate[]::new));
+        };
+    }
+
+    /** Wartość stanu w cenach zakupu netto (stan × cena zakupu) w przedziale, granice włącznie. */
+    public static Specification<Product> withStockValue(BigDecimal from, BigDecimal to) {
+        return (root, query, cb) -> cb.and(between(cb,
+                cb.prod(root.<BigDecimal>get("stock"), root.<BigDecimal>get("purchasePrice")), from, to)
+                .toArray(Predicate[]::new));
+    }
+
     /** Podrodzina artykułu zaczyna się od któregoś kodu (rejon "01", rodzina "0101", podrodzina "010101"). */
     public static Specification<Product> inNomenclatures(List<String> codes) {
         return (root, query, cb) -> cb.or(codes.stream()
@@ -220,7 +237,7 @@ public final class ProductSearch {
         return cb.function("ltrim", String.class, ean, cb.literal("0"));
     }
 
-    private static List<Predicate> between(CriteriaBuilder cb, Path<BigDecimal> value, BigDecimal from,
+    private static List<Predicate> between(CriteriaBuilder cb, Expression<BigDecimal> value, BigDecimal from,
             BigDecimal to) {
         List<Predicate> all = new ArrayList<>();
         if (from != null) {

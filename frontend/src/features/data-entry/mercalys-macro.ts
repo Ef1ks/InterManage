@@ -139,6 +139,8 @@ function integrationLines() {
       `WEBWAIT|${DIALOG}|Oui|${screen.confirmText}|${PAGE_TIMEOUT_MS}`,
       `WEBCLICK|${DIALOG}|Oui`,
       `WEBPAGE|${WINDOW}|${screen.resultPage}|${screen.result}|${INTEGRATION_TIMEOUT_MS}|${screen.alertWindow}|${screen.emptyText}|${screen.alertButton}|bez-integracji${busy}`,
+      // Treść wyniku na koniec raportu, bo po Powrót znika (RetiloDo od 1.55, starsze pomijają linię).
+      `#WEBTEXT|${WINDOW}|${screen.resultPage}|Wynik integracji plików`,
       `WEBCLICK|${WINDOW}|${screen.result}`,
       'WEBGOTO|bez-integracji',
       `LABEL|${busyLabel}`,
@@ -1409,10 +1411,17 @@ export function transferStartLines() {
 }
 
 /** EAN i ilość zawsze w swoich polach, więc klawisze nie trafią w inne okno ani pole; `^a` zastępuje startowe 0,000. */
-export const transferEanLine = (ean: string) => `WEBKEY|${WINDOW}|${TRANSFER_SCREEN.eanField}|^a${ean}{Enter}`
+export const transferEanLines = (ean: string) => [
+  `WEBMARK|${WINDOW}|${TRANSFER_SCREEN.eanField}`,
+  `WEBKEY|${WINDOW}|${TRANSFER_SCREEN.eanField}|^a${ean}{Enter}`,
+  `WEBRELOAD|${WINDOW}|${TRANSFER_SCREEN.eanField}|${PAGE_TIMEOUT_MS}`,
+]
 
-export const transferQuantityLine = (quantity: string) =>
-  `WEBKEY|${WINDOW}|${TRANSFER_SCREEN.quantityField}|^a${quantity}{Enter}`
+/** Przyjęta ilość czyści pole kodu; bez tego makro staje, zamiast wpisać następny kod w starą stronę i zgubić pozycję. */
+export const transferQuantityLines = (quantity: string) => [
+  `WEBKEY|${WINDOW}|${TRANSFER_SCREEN.quantityField}|^a${quantity}{Enter}`,
+  `WEBVALUE|${WINDOW}|${TRANSFER_SCREEN.eanField}|^$|${PAGE_TIMEOUT_MS}`,
+]
 
 /** Przeniesienie wszystkich wpisanych artykułów, Tak przy zmianie stanu i Tak przy wydruku; pytania rozróżnia ich tekst. */
 export function transferFinishLines() {

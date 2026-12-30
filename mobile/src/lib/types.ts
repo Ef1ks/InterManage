@@ -125,6 +125,8 @@ export type SalesArticle = {
   stock: number | null
   rotation: number | null
   caseSize: number | null
+  /** Kod PLU z raportu kartoteki. */
+  plu: string | null
   reportGeneratedAt: string | null
   nomenclaturePath: NomenclatureOption[]
   cadencier: boolean

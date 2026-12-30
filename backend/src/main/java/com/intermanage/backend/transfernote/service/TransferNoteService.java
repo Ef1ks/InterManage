@@ -173,6 +173,10 @@ public class TransferNoteService {
     public record DocumentChosen(UUID storeId, UUID noteId) {
     }
 
+    /** Powstało wydanie do przyjęcia, które drugi sklep ma już w Mercalys. */
+    public record IssuedForReceipt(UUID storeId, UUID noteId, UUID receiptId, UUID userId) {
+    }
+
     /** Dokument z Mercalys z tym samym towarem; idzie do osoby w {@code existing} przy błędzie 409. */
     public record Existing(UUID id, String number, LocalDate date) {
     }
@@ -358,6 +362,10 @@ public class TransferNoteService {
                 throw ApiException.conflict("Przyjęcie dotyczy " + TransferLedger.named(note.getSourceNumber())
                         + ", sklepu nie można zmienić");
             }
+            if (note.getReceiptNoteId() != null) {
+                throw ApiException.conflict("Ta MM jest do towaru, który przyjął już " + note.getTargetName()
+                        + ", więc sklepu nie można zmienić");
+            }
             if (request.orderId() != null) {
                 if (!seesOrders(principal)) {
                     throw ApiException.forbidden("Brak dostępu do zamówień garmażu");
@@ -487,6 +495,12 @@ public class TransferNoteService {
      * Makro, które nie ruszy, zostawia powód i „Ponów”. Wydana MM jest od razu do przeliczenia w drugim sklepie.
      */
     public TransferNoteResponse approve(UUID storeId, UUID id, TransferNoteRequests.Approve request, Actor actor) {
+        return approve(storeId, id, request, actor, null);
+    }
+
+    /** {@code orderQuantities}: ilości pozycji zamówienia wpisane przez osobę (0 = nie pojechała) albo {@code null}. */
+    TransferNoteResponse approve(UUID storeId, UUID id, TransferNoteRequests.Approve request, Actor actor,
+            Map<UUID, BigDecimal> orderQuantities) {
         int copies = request.copies();
         Approved approved = transaction.execute(status -> {
             lock(storeId);
@@ -499,6 +513,10 @@ public class TransferNoteService {
                 }
                 // Drugiemu sklepowi, który MM już dostał, zmiana NIP-u nie może zablokować przyjęcia.
                 sameCompany.require(storeId, note.getTargetStoreId());
+                if (note.getReceiptNoteId() != null && !unpaired(storeId, note.getReceiptNoteId())) {
+                    throw ApiException.conflict(note.getTargetName() + " ma już wydanie do tego przyjęcia albo je "
+                            + "skorygował. Odrzuć ten szkic");
+                }
             }
             if (received) {
                 requireCounted(note);
@@ -521,6 +539,9 @@ public class TransferNoteService {
             }
             if (note.getKind() == TransferNoteKind.REVERSAL) {
                 requireStillThere(note, found);
+                if (correctsReceipt(note)) {
+                    requireWhole(note, found);
+                }
                 requireCorrectable(storeId, note.getSourceNoteId(), note.getSourceDocumentId(), quantities(found));
             }
             Document existing = existing(note, request);
@@ -545,16 +566,21 @@ public class TransferNoteService {
         });
         switch (approved) {
             case SENT -> {
-                fulfillOrder(storeId, id, actor);
+                fulfillOrder(storeId, id, actor, orderQuantities);
                 send(storeId, id, actor.userId());
             }
             case EXISTING -> {
-                fulfillOrder(storeId, id, actor);
+                fulfillOrder(storeId, id, actor, orderQuantities);
                 events.publishEvent(new DocumentChosen(storeId, id));
             }
             case EMPTY -> events.publishEvent(new Settled(id));
         }
-        tellOther(storeId, id);
+        UUID receiptId = transaction.execute(status -> load(storeId, id).getReceiptNoteId());
+        if (receiptId != null) {
+            events.publishEvent(new IssuedForReceipt(storeId, id, receiptId, actor.userId()));
+        } else {
+            tellOther(storeId, id);
+        }
         live.publish(storeId, TOPIC, Map.of());
         return get(storeId, id);
     }
@@ -564,7 +590,7 @@ public class TransferNoteService {
      * podobny dokument zatrzymuje MM, bo makro wprowadziłoby towar drugi raz.
      */
     private Document existing(TransferNote note, TransferNoteRequests.Approve request) {
-        if (note.hasSignedLines()) {
+        if (note.hasSignedLines() && !correctsReceipt(note)) {
             return null;
         }
         boolean separate = Boolean.TRUE.equals(request.separate());
@@ -585,6 +611,39 @@ public class TransferNoteService {
         throw ApiException.conflict("Ta MM wygląda na już wprowadzoną w Mercalys: " + found.stream()
                 .map(one -> one.number() + " z " + one.date().format(DAY)).collect(Collectors.joining(", ")))
                 .withProperty("existing", found);
+    }
+
+    /** Przyjęcie dalej nie ma ani wydania, ani korekty. */
+    private boolean unpaired(UUID storeId, UUID receiptId) {
+        try {
+            TransferMovement summary = ledger.find(storeId, null, null, receiptId).summary();
+            return summary.status() == TransferMovement.Status.UNISSUED && summary.correctionId() == null;
+        } catch (ApiException e) {
+            return false;
+        }
+    }
+
+    /** Korekta przyjęcia bez wydania, a nie poprawa wydanej MM. */
+    boolean correctsReceipt(TransferNote note) {
+        return note.getKind() == TransferNoteKind.REVERSAL && note.getSourceNoteId() != null
+                && notes.findById(note.getSourceNoteId())
+                        .filter(source -> source.getKind() == TransferNoteKind.RECEIPT).isPresent();
+    }
+
+    /** Część przyjęcia bez wydania dalej nie miałaby właściciela. */
+    private void requireWhole(TransferNote note, List<TransferNoteLine> found) {
+        if (!unpaired(note.getStoreId(), note.getSourceNoteId())) {
+            throw ApiException.conflict("To przyjęcie ma już wydanie albo korektę. Odrzuć ten szkic");
+        }
+        Map<String, BigDecimal> whole = new LinkedHashMap<>();
+        ledger.find(note.getStoreId(), null, null, note.getSourceNoteId()).items()
+                .forEach(item -> whole.merge(item.itm8(), item.received().stripTrailingZeros(), BigDecimal::add));
+        Map<String, BigDecimal> corrected = quantities(found);
+        if (!whole.keySet().equals(corrected.keySet()) || whole.entrySet().stream()
+                .anyMatch(entry -> entry.getValue().compareTo(corrected.get(entry.getKey())) != 0)) {
+            throw ApiException.conflict("Przyjęcie bez wydania koryguje się w całości. Odrzuć szkic i kliknij "
+                    + "„Skoryguj przyjęcie” jeszcze raz");
+        }
     }
 
     /** Do Mercalys wchodzi tylko przeliczony towar; przyjąć może też osoba, która go przeliczyła. */
@@ -675,6 +734,7 @@ public class TransferNoteService {
                     TransferLedger.Movement movement = movement(storeId, note.getSourceNoteId(),
                             note.getSourceDocumentId());
                     if (movement == null) {
+                        notices.changed(note.getTargetStoreId());
                         return;
                     }
                     boolean withdrawn = movement.summary().status() == TransferMovement.Status.WITHDRAWN;
@@ -735,7 +795,7 @@ public class TransferNoteService {
     }
 
     /** Ilości z MM trafiają do zamówienia; bez prawa do zamówień albo przy błędzie zostaje powód, a MM powstaje. */
-    private void fulfillOrder(UUID storeId, UUID id, Actor actor) {
+    private void fulfillOrder(UUID storeId, UUID id, Actor actor, Map<UUID, BigDecimal> orderQuantities) {
         String message;
         try {
             message = transaction.execute(status -> {
@@ -745,6 +805,10 @@ public class TransferNoteService {
                 }
                 if (!actor.editsOrders()) {
                     return "Zamówienie oznaczy jako zrealizowane osoba z edycją Zamówienia garmażu";
+                }
+                if (orderQuantities != null) {
+                    return deliOrders.fulfillFromTransfer(storeId, note.getDeliOrderId(), orderQuantities, Map.of(),
+                            actor.userId());
                 }
                 Map<UUID, BigDecimal> quantities = new LinkedHashMap<>();
                 Map<String, BigDecimal> extras = new LinkedHashMap<>();
@@ -821,6 +885,10 @@ public class TransferNoteService {
                 TransferLedger.Movement movement = movement(storeId, id, null);
                 if (movement != null && movement.summary().status() != TransferMovement.Status.WAITING
                         && movement.summary().status() != TransferMovement.Status.WITHDRAWN) {
+                    if (movement.summary().receipts().stream().anyMatch(receipt -> receipt.linkedAt() != null)) {
+                        throw ApiException.conflict("Najpierw cofnij połączenie tej MM z przyjęciem w "
+                                + movement.summary().toStore());
+                    }
                     throw ApiException.conflict(movement.summary().toStore() + " przeliczył już tę MM, więc nie można "
                             + "jej anulować");
                 }
@@ -878,7 +946,8 @@ public class TransferNoteService {
             if (note.getKind() == TransferNoteKind.RECEIPT) {
                 TransferLedger.Movement movement = movement(storeId, note.getSourceNoteId(),
                         note.getSourceDocumentId());
-                if (movement == null || movement.summary().status() != (note.isRecount()
+                // Przyjęcie z Mercalys bez wydania nie ma MM, na którą by czekało; dokument sprawdza się niżej.
+                if (note.isUnissued() ? !note.isConfirmation() : movement == null || movement.summary().status() != (note.isRecount()
                         ? TransferMovement.Status.RECOUNT : TransferMovement.Status.WAITING)) {
                     throw ApiException.conflict("Magazynier przeliczył już tę MM jeszcze raz");
                 }
@@ -1002,7 +1071,7 @@ public class TransferNoteService {
                 : job != null && job.message() != null && !job.message().isBlank() ? job.message()
                         : "Makro nie skończyło (protokół w Agencie sklepu)";
         return mapper.toResponse(note, status, failure, status.equals("DRAFT") && withdrawal(note),
-                order == null ? null : mapper.toOrder(order),
+                correctsReceipt(note), note.getReceiptNoteId() != null, order == null ? null : mapper.toOrder(order),
                 status.equals("DRAFT") ? warnings(note, order, found) : List.of(),
                 found.stream().map(line -> mapper.toLine(line, line.getCandidates() == null ? List.of()
                         : json.readValue(line.getCandidates(), CANDIDATES))).toList(), job);

@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -70,8 +71,7 @@ public class TransferBoardService {
     }
 
     private static boolean closed(TransferMovement movement) {
-        return FINISHED.contains(movement.status()) || movement.explanation() != null || movement.dismissal() != null
-                || movement.status() == Status.UNISSUED;
+        return FINISHED.contains(movement.status()) || movement.explanation() != null || movement.dismissal() != null;
     }
 
     /** Czekające bez względu na wiek; usunięte z listy znikają po {@value #FINISHED_DAYS} dniach. */
@@ -82,9 +82,11 @@ public class TransferBoardService {
                 .toList();
     }
 
+    /** Przyjęcia bez wydania są tu bez względu na wiek: nikt za nie jeszcze nie odpowiada. */
     private List<TransferMovement> recent(UUID storeId, LocalDate today) {
-        return ledger.between(storeId, today.minusDays(OPEN_DAYS), today).stream()
-                .map(TransferLedger.Movement::summary).toList();
+        return Stream.concat(ledger.between(storeId, today.minusDays(OPEN_DAYS), today).stream()
+                        .map(TransferLedger.Movement::summary).filter(movement -> movement.status() != Status.UNISSUED),
+                ledger.unpaired(storeId).stream().map(TransferLedger.Movement::summary)).toList();
     }
 
     public TransferBoard.Counts counts(UUID storeId) {
@@ -96,7 +98,9 @@ public class TransferBoardService {
             int drafts = (int) notes.findDrafts(storeId, TransferNoteService.daysAgo(DRAFT_DAYS)).stream()
                     .filter(TransferBoardService::unfinished).count();
             return new TransferBoard.Counts(ledger.toCount(storeId).size() + (int) recounts,
-                    notes.countCounted(storeId), differences, drafts, unassigned.count(storeId));
+                    notes.countCounted(storeId), differences, drafts, unassigned.countIssues(storeId),
+                    (int) recent.stream().filter(TransferBoardService::toPair).count(),
+                    unassigned.countReceipts(storeId));
         });
     }
 
@@ -109,6 +113,11 @@ public class TransferBoardService {
     static boolean toCorrect(TransferMovement movement, UUID storeId) {
         return movement.status() == Status.DIFFERENCE && movement.explanation() == null
                 && movement.correctionId() == null && storeId.equals(movement.fromStoreId());
+    }
+
+    /** Przyjęcie bez wydania, które czeka na decyzję któregoś ze sklepów. */
+    static boolean toPair(TransferMovement movement) {
+        return movement.status() == Status.UNISSUED && movement.correctionId() == null;
     }
 
     public TransferMovement movement(UUID storeId, UUID noteId, UUID documentId, UUID receiptId) {

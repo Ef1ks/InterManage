@@ -37,13 +37,20 @@ public class TransferOwnArticles {
 
     /**
      * Oficjalny EAN wskazuje towar na pewno, kody wagi i sklepu (od 2) są w każdym sklepie inne, więc przy nich muszą się
-     * zgadzać też słowa nazwy. Klucz wyniku: {@link TransferLedger.Item#key()}.
+     * zgadzać też słowa nazwy; tak samo przy krótkich kodach warzyw i owoców (219380).
+     * Klucz wyniku: {@link TransferLedger.Item#key()}.
      */
     public Map<String, Match> match(UUID storeId, Collection<TransferLedger.Item> items) {
         Map<String, String> owners = new LinkedHashMap<>();
         for (TransferLedger.Item item : items) {
             if (ProductCodeLinkService.isOfficial(item.ean())) {
                 List<ProductCodeLinkService.CodeOwner> found = codes.owners(storeId, item.ean());
+                if (found.size() == 1) {
+                    owners.put(item.key(), found.getFirst().itm8());
+                }
+            } else if (isShort(item.ean())) {
+                List<ProductCodeLinkService.CodeOwner> found = codes.owners(storeId, item.ean()).stream()
+                        .filter(owner -> NameSimilarity.same(item.name(), owner.name())).toList();
                 if (found.size() == 1) {
                     owners.put(item.key(), found.getFirst().itm8());
                 }
@@ -70,5 +77,11 @@ public class TransferOwnArticles {
                     : new Match(null, match.product() != null ? List.of(match.product()) : match.candidates()));
         }
         return result;
+    }
+
+    /** Za krótki na EAN: wyszukiwanie po kodzie wzięłoby go za ITM8 albo pominęło. */
+    private static boolean isShort(String ean) {
+        int length = TransferArticles.key(ean).length();
+        return length > 0 && length < TransferArticles.MIN_EAN_LENGTH;
     }
 }

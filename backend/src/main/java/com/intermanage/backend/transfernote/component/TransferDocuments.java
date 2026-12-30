@@ -5,6 +5,7 @@ import java.time.LocalDate;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -131,17 +132,18 @@ public class TransferDocuments {
                 .filter(line -> line.counts() && line.getItm8() != null)
                 .forEach((TransferNoteLine line) -> result.merge(line.getItm8(), received
                         ? line.getQuantity().negate() : line.getQuantity(), BigDecimal::add));
-        return plain(result);
+        return TransferQuantities.plain(result);
     }
 
+    /** W kolejności dokumentu. */
     public static Map<String, BigDecimal> quantities(Document document) {
-        Map<String, BigDecimal> result = new HashMap<>();
+        Map<String, BigDecimal> result = new LinkedHashMap<>();
         for (DocumentLine line : document.getLines()) {
             if (line.getQuantity() != null) {
                 result.merge(line.getItm8(), line.getQuantity(), BigDecimal::add);
             }
         }
-        return plain(result);
+        return TransferQuantities.plain(result);
     }
 
     /** Ilości po EAN-ie, do porównania dwóch sklepów: ITM8 tego samego towaru bywa w nich inny. */
@@ -154,12 +156,6 @@ public class TransferDocuments {
                         negated ? line.getQuantity().negate() : line.getQuantity(), BigDecimal::add);
             }
         }
-        return plain(result);
-    }
-
-    private static Map<String, BigDecimal> plain(Map<String, BigDecimal> values) {
-        values.values().removeIf(value -> value.signum() == 0);
-        values.replaceAll((key, value) -> value.stripTrailingZeros());
-        return values;
+        return TransferQuantities.plain(result);
     }
 }

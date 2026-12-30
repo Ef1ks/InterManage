@@ -36,7 +36,7 @@ public class TransferArticles {
     private static final double MIN_SCORE = 0.45;
     private static final int SEARCH_LIMIT = 20;
     private static final int MATCH_CANDIDATES = 6;
-    private static final int MIN_EAN_LENGTH = 8;
+    static final int MIN_EAN_LENGTH = 8;
     private static final double SAME_CODE_SCORE = 0.4;
     private static final int MIN_WORD_LENGTH = 4;
     /** Tyle liter ze słowa szukamy w kartotece, w której nazwy są skracane. */

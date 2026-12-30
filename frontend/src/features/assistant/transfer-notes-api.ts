@@ -76,6 +76,10 @@ export type TransferNote = {
   authorName: string | null
   /** Szkic wycofania MM, której drugi sklep jeszcze nie przeliczył: tylko w całości. */
   withdrawal: boolean
+  /** Korekta przyjęcia bez wydania: zawsze w całości, towar schodzi ze stanu. */
+  receiptCorrection: boolean
+  /** Wydanie do towaru, który drugi sklep już przyjął: sklepu nie można zmienić. */
+  forReceipt: boolean
   countedById: string | null
   countedByName: string | null
   countedAt: string | null
@@ -151,7 +155,11 @@ export function useTransferSource(storeId: string, source: TransferSource) {
 type LineChange = { code?: string; quantity?: number; removed?: boolean }
 
 /** Zmiany MM. Odpowiedź od razu trafia do panelu; rozmowa odświeża się ze zdarzenia z serwera. */
-export function useTransferNoteActions(storeId: string) {
+export function useTransferNoteActions(
+  storeId: string,
+  /** „To ta sama”: zamiast szkicu zostaje przyjęcie, które jest już w Mercalys. */
+  onReplaced?: (id: string) => void,
+) {
   const queryClient = useQueryClient()
   const existing = useExistingNote()
   const save = (note: TransferNote) => {
@@ -180,8 +188,9 @@ export function useTransferNoteActions(storeId: string) {
   const approve = useMutation({
     mutationFn: ({ id, copies }: { id: string; copies: number }) =>
       existing.send((decision) => post(id, 'approve', { copies, ...decision })),
-    onSuccess: (note) => {
+    onSuccess: (note, { id }) => {
       save(note)
+      if (note.id !== id) onReplaced?.(note.id)
       // Przyjęta MM znika z listy czekających razem z oknem, więc wynik mówi powiadomienie.
       if (note.kind === 'RECEIPT') {
         toast.success('MM przyjęta', {

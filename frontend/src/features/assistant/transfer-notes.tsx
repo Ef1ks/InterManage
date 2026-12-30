@@ -101,6 +101,7 @@ export function TransferNoteStatus({ note }: { note: TransferNote }) {
 
 /** „MM dla 09575 Sklep”, „Przyjęcie MM od 09575 Sklep” albo „Zmiana MM0001…”. */
 export function transferTitle(note: TransferNote) {
+  if (note.receiptCorrection) return `Korekta przyjęcia ${note.sourceNumber ?? 'MM'}`
   if (note.kind === 'REVERSAL') return `Zmiana ${note.sourceNumber ?? 'MM'}`
   if (note.kind === 'RECEIPT') {
     return note.targetName ? `Przyjęcie MM od ${note.targetName}` : 'Przyjęcie MM, sklep do wybrania'

@@ -361,6 +361,10 @@ function ProductList({
   const list = useProductList(storeId, debouncedQuery, debouncedFilters)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const filterCount = activeFilterCount(filters)
+  // Cena zakupu w wierszu tylko, gdy lista jest po niej zawężona albo ułożona: na co dzień wiersz zostaje krótki.
+  const showPurchase =
+    filters.sort === 'purchase' ||
+    [filters.purchaseFrom, filters.purchaseTo, filters.valueFrom, filters.valueTo].some((value) => value.trim() !== '')
   const items = list.data?.pages.flatMap((page) => page.items) ?? []
   const total = list.data?.pages[0]?.total
   const scroller = useRef<HTMLDivElement>(null)
@@ -502,7 +506,12 @@ function ProductList({
           <ul className="grid gap-px p-1.5">
             {items.map((item) => (
               <li key={item.itm8}>
-                <ProductRow item={item} active={item.itm8 === selected} onSelect={() => onSelect(item.itm8)} />
+                <ProductRow
+                  item={item}
+                  active={item.itm8 === selected}
+                  showPurchase={showPurchase}
+                  onSelect={() => onSelect(item.itm8)}
+                />
               </li>
             ))}
           </ul>
@@ -516,7 +525,17 @@ function ProductList({
   )
 }
 
-function ProductRow({ item, active, onSelect }: { item: ProductListItem; active: boolean; onSelect: () => void }) {
+function ProductRow({
+  item,
+  active,
+  showPurchase,
+  onSelect,
+}: {
+  item: ProductListItem
+  active: boolean
+  showPurchase: boolean
+  onSelect: () => void
+}) {
   const inactive = item.active === false
   return (
     <button
@@ -551,6 +570,11 @@ function ProductRow({ item, active, onSelect }: { item: ProductListItem; active:
               ? `${formatMoney(item.salePrice)} zł`
               : '—'}
         </span>
+        {showPurchase && (
+          <span className="block text-xs whitespace-nowrap text-muted-foreground">
+            zakup {item.purchasePrice == null ? '—' : `${formatMoney(item.purchasePrice)} zł`}
+          </span>
+        )}
         <span
           className={cn(
             'block text-xs whitespace-nowrap text-muted-foreground',

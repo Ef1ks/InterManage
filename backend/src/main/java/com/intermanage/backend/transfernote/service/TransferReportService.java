@@ -63,6 +63,17 @@ public class TransferReportService {
                 .map(TransferLedger.Movement::summary).toList());
     }
 
+    /**
+     * Raport dla telefonów sprzed kontroli ilości (przed 2026-12-29): znają tylko pięć stanów, a na każdym innym ekran
+     * „Raport” zamyka aplikację. Przeliczona i do ponownego przeliczenia = w toku, wycofanej nie ma na liście.
+     */
+    public List<TransferMovement> reportForOldPhones(UUID storeId, LocalDate from, LocalDate to) {
+        return report(storeId, from, to).stream().filter(movement -> movement.status() != Status.WITHDRAWN)
+                .map(movement -> movement.status() == Status.COUNTED || movement.status() == Status.RECOUNT
+                        ? movement.withStatus(Status.UNDERWAY) : movement)
+                .toList();
+    }
+
     /** MM z różnicą, której nikt nie poprawił ani nie wyjaśnił. */
     public long unresolvedCount(UUID storeId) {
         LocalDate today = LocalDate.now(StoreTime.ZONE);
@@ -108,6 +119,9 @@ public class TransferReportService {
             UUID userId) {
         TransferMovement result = transaction.execute(status -> {
             TransferMovement movement = ledger.find(storeId, noteId, documentId, receiptId).summary();
+            if (movement.receiptId() != null) {
+                throw ApiException.conflict("Przyjęcie bez wydania zamyka tylko MM drugiego sklepu albo korekta");
+            }
             if (movement.explanation() != null) {
                 throw ApiException.conflict("Tę różnicę ktoś już wyjaśnił: " + movement.explanation().description());
             }

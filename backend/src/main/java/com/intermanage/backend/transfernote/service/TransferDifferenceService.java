@@ -20,6 +20,7 @@ import com.intermanage.backend.transfernote.component.TransferArticles;
 import com.intermanage.backend.transfernote.component.TransferLedger;
 import com.intermanage.backend.transfernote.component.TransferNotices;
 import com.intermanage.backend.transfernote.component.TransferOwnArticles;
+import com.intermanage.backend.transfernote.component.TransferQuantities;
 import com.intermanage.backend.transfernote.dto.TransferMovement;
 import com.intermanage.backend.transfernote.dto.TransferMovement.Status;
 import com.intermanage.backend.transfernote.dto.TransferNoteResponse;
@@ -86,7 +87,7 @@ public class TransferDifferenceService {
             }
             requireDifference(summary);
             List<TransferLedger.Item> changed = movement.items().stream()
-                    .filter(item -> item.received().compareTo(item.issued()) != 0).toList();
+                    .filter(item -> difference(item).signum() != 0).toList();
             UUID known = known(summary, changed, userId);
             return known != null ? known : create(storeId, movement, changed, userId);
         });
@@ -135,7 +136,7 @@ public class TransferDifferenceService {
     }
 
     private static BigDecimal difference(TransferLedger.Item item) {
-        return item.received().subtract(item.issued()).stripTrailingZeros();
+        return TransferQuantities.difference(item.received(), item.issued());
     }
 
     private UUID create(UUID storeId, TransferLedger.Movement movement, List<TransferLedger.Item> changed,

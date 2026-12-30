@@ -932,6 +932,7 @@ POST /{id}/cancel | Anulowanie karty PLU
 POST /{id}/restore | Przywrócenie karty PLU
 
 == Kod PLU z asystenta | ~/plu-codes
+GET /article | Karta PLU artykułu do zmiany
 GET /{id} | Zlecenie kodu PLU
 POST | Założenie kodu PLU
 POST /batch | Założenie kilku kodów PLU
@@ -1464,7 +1465,8 @@ DELETE /conversations/{conversationId} | Usunięcie rozmowy z asystentem AI
 POST /conversations/{conversationId}/restore | Przywrócenie rozmowy z asystentem AI
 
 == Promocje z asystenta | ~/promotion-requests
-POST | Założenie promocji z asystenta AI (makro na komputerze sklepu)
+GET /article | Ceny artykułu do zmiany
+POST | Założenie promocji z asystenta AI albo zmiana ceny artykułu (makro na komputerze sklepu)
 POST /{id}/retry | Ponowienie promocji z asystenta
 POST /{id}/cancel | Anulowanie promocji z asystenta
 POST /{id}/restore | Przywrócenie promocji z asystenta
@@ -1522,8 +1524,15 @@ DELETE /{id}/entered | Cofnięcie oznaczenia MM jako wprowadzonej ręcznie
 GET /unassigned | MM wystawione w Mercalys bez wskazanego sklepu
 POST /unassigned/{documentId}/store | Sklep dla MM wystawionej w Mercalys
 DELETE /unassigned/{documentId}/store | Cofnięcie sklepu przy MM wystawionej w Mercalys
-POST /unassigned/{documentId}/dismissal | MM z Mercalys oznaczona jako nie dla sklepu
+POST /unassigned/{documentId}/sender | Sklep, od którego przyszedł towar przyjęty w Mercalys
+DELETE /unassigned/{documentId}/sender | Cofnięcie sklepu przy przyjęciu z Mercalys
+POST /unassigned/{documentId}/dismissal | MM z Mercalys oznaczona jako ruch wewnątrz sklepu
 DELETE /unassigned/{documentId}/dismissal | Przywrócenie MM z Mercalys do wskazania sklepu
+GET /pairs | MM, które mogą być parą przyjęcia bez wydania
+POST /pairs | „To ta MM”: przyjęcie połączone z wydaniem
+DELETE /pairs/{receiptId} | Cofnięcie połączenia przyjęcia z wydaniem
+POST /pairs/{receiptId}/issue | Szkic brakującego wydania do przyjętej MM
+POST /pairs/{receiptId}/correction | Szkic korekty przyjęcia bez wydania
 GET /sources | Lista MM do wycofania albo poprawy
 GET /sources/details | MM do wycofania albo poprawy: pozycje
 POST /corrections | Szkic wycofania albo poprawy MM

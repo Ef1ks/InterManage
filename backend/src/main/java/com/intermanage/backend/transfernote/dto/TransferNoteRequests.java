@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.UUID;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -50,11 +51,16 @@ public final class TransferNoteRequests {
     /**
      * Gotowa MM od razu: dla kogo ({@code storeId} albo zamówienie garmażu) i co. Ten sam artykuł w kilku wierszach
      * sumuje się. {@code again}: kolejna MM do zamówienia, które już jedną ma. {@code documentId} i {@code separate} jak w
-     * {@link Approve}.
+     * {@link Approve}. {@code orderItems}: ilości wszystkich pozycji zamówienia, także 0 = nie pojechała; bez nich
+     * zamówienie bierze ilości z linii MM.
      */
     public record Issue(UUID storeId, UUID orderId, @Min(0) @Max(9) int copies,
             @NotEmpty @Size(max = 2000) List<@Valid @NotNull IssueLine> lines, Boolean again, UUID documentId,
-            Boolean separate) {
+            Boolean separate, @Size(max = 2000) List<@Valid @NotNull OrderItem> orderItems) {
+    }
+
+    public record OrderItem(@NotNull UUID id, @NotNull @DecimalMin(value = "0", message = "Ilość nie może być ujemna")
+            @Digits(integer = 5, fraction = 3, message = QUANTITY) BigDecimal quantity) {
     }
 
     public record IssueLine(@NotBlank @Size(max = 20) String code,
@@ -84,7 +90,15 @@ public final class TransferNoteRequests {
     public record Confirm(UUID noteId, UUID documentId, UUID receiptDocumentId, @Size(max = 500) String description) {
     }
 
-    /** Sklep, dla którego była MM wystawiona prosto w Mercalys. */
+    /** „To ta MM”: przyjęcie bez wydania i MM drugiego sklepu ({@code noteId} albo {@code documentId}). */
+    public record Link(@NotNull UUID receiptId, UUID noteId, UUID documentId) {
+    }
+
+    /** „Ruch wewnątrz sklepu”: MM, która nie ma drugiego sklepu. */
+    public record InStore(@NotBlank(message = "Napisz, co to za ruch w sklepie") @Size(max = 500) String description) {
+    }
+
+    /** Sklep, dla którego była MM wystawiona prosto w Mercalys, albo ten, od którego był przyjęty towar. */
     public record AssignStore(@NotNull(message = "Wybierz sklep") UUID storeId) {
     }
 

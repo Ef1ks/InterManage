@@ -2,6 +2,8 @@ import { useState } from 'react'
 import {
   ClipboardCheckIcon,
   FileCheckIcon,
+  FilePlus2Icon,
+  LinkIcon,
   MessageSquareTextIcon,
   MessageSquareWarningIcon,
   PackageCheckIcon,
@@ -32,15 +34,18 @@ import {
   type MovementStatus,
   movementPdfPath,
   needsCorrection,
+  needsPair,
   type TransferMovement,
   useDismissTransfer,
   useExplainTransfer,
   useOpenDifferences,
+  usePairActions,
   useUnassignedActions,
 } from './api'
 import { ConfirmReceiptDialog } from './ConfirmReceiptDialog'
 import { CountDialog } from './CountDialog'
 import { DescriptionDialog } from './DescriptionDialog'
+import { PairDialog } from './PairDialog'
 import { transferPaths } from './paths'
 import { signedText } from './quantity'
 import { TransferNoteDialog } from './TransferNoteDialog'
@@ -59,7 +64,7 @@ const STATUS: Record<MovementStatus, { label: string; tone: string }> = {
   RECOUNT: { label: 'Do ponownego przeliczenia', tone: WAIT },
   RECEIVED: { label: 'Zakończona', tone: GOOD },
   DIFFERENCE: { label: 'Zakończona, różnica', tone: BAD },
-  UNISSUED: { label: 'Przyjęta bez wydania', tone: OTHER },
+  UNISSUED: { label: 'Przyjęta bez wydania', tone: BAD },
 }
 
 const LINE_STATUS: Record<MovementLineStatus, { label: string; tone: string }> = {
@@ -83,6 +88,16 @@ export const formatMoment = (value: string) => moment.format(new Date(value))
 
 export function MovementStatusPill({ movement }: { movement: TransferMovement }) {
   const { label, tone } = STATUS[movement.status]
+  if (movement.receiptId && movement.status === 'WITHDRAWN') {
+    return <span className={cn(pill, GOOD)}>Skorygowana</span>
+  }
+  if (movement.status === 'UNISSUED') {
+    return movement.correctionId ? (
+      <span className={cn(pill, WORK)}>Korekta w toku</span>
+    ) : (
+      <span className={cn(pill, tone)}>{label}</span>
+    )
+  }
   if (movement.explanation) return <span className={cn(pill, GOOD)}>{label}, wyjaśniona</span>
   if (movement.dismissal) return <span className={cn(pill, OTHER)}>Usunięta z listy</span>
   if (movement.legacy) return <span className={cn(pill, OTHER)}>Zaległa</span>
@@ -121,6 +136,8 @@ export function MovementActions({
   const { unassign } = useUnassignedActions(storeId)
   const { unexplain } = useExplainTransfer(storeId)
   const { dismiss, restore } = useDismissTransfer(storeId)
+  const pairs = usePairActions(storeId)
+  const [pairing, setPairing] = useState(false)
   const [note, setOwnNote] = useState<OpenNote | null>(null)
   const setNote = onOpenNote ?? setOwnNote
   const [describing, setDescribing] = useState<'explain' | 'dispute' | null>(null)
@@ -138,6 +155,12 @@ export function MovementActions({
   const manual = issuer
     ? movement.issue?.manual && movement.noteId
     : receiver && movement.receipts.findLast((receipt) => receipt.manual)?.id
+
+  const linked = movement.receipts.find((receipt) => receipt.linkedAt)?.id
+  const toPair = canEdit && needsPair(movement) ? movement.receiptId : null
+
+  /** Przyjęcie i połączona MM mają osobne strony. */
+  const show = (next: TransferMovement) => void navigate(transferPaths.movement(next), { replace: true })
 
   const print = async () => {
     setPrinting(true)
@@ -190,6 +213,39 @@ export function MovementActions({
         <Button variant="outline" loading={restore.isPending} onClick={() => restore.mutate(movement)}>
           <Undo2Icon data-icon="inline-start" />
           Przywróć
+        </Button>
+      )}
+      {toPair && (
+        <Button onClick={() => setPairing(true)}>
+          <LinkIcon data-icon="inline-start" />
+          Wskaż wydanie
+        </Button>
+      )}
+      {toPair && issuer && (
+        <Button
+          variant="outline"
+          loading={pairs.issue.isPending}
+          onClick={() => pairs.issue.mutate(toPair, { onSuccess: ({ id }) => setNote({ id, title: 'Utwórz MM' }) })}
+        >
+          <FilePlus2Icon data-icon="inline-start" />
+          Utwórz MM
+        </Button>
+      )}
+      {toPair && receiver && (
+        <Button
+          variant="outline"
+          loading={pairs.correct.isPending}
+          onClick={() =>
+            pairs.correct.mutate(toPair, { onSuccess: ({ id }) => setNote({ id, title: 'Skoryguj przyjęcie' }) })
+          }
+        >
+          <Undo2Icon data-icon="inline-start" />
+          Skoryguj przyjęcie
+        </Button>
+      )}
+      {receiver && status === 'UNISSUED' && movement.correctionId && (
+        <Button variant="outline" onClick={() => setNote({ id: movement.correctionId!, title: 'Korekta przyjęcia' })}>
+          Pokaż korektę
         </Button>
       )}
       {receiver && status === 'COUNTED' && canEdit && movement.openReceiptId && (
@@ -247,7 +303,7 @@ export function MovementActions({
 
       {!compact && (
         <>
-          {administers && isUnresolved(movement) && (
+          {administers && status !== 'UNISSUED' && isUnresolved(movement) && (
             <Button variant="outline" onClick={() => setDescribing('explain')}>
               <MessageSquareTextIcon data-icon="inline-start" />
               Wyjaśnione
@@ -268,7 +324,16 @@ export function MovementActions({
               Zmień sklep
             </Button>
           )}
-          {administers && canEdit && manual && (
+          {canEdit && linked && (
+            <Button
+              variant="ghost"
+              loading={pairs.unlink.isPending}
+              onClick={() => pairs.unlink.mutate(linked, { onSuccess: show })}
+            >
+              Cofnij połączenie
+            </Button>
+          )}
+          {administers && canEdit && manual && !linked && !movement.correctionId && status !== 'WITHDRAWN' && (
             <Button
               variant="ghost"
               loading={undoEntered.isPending}
@@ -276,12 +341,14 @@ export function MovementActions({
                 undoEntered.mutate(manual, {
                   // Cofnięte wydanie wraca do „wskaż sklep”, więc jego strony już nie ma.
                   onSuccess: (note) => {
-                    if (issuer && note.status === 'CANCELLED') void navigate(transferPaths.issued)
+                    if (note.status !== 'CANCELLED') return
+                    if (issuer) void navigate(transferPaths.issued)
+                    else if (status === 'UNISSUED') void navigate(transferPaths.panel)
                   },
                 })
               }
             >
-              Cofnij „Wprowadzone ręcznie”
+              {status === 'UNISSUED' ? 'Zmień sklep' : 'Cofnij „Wprowadzone ręcznie”'}
             </Button>
           )}
           {administers && movement.explanation && (
@@ -303,6 +370,13 @@ export function MovementActions({
         movement={movement}
         open={confirming}
         onClose={() => setConfirming(false)}
+      />
+      <PairDialog
+        storeId={storeId}
+        movement={movement}
+        open={pairing}
+        onClose={() => setPairing(false)}
+        onLinked={compact ? undefined : show}
       />
       <CountDialog storeId={storeId} movement={movement} open={counting} onOpenChange={setCounting} />
     </div>
@@ -327,7 +401,7 @@ export function MovementFacts({ movement }: { movement: TransferMovement }) {
           {count && (
             <span className="block">Przeliczenie: {[count.by, formatMoment(count.at)].filter(Boolean).join(', ')}</span>
           )}
-          {receipts.map(({ id, number, date, by, countedBy, manual, note }, index) => (
+          {receipts.map(({ id, number, date, by, countedBy, manual, note, linkedBy, linkedAt }, index) => (
             <span key={id ?? index} className="block">
               Przyjęcie:{' '}
               {[
@@ -339,6 +413,11 @@ export function MovementFacts({ movement }: { movement: TransferMovement }) {
               ]
                 .filter(Boolean)
                 .join(', ')}
+              {linkedAt && (
+                <span className="block">
+                  Połączone z wydaniem: {[linkedBy, formatMoment(linkedAt)].filter(Boolean).join(', ')}
+                </span>
+              )}
               {note && <span className="block wrap-anywhere">Opis: {note}</span>}
             </span>
           ))}
@@ -348,6 +427,13 @@ export function MovementFacts({ movement }: { movement: TransferMovement }) {
         <p className={cn('rounded-lg px-3 py-2 text-sm', OTHER)}>
           {movement.toStore} usunął tę MM z listy bez przeliczania (
           {[movement.dismissal.by, formatMoment(movement.dismissal.at)].filter(Boolean).join(', ')}).
+        </p>
+      )}
+      {movement.status === 'UNISSUED' && (
+        <p className={cn('rounded-lg px-3 py-2 text-sm', movement.correctionId ? 'bg-muted' : BAD)}>
+          {movement.correctionId
+            ? 'Korekta zdejmie cały przyjęty towar ze stanu, gdy wejdzie do Mercalys.'
+            : `${movement.toStore} ma towar na stanie, a ${movement.fromStore} go nie wydał. Trzeba wskazać wydanie, utworzyć je albo skorygować przyjęcie.`}
         </p>
       )}
       {movement.outside && (
@@ -373,7 +459,7 @@ export function MovementFacts({ movement }: { movement: TransferMovement }) {
         <div key={id} className="rounded-lg bg-muted px-3 py-2 text-sm wrap-anywhere tabular-nums">
           <p>
             <strong>
-              Poprawka sklepu {movement.fromStore}
+              {movement.receiptId ? `Korekta przyjęcia, ${movement.toStore}` : `Poprawka sklepu ${movement.fromStore}`}
               {entered ? '' : ', jeszcze nie w Mercalys'}:
             </strong>{' '}
             {[number, by, formatMoment(at)].filter(Boolean).join(', ')}
@@ -410,7 +496,7 @@ export function MovementLines({
 }) {
   const lines = onlyDifferences ? movement.lines.filter(hasLineDifference) : movement.lines
   // ITM8 jest ze sklepu wydającego, a bez wydania z przyjmującego.
-  const own = movement.status === 'UNISSUED' ? movement.toStoreId : movement.fromStoreId
+  const own = movement.receiptId ? movement.toStoreId : movement.fromStoreId
   const counted = movement.lines.some((line) => line.counted !== null)
   return (
     <div className="overflow-x-auto">

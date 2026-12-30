@@ -16,6 +16,9 @@ const MACRO_ADDS_CODE = ': po zatwierdzeniu makro dopisze ten kod w Mercalys'
 /** Początek uwagi serwera o za wysokiej marży (`DeliveryEntryService.highMargin`). */
 export const HIGH_MARGIN_FLAG = 'Za wysoka marża'
 
+/** Uwaga serwera przy nowym artykule, który AI uznało za produkt na kuchnię (`DeliveryEntryService.KITCHEN_FLAG`). */
+const KITCHEN_FLAG = 'Nowy artykuł: AI uznało go za produkt na kuchnię'
+
 /** Pozycja po zmianach wpisanych w podglądzie. */
 type Edited = {
   /** Wpisano poprawną liczbę sztuk w opakowaniu. */
@@ -24,6 +27,8 @@ type Edited = {
   pack: number | null
   /** Wybrano podrodzinę. */
   subfamily: boolean
+  /** Pozycja oznaczona „Na kuchnię”. */
+  kitchen: boolean
   unitNet: number | null
   salePrice: number | null
   subfamilyCode: string | null
@@ -43,6 +48,7 @@ export function liveFlags(line: EntryProposalLine, edited: Edited, priceDrop = D
     if (edited.packSize && /^(Jednostka|Sztuk w opakowaniu|Cena zakupu (niższa|wyższa))/.test(flag)) continue
     if (flag.startsWith('Nowy artykuł: wybierz podrodzinę') && edited.subfamilyCode) continue
     if (flag.startsWith('Nowy artykuł: podrodzinę') && edited.subfamily && edited.subfamilyCode) continue
+    if (flag.startsWith(KITCHEN_FLAG) && !edited.kitchen) continue
     if (flag.startsWith('Brak ceny sprzedaży') && edited.salePrice !== null) continue
     if (flag === BELOW_PURCHASE_FLAG) continue
     // Kod opakowania zbiorczego nie idzie do makra (`DeliveryEntryService.accept`).
@@ -61,6 +67,8 @@ export function liveFlags(line: EntryProposalLine, edited: Edited, priceDrop = D
     }
     flags.push(flag)
   }
+  const missing = 'Nowy artykuł: wybierz podrodzinę'
+  if (!line.known && !line.manual && !edited.subfamilyCode && !flags.includes(missing)) flags.push(missing)
   const previous = line.previousPurchase
   if (edited.packSize && previous !== null && previous > 0 && edited.unitNet !== null) {
     const change = ((edited.unitNet - previous) / previous) * 100

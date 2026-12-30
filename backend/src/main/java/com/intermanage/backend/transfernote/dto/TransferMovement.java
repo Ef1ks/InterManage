@@ -26,7 +26,7 @@ public record TransferMovement(UUID noteId, UUID documentId, UUID receiptId, UUI
     public enum Status {
         /** Magazynier jeszcze nie przeliczył towaru. */
         WAITING,
-        /** Sklep wydający wycofał całą MM, zanim ktoś ją przeliczył. */
+        /** Sklep wydający wycofał całą MM, zanim ktoś ją przeliczył, albo przyjęcie bez wydania zostało skorygowane. */
         WITHDRAWN,
         /** Przeliczona przez magazyniera, czeka na „Przyjmij MM” na komputerze. */
         COUNTED,
@@ -38,7 +38,7 @@ public record TransferMovement(UUID noteId, UUID documentId, UUID receiptId, UUI
         RECEIVED,
         /** Zakończona z różnicą, którą ma wprowadzić sklep wydający. */
         DIFFERENCE,
-        /** Przyjęcie bez MM drugiego sklepu (tylko sprzed kontroli ilości). */
+        /** Przyjęcie bez MM drugiego sklepu: trzeba wskazać wydanie albo je skorygować. */
         UNISSUED
     }
 
@@ -61,10 +61,11 @@ public record TransferMovement(UUID noteId, UUID documentId, UUID receiptId, UUI
 
     /**
      * Skończone przyjęcie: numer z Mercalys (do czasu raportu tymczasowy) i dzień; z Dokumentów nie ma {@code id}.
-     * {@code manual}: potwierdzone bez makra, {@code note}: opis zamiast dokumentu.
+     * {@code manual}: potwierdzone bez makra, {@code note}: opis zamiast dokumentu, {@code linkedAt}: „To ta MM”, kto i
+     * kiedy połączył przyjęcie z tym wydaniem.
      */
     public record Receipt(UUID id, String number, LocalDate date, String by, String countedBy, boolean manual,
-            String note) {
+            String note, String linkedBy, Instant linkedAt) {
     }
 
     /**
@@ -94,9 +95,15 @@ public record TransferMovement(UUID noteId, UUID documentId, UUID receiptId, UUI
             BigDecimal counted, BigDecimal received, BigDecimal difference, LineStatus status) {
     }
 
-    /** Coś się nie zgadza i nikt tego nie wyjaśnił. */
+    /** Coś się nie zgadza. Różnicę można wyjaśnić, ale przyjęcie bez wydania zamyka tylko para albo korekta. */
     public boolean unresolved() {
-        return explanation == null && (status == Status.DIFFERENCE || status == Status.UNISSUED);
+        return status == Status.UNISSUED || explanation == null && status == Status.DIFFERENCE;
+    }
+
+    public TransferMovement withStatus(Status other) {
+        return new TransferMovement(noteId, documentId, receiptId, transferId, number, date, fromStoreId, fromStore,
+                toStoreId, toStore, other, since, issue, count, dispute, receipts, corrections, openReceiptId,
+                correctionId, outside, legacy, explanation, dismissal, lines);
     }
 
     public TransferMovement withoutLines() {

@@ -96,12 +96,13 @@ function Message({ children }: { children: ReactNode }) {
 
 /** Szkic do sprawdzenia i zatwierdzenia albo utworzona MM: u asystenta i w panelu „MM między sklepami”. */
 export function NoteView({ storeId, id }: { storeId: string; id: string }) {
-  const note = useTransferNote(storeId, id)
+  const [replacement, setReplacement] = useState<string | null>(null)
+  const note = useTransferNote(storeId, replacement ?? id)
   if (note.isPending) return <LoadingPanel className="m-4 h-64 rounded-xl" />
   if (note.isError) return <Message>Nie udało się wczytać MM. {describeError(note.error)}</Message>
   if (note.data.status !== 'DRAFT') return <CreatedView storeId={storeId} note={note.data} />
   return note.data.kind === 'RECEIPT' ? (
-    <ReceiptDraft storeId={storeId} note={note.data} />
+    <ReceiptDraft storeId={storeId} note={note.data} onReplaced={setReplacement} />
   ) : (
     <DraftView storeId={storeId} note={note.data} />
   )
@@ -148,21 +149,34 @@ function DraftView({ storeId, note }: { storeId: string; note: TransferNote }) {
     <>
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 py-4 sm:px-5">
         <NoteHeader note={note}>
-          {!reversal && <TargetField storeId={storeId} note={note} disabled={!canEdit} />}
+          {!reversal && <TargetField storeId={storeId} note={note} disabled={!canEdit || note.forReceipt} />}
+          {note.forReceipt && (
+            <p className="text-sm text-muted-foreground">
+              {note.targetName} ma już ten towar w Mercalys, więc nie będzie go drugi raz liczyć.
+            </p>
+          )}
           {note.warnings.map((warning) => (
             <Warning key={warning}>{warning}</Warning>
           ))}
           {reversal && (
             <p className="text-sm text-muted-foreground">
-              {note.withdrawal
-                ? 'Cały towar wraca na stan tego sklepu, a MM znika z listy do przeliczenia w drugim sklepie. Pojedyncze ilości poprawisz dopiero po przyjęciu.'
-                : 'Ilość ze znakiem minus wraca na stan tego sklepu, z plusem dodatkowo z niego schodzi.'}
+              {note.receiptCorrection
+                ? 'Cały przyjęty towar schodzi ze stanu tego sklepu. Zrób to tylko wtedy, gdy drugi sklep nie ma i nie zrobi wydania.'
+                : note.withdrawal
+                  ? 'Cały towar wraca na stan tego sklepu, a MM znika z listy do przeliczenia w drugim sklepie. Pojedyncze ilości poprawisz dopiero po przyjęciu.'
+                  : 'Ilość ze znakiem minus wraca na stan tego sklepu, z plusem dodatkowo z niego schodzi.'}
             </p>
           )}
         </NoteHeader>
         <ul className="divide-y rounded-lg border bg-background dark:bg-input/20">
           {note.lines.map((line) => (
-            <DraftLine key={line.id} storeId={storeId} note={note} line={line} canEdit={canEdit && !note.withdrawal} />
+            <DraftLine
+              key={line.id}
+              storeId={storeId}
+              note={note}
+              line={line}
+              canEdit={canEdit && !note.withdrawal && !note.receiptCorrection}
+            />
           ))}
           {note.lines.length === 0 && <li className="px-3 py-6 text-center text-sm">Szkic nie ma jeszcze pozycji.</li>}
         </ul>
@@ -194,7 +208,8 @@ function DraftView({ storeId, note }: { storeId: string; note: TransferNote }) {
                 disabled={needsTarget(note) || unknown.length > 0 || ready.length === 0}
                 onClick={() => approve.mutate({ id: note.id, copies: Number(copies) })}
               >
-                {note.withdrawal ? 'Wycofaj MM' : 'Utwórz MM'} ({positions(ready.length)})
+                {note.receiptCorrection ? 'Skoryguj przyjęcie' : note.withdrawal ? 'Wycofaj MM' : 'Utwórz MM'} (
+                {positions(ready.length)})
               </Button>
               {existingDialog}
             </div>

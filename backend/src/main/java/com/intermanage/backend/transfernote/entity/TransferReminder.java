@@ -24,7 +24,11 @@ public class TransferReminder {
         /** Przeliczoną MM trzeba przyjąć na komputerze. */
         ENTER,
         /** Sklep wydający ma wprowadzić różnice. */
-        DIFFERENCE
+        DIFFERENCE,
+        /** Przyjęcie bez wydania: trzeba wskazać wydanie albo skorygować przyjęcie. */
+        PAIR,
+        /** MM z Mercalys bez wskazanego sklepu. */
+        STORE
     }
 
     @Id

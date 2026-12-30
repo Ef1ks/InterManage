@@ -117,12 +117,14 @@ export function useLiveEvents() {
             invalidate('assistant')
             break
           case 'plu-codes':
-            // Kod PLU z asystenta: dopięty kod 24, makro ruszyło albo skończyło.
+            // Kod PLU z asystenta albo karty artykułu: dopięty kod 24, makro ruszyło albo skończyło.
             invalidate('assistant')
+            invalidate('plu-codes')
             break
           case 'promotion-requests':
-            // Promocje z asystenta: makro zlecone, skończone albo anulowane.
+            // Promocje i zmiany cen: makro zlecone, skończone albo anulowane.
             invalidate('assistant')
+            invalidate('promotion-requests')
             break
           case 'sale-fixes':
             // Naprawa kart z asystenta: makro zlecone, skończone albo anulowane.

@@ -1,5 +1,7 @@
 package com.intermanage.backend.auth.security;
 
+import java.util.Set;
+
 /**
  * Wspólne wyrażenia do {@code @PreAuthorize}, żeby każdy moduł sprawdzał słowniki i kartę artykułu tak samo.
  *
@@ -25,6 +27,9 @@ public final class Access {
     /** Kto widzi kartę artykułu (kartoteka, wykres sprzedaży artykułu, dostawy, protokoły, historia cen). */
     public static final String ARTICLE_STATS_AUTHORITIES =
             "hasAnyAuthority('SALES:VIEW', 'INVENTORY:VIEW', 'DATA_ENTRY:VIEW')";
+
+    /** To samo co {@link #ARTICLE_STATS_AUTHORITIES}, do sprawdzenia w kodzie. */
+    public static final Set<String> ARTICLE_STATS_CATEGORIES = Set.of("SALES:VIEW", "INVENTORY:VIEW", "DATA_ENTRY:VIEW");
 
     /** Karta artykułu w sklepie. */
     public static final String ARTICLE_STATS = ARTICLE_STATS_AUTHORITIES + " and " + STORE;

@@ -6,12 +6,13 @@ import type { DateRange } from '@/features/sales/periods'
 import { ApiError, api } from '@/lib/api'
 import { BACKGROUND, BACKGROUND_STALE, minutes } from '@/lib/poll'
 
+import { quantityDifference } from './quantity'
 import { type ExistingDecision, useExistingNote } from './use-existing-note'
 
 /**
  * WAITING: magazynier jeszcze nie przeliczył; COUNTED: przeliczona, czeka na „Przyjmij MM” na komputerze; UNDERWAY:
  * przyjęcie na komputerze sklepu; RECOUNT: liczona jeszcze raz; RECEIVED i DIFFERENCE: zakończona; UNISSUED: przyjęta
- * bez wydania (tylko sprzed kontroli ilości).
+ * bez wydania, czeka na parę albo korektę.
  */
 export type MovementStatus =
   'WAITING' | 'WITHDRAWN' | 'COUNTED' | 'UNDERWAY' | 'RECOUNT' | 'RECEIVED' | 'DIFFERENCE' | 'UNISSUED'
@@ -76,6 +77,9 @@ export type TransferMovement = {
     countedBy: string | null
     manual: boolean
     note: string | null
+    /** „To ta MM”: kto i kiedy połączył przyjęcie z wydaniem. */
+    linkedBy: string | null
+    linkedAt: string | null
   }[]
   /** Poprawki sklepu wydającego (minus wraca na jego stan); na listach puste. */
   corrections: {
@@ -107,6 +111,10 @@ export type TransferCounts = {
   differences: number
   drafts: number
   unassigned: number
+  /** Przyjęcia bez wydania, u przyjmującego i u wydającego. */
+  unpaired: number
+  /** Przyjęcia z Mercalys bez wskazanego sklepu. */
+  unassignedReceipts: number
 }
 
 export type MovementId = Pick<TransferMovement, 'noteId' | 'documentId' | 'receiptId'>
@@ -118,9 +126,16 @@ export const movementQuery = ({ noteId, documentId, receiptId }: MovementId) =>
 const movementBody = ({ noteId, documentId, receiptId }: MovementId) =>
   noteId ? { noteId } : documentId ? { documentId } : { receiptId }
 
-/** Coś się nie zgadza i nikt tego nie wyjaśnił. */
+/** Coś się nie zgadza. Różnicę można wyjaśnić, przyjęcie bez wydania zamyka tylko para albo korekta. */
 export const isUnresolved = (movement: TransferMovement) =>
-  !movement.explanation && (movement.status === 'DIFFERENCE' || movement.status === 'UNISSUED')
+  movement.status === 'UNISSUED' || (movement.status === 'DIFFERENCE' && !movement.explanation)
+
+/** Przyjęcie bez wydania, z którym nikt jeszcze nic nie zrobił. */
+export const needsPair = (movement: TransferMovement) => movement.status === 'UNISSUED' && !movement.correctionId
+
+/** MM bez przyjęcia w Mercalys: może jej szukać przyjęcie bez wydania. */
+export const awaitsReceipt = (movement: TransferMovement) =>
+  (movement.status === 'WAITING' || movement.status === 'COUNTED') && movement.receipts.length === 0
 
 /** Różnica, którą sklep wydający ma wprowadzić u siebie. */
 export const needsCorrection = (movement: TransferMovement) =>
@@ -132,7 +147,7 @@ export const arrived = (line: MovementLine) => line.counted ?? line.received
 /** Różnica do pokazania; towar, którego nikt jeszcze nie policzył, nie jest różnicą. */
 export function lineDifference(line: MovementLine) {
   if (line.issued === null || line.received === null) return null
-  if (line.counted !== null) return Math.round((line.counted - line.issued) * 1000) / 1000
+  if (line.counted !== null) return quantityDifference(line.counted, line.issued)
   return line.status === 'WAITING' ? null : line.difference
 }
 
@@ -169,7 +184,11 @@ export function useTransferMovement(storeId: string, id: MovementId) {
 export function useTransferReport(storeId: string, range: DateRange, enabled: boolean) {
   return useQuery({
     queryKey: [...transferNotesKey(storeId), 'report', range],
-    queryFn: () => api<TransferMovement[]>(`${transferNotesPath(storeId)}/report?from=${range.from}&to=${range.to}`),
+    // `allStatuses`: bez niego serwer odpowiada jak starym telefonom, które nie znają części stanów MM.
+    queryFn: () =>
+      api<TransferMovement[]>(
+        `${transferNotesPath(storeId)}/report?from=${range.from}&to=${range.to}&allStatuses=true`,
+      ),
     enabled,
     placeholderData: keepPreviousData,
   })
@@ -198,6 +217,8 @@ export type IssueRequest = {
   orderId?: string
   copies: number
   lines: { code: string; quantity: number }[]
+  /** Ilości wszystkich pozycji zamówienia; 0 = nie pojechała. */
+  orderItems?: { id: string; quantity: number }[]
   /** Kolejna MM do zamówienia, które już jedną ma. */
   again?: boolean
 } & ExistingDecision
@@ -214,6 +235,63 @@ export function useIssueTransfer(storeId: string) {
   return { issue, dialog }
 }
 
+// --- przyjęcie bez wydania ---
+
+/** `common`: ile artykułów jest po obu stronach, `same`: zgadza się cały towar. Numer i data są z szukanej strony. */
+export type TransferPair = {
+  receiptId: string
+  noteId: string | null
+  documentId: string | null
+  number: string
+  date: string
+  positions: number
+  common: number
+  same: boolean
+}
+
+export function useTransferPairs(storeId: string, movement: MovementId, enabled = true) {
+  const query = movementQuery(movement)
+  return useQuery({
+    queryKey: [...transferNotesKey(storeId), 'pairs', query],
+    queryFn: () => api<TransferPair[]>(`${transferNotesPath(storeId)}/pairs?${query}`),
+    enabled,
+  })
+}
+
+/** „To ta MM”, brakujące wydanie i korekta przyjęcia. */
+export function usePairActions(storeId: string) {
+  const queryClient = useQueryClient()
+  const path = `${transferNotesPath(storeId)}/pairs`
+  const refresh = () => void queryClient.invalidateQueries({ queryKey: transferNotesKey(storeId) })
+  const unlink = useMutation({
+    mutationFn: (receiptId: string) => api<TransferMovement>(`${path}/${receiptId}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      refresh()
+      toast.success('Połączenie cofnięte', { description: 'Przyjęcie znowu czeka na swoją MM.' })
+    },
+    onError: showError,
+  })
+  const link = useMutation({
+    mutationFn: ({ receiptId, noteId, documentId }: TransferPair) =>
+      api<TransferMovement>(path, { method: 'POST', json: { receiptId, noteId, documentId } }),
+    onSuccess: ({ status, fromStore }, { receiptId }) => {
+      refresh()
+      toast.success('Połączono przyjęcie z wydaniem', {
+        description:
+          status === 'DIFFERENCE'
+            ? `Ilości się różnią, więc ${fromStore} ma różnicę do wprowadzenia.`
+            : 'Do Mercalys nic nie weszło.',
+        action: { label: 'Cofnij', onClick: () => unlink.mutate(receiptId) },
+      })
+    },
+  })
+  const draft = (action: 'issue' | 'correction') => (receiptId: string) =>
+    api<TransferNote>(`${path}/${receiptId}/${action}`, { method: 'POST' })
+  const issue = useMutation({ mutationFn: draft('issue'), onError: showError })
+  const correct = useMutation({ mutationFn: draft('correction'), onError: showError })
+  return { link, unlink, issue, correct }
+}
+
 // --- wystawione prosto w Mercalys ---
 
 export type IssuedDocument = {
@@ -221,24 +299,31 @@ export type IssuedDocument = {
   number: string
   date: string
   lines: { itm8: string; ean: string | null; name: string | null; unit: string | null; quantity: number }[]
-  /** Jedyny sklep firmy, który ma przyjęcie z tym samym towarem (`suggestedNumber`). */
+  /** Jedyny sklep firmy, który ma drugą stronę z tym samym towarem (`suggestedNumber`). */
   suggestedStoreId: string | null
   suggestedStore: string | null
   suggestedNumber: string | null
   dismissedBy: string | null
+  /** Opis ruchu wewnątrz sklepu. */
+  dismissedNote: string | null
+  /** Przyjęcie, a nie wydanie. */
+  receipt: boolean
 }
 
 export function useUnassignedTransfers(storeId: string) {
   return useQuery({
     queryKey: [...transferNotesKey(storeId), 'unassigned'],
     queryFn: () =>
-      api<{ documents: IssuedDocument[]; dismissed: IssuedDocument[] }>(`${transferNotesPath(storeId)}/unassigned`),
+      api<{ documents: IssuedDocument[]; receipts: IssuedDocument[]; dismissed: IssuedDocument[] }>(
+        `${transferNotesPath(storeId)}/unassigned`,
+      ),
   })
 }
 
 export function useUnassignedActions(storeId: string) {
   const queryClient = useQueryClient()
-  const path = (id: string, action: 'store' | 'dismissal') => `${transferNotesPath(storeId)}/unassigned/${id}/${action}`
+  const path = (id: string, action: 'store' | 'sender' | 'dismissal') =>
+    `${transferNotesPath(storeId)}/unassigned/${id}/${action}`
   const refresh = () => queryClient.invalidateQueries({ queryKey: transferNotesKey(storeId) })
   const unassign = useMutation({
     mutationFn: (id: string) => api<void>(path(id, 'store'), { method: 'DELETE' }),
@@ -248,14 +333,22 @@ export function useUnassignedActions(storeId: string) {
     },
     onError: showError,
   })
+  const unassignSender = useMutation({
+    mutationFn: (id: string) => api<void>(path(id, 'sender'), { method: 'DELETE' }),
+    onSuccess: () => {
+      void refresh()
+      toast.success('Cofnięto wybór sklepu')
+    },
+    onError: showError,
+  })
   const assign = useMutation({
-    mutationFn: ({ id, storeId: target }: { id: string; storeId: string; name: string }) =>
-      api<void>(path(id, 'store'), { method: 'POST', json: { storeId: target } }),
-    onSuccess: (_, { id, name }) => {
+    mutationFn: ({ id, receipt, storeId: target }: { id: string; receipt: boolean; storeId: string; name: string }) =>
+      api<void>(path(id, receipt ? 'sender' : 'store'), { method: 'POST', json: { storeId: target } }),
+    onSuccess: (_, { id, receipt, name }) => {
       void refresh()
       toast.success(`Przekazano do ${name}`, {
-        description: 'Sklep dostał MM do przeliczenia.',
-        action: { label: 'Cofnij', onClick: () => unassign.mutate(id) },
+        description: receipt ? 'Sklep ma wskazać swoją MM albo ją utworzyć.' : 'Sklep dostał MM do przeliczenia.',
+        action: { label: 'Cofnij', onClick: () => (receipt ? unassignSender : unassign).mutate(id) },
       })
     },
     onError: showError,
@@ -266,14 +359,14 @@ export function useUnassignedActions(storeId: string) {
     onError: showError,
   })
   const dismiss = useMutation({
-    mutationFn: (id: string) => api<void>(path(id, 'dismissal'), { method: 'POST' }),
-    onSuccess: (_, id) => {
+    mutationFn: ({ id, description }: { id: string; description: string }) =>
+      api<void>(path(id, 'dismissal'), { method: 'POST', json: { description } }),
+    onSuccess: (_, { id }) => {
       void refresh()
-      toast.success('Oznaczono: nie dla sklepu', {
+      toast.success('Zamknięto jako ruch wewnątrz sklepu', {
         action: { label: 'Przywróć', onClick: () => restore.mutate(id) },
       })
     },
-    onError: showError,
   })
   return { assign, unassign, dismiss, restore }
 }

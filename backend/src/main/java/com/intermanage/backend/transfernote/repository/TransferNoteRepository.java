@@ -96,6 +96,21 @@ public interface TransferNoteRepository extends JpaRepository<TransferNote, UUID
             order by n.approvedAt desc""")
     List<TransferNote> findUnissued(UUID storeId, Instant from, Instant to);
 
+    /** Czyim dokumentem jest ta MM z raportu w tym sklepie. */
+    @Query("""
+            select n from TransferNote n
+            where n.storeId = :storeId and n.documentId = :documentId and n.cancelledAt is null
+              and n.kind = com.intermanage.backend.transfernote.entity.TransferNoteKind.RECEIPT""")
+    List<TransferNote> findReceiptsByDocument(UUID storeId, UUID documentId);
+
+    /** Zaczęte wydanie do przyjęcia, które drugi sklep ma już w Mercalys. */
+    @Query("""
+            select n from TransferNote n
+            where n.storeId = :storeId and n.receiptNoteId = :receiptId and n.approvedAt is null
+              and n.cancelledAt is null
+            order by n.createdAt""")
+    List<TransferNote> findDraftsForReceipt(UUID storeId, UUID receiptId);
+
     /** Zatwierdzone wycofania i poprawki podanej MM. */
     @Query("""
             select n from TransferNote n

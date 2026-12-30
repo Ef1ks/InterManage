@@ -96,6 +96,12 @@ public class DocumentService {
     /** Klucz blokady to ten przedrostek + id sklepu; inny niż przy imporcie produktów, więc oba importy nie czekają na siebie. */
     private static final String IMPORT_LOCK_PREFIX = "document-import:";
 
+    /**
+     * Tyle dni po dacie dokumentu brak artykułu w nowszym raporcie to dokument wygenerowany ponownie (likwidacja, MM;
+     * przyjęć i korekt nowszy raport nie zmienia, {@link DocumentType#isPermanent}). Później to skutek usunięcia artykułu z Mercalys: znika on z raportu także na starych dokumentach, choć jest na fakturze.
+     */
+    static final int LINE_REMOVAL_DAYS = 7;
+
     private final TransactionTemplate transaction;
     private final DocumentReportParser reportParser;
     private final DocumentMapper documentMapper;
@@ -502,6 +508,7 @@ public class DocumentService {
         int created = 0;
         int updated = 0;
         int replacedLines = 0;
+        int keptLines = 0;
         for (Map.Entry<DocumentType, Map<String, List<DocumentLineRow>>> byType : linesByDocument.entrySet()) {
             Map<String, Document> existing = new HashMap<>();
             documents.findWithLines(storeId, byType.getKey(), byType.getValue().keySet())
@@ -520,13 +527,27 @@ public class DocumentService {
                 }
                 Map<String, DocumentLine> byKey = new HashMap<>();
                 document.getLines().forEach(line -> byKey.put(line.lineKey(), line));
+                // Przyjęcie i korekta: znany artykuł zostaje taki, jak w pierwszym raporcie, także pod starym numerem.
+                boolean permanent = !isNew && document.getType().isPermanent();
+                Set<String> knownArticles = document.getLines().stream().map(DocumentLine::getItm8)
+                        .collect(Collectors.toSet());
                 Set<String> keysInFile = new HashSet<>();
+                Set<String> articlesInFile = new HashSet<>();
                 for (DocumentLineRow line : lines) {
                     keysInFile.add(line.lineKey());
+                    articlesInFile.add(line.itm8());
+                    if (permanent && knownArticles.contains(line.itm8())) {
+                        continue;
+                    }
                     changed |= document.applyLine(line, byKey.get(line.lineKey()));
                 }
-                if (newerReport) {
-                    int replaced = replaceMissingLines(document, byKey, keysInFile, documentImport);
+                if (newerReport && !permanent) {
+                    List<DocumentLine> missing = byKey.values().stream()
+                            .filter(line -> !keysInFile.contains(line.lineKey())).toList();
+                    List<DocumentLine> outdated = removalAllowed(document, report.generatedAt()) ? missing
+                            : missing.stream().filter(line -> articlesInFile.contains(line.getItm8())).toList();
+                    keptLines += missing.size() - outdated.size();
+                    int replaced = replaceLines(document, outdated, documentImport);
                     replacedLines += replaced;
                     changed |= replaced > 0;
                 }
@@ -545,19 +566,30 @@ public class DocumentService {
             log.info("Import dokumentów sklepu {}: {} linii zastąpionych nowszym raportem", store.getNumber(),
                     replacedLines);
         }
+        if (keptLines > 0) {
+            log.warn("Import dokumentów sklepu {} z {}: {} linii zostaje, choć raport ich nie ma",
+                    store.getNumber(), fileName, keptLines);
+        }
         return documentMapper.toResponse(documentImport);
     }
 
     /**
-     * Raport ma zawsze cały dokument, więc linia znana z wcześniejszego raportu, której nie ma w nowszym, już nie
-     * obowiązuje: Mercalys przenumerował linie (PZ 1103300 w 10023 dostał drugi raz pięć artykułów pod numerami
-     * przesuniętymi o jeden) albo usunął pozycję. Taka linia idzie do {@code document_lines_replaced}. Zostaje tylko
-     * linia z wpisanymi ilościami przyjętymi w sklepie docelowym MM.
+     * Czy artykuł, którego nie ma w nowszym raporcie, wypada z dokumentu, który sklep może wygenerować
+     * ponownie (przyjęć i korekt nie dotyczy). Tylko w pierwszych dniach: raporty za październik i listopad 2026
+     * z 11.12.2026 (sklep 10023) nie miały na starych dokumentach artykułów usuniętych z Mercalys.
      */
-    private int replaceMissingLines(Document document, Map<String, DocumentLine> before, Set<String> keysInFile,
-            DocumentImport documentImport) {
-        List<DocumentLine> missing = before.values().stream()
-                .filter(line -> !keysInFile.contains(line.lineKey())).toList();
+    private static boolean removalAllowed(Document document, LocalDateTime reportGeneratedAt) {
+        return !reportGeneratedAt.toLocalDate()
+                .isAfter(document.getDocumentDate().toLocalDate().plusDays(LINE_REMOVAL_DAYS));
+    }
+
+    /**
+     * Linie znane z wcześniejszego raportu, które już nie obowiązują: Mercalys przenumerował je albo sklep
+     * wygenerował dokument ponownie bez tej pozycji ({@link #removalAllowed}).
+     * Idą do {@code document_lines_replaced}. Zostaje tylko linia z wpisanymi ilościami przyjętymi w sklepie
+     * docelowym MM.
+     */
+    private int replaceLines(Document document, List<DocumentLine> missing, DocumentImport documentImport) {
         if (missing.isEmpty()) {
             return 0;
         }

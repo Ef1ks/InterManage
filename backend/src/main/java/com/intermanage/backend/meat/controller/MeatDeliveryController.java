@@ -115,21 +115,21 @@ public class MeatDeliveryController {
         return service.restore(storeId, id);
     }
 
-    /** Odczyt skanu albo zdjęcia WZ przez AI; zapisuje tylko skan, dokument zapisuje dopiero {@code POST}. */
+    /** Odczyt skanu albo zdjęcia WZ przez AI (kilka plików = strony jednego dokumentu); zapisuje tylko skan, dokument zapisuje dopiero {@code POST}. */
     @PostMapping("/scan")
     @PreAuthorize(EDIT)
-    public MeatScanResult scan(@PathVariable UUID storeId, @RequestParam("file") MultipartFile file,
+    public MeatScanResult scan(@PathVariable UUID storeId, @RequestParam("file") List<MultipartFile> files,
             @AuthenticationPrincipal AppUserPrincipal principal) {
-        return service.scan(storeId, file, principal.getId());
+        return service.scan(storeId, files, principal.getId());
     }
 
-    /** Zdjęcie WZ do odczytu w tle: odpowiedź od razu, odczyt czeka potem w {@code GET …/scans}. */
+    /** Zdjęcie albo kilka zdjęć jednego WZ do odczytu w tle: odpowiedź od razu, odczyt czeka potem w {@code GET …/scans}. */
     @PostMapping("/scans")
     @ResponseStatus(HttpStatus.ACCEPTED)
     @PreAuthorize(EDIT)
-    public MeatScanJob uploadScan(@PathVariable UUID storeId, @RequestParam("file") MultipartFile file,
+    public MeatScanJob uploadScan(@PathVariable UUID storeId, @RequestParam("file") List<MultipartFile> files,
             @AuthenticationPrincipal AppUserPrincipal principal) {
-        return queue.upload(storeId, file, principal.getId());
+        return queue.upload(storeId, files, principal.getId());
     }
 
     /** Moja kolejka odczytów w tle (ostatnie dni, bez zapisanych i odrzuconych). */
@@ -183,8 +183,9 @@ public class MeatDeliveryController {
 
     @GetMapping("/scans/{scanId}")
     @PreAuthorize(VIEW)
-    public ResponseEntity<byte[]> scanFile(@PathVariable UUID storeId, @PathVariable UUID scanId) {
-        DocumentService.ExportFile file = service.scanFile(storeId, scanId);
+    public ResponseEntity<byte[]> scanFile(@PathVariable UUID storeId, @PathVariable UUID scanId,
+            @RequestParam(defaultValue = "1") int page) {
+        DocumentService.ExportFile file = service.scanFile(storeId, scanId, page);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.inline()
                         .filename(file.fileName(), StandardCharsets.UTF_8).build().toString())

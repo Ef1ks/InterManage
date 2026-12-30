@@ -194,6 +194,12 @@ public class TransferLedger {
         return result;
     }
 
+    /** Przyjęcia tego sklepu i od tego sklepu, które nie mają wydania ani korekty, bez względu na wiek. */
+    public List<Movement> unpaired(UUID storeId) {
+        return notes.findUnissued(storeId, BEGINNING, Instant.now().plusSeconds(60)).stream().filter(states::done)
+                .map(this::unissued).filter(movement -> movement.summary().status() == Status.UNISSUED).toList();
+    }
+
     /** MM, które magazynier ma przeliczyć: bez zaległych sprzed kontroli ilości i usuniętych z listy. */
     public List<Movement> toCount(UUID storeId) {
         return waiting(storeId).stream().filter(movement -> !movement.summary().legacy()
@@ -236,8 +242,8 @@ public class TransferLedger {
      */
     public Movement find(UUID storeId, UUID noteId, UUID documentId, UUID receiptId) {
         if (receiptId != null) {
-            return notes.findById(receiptId).filter(note -> seenBy(note, storeId) && note.getSourceNoteId() == null
-                    && note.getSourceDocumentId() == null && states.done(note)).map(this::unissued)
+            return notes.findById(receiptId).filter(note -> seenBy(note, storeId) && note.isUnissued()
+                    && note.getApprovedAt() != null && states.done(note)).map(this::unissued)
                     .orElseThrow(TransferLedger::unknown);
         }
         if (noteId != null) {
@@ -260,12 +266,18 @@ public class TransferLedger {
         return movements(List.of(), List.of(target)).getFirst();
     }
 
-    /** Poprawki sklepu wydającego do tej MM, od najstarszej, bez wycofania całej MM przed przeliczeniem. */
+    /**
+     * Poprawki sklepu wydającego do tej MM, od najstarszej, bez wycofania całej MM przed przeliczeniem; przy przyjęciu
+     * bez wydania jego korekta.
+     */
     public List<TransferMovement.Correction> corrections(TransferMovement movement) {
         if (movement.receipts().isEmpty()) {
             return List.of();
         }
-        return notes.findReversals(movement.fromStoreId(), movement.noteId(), movement.documentId()).stream()
+        List<TransferNote> found = movement.receiptId() != null
+                ? notes.findReversals(movement.toStoreId(), movement.receiptId(), null)
+                : notes.findReversals(movement.fromStoreId(), movement.noteId(), movement.documentId());
+        return found.stream()
                 .sorted(Comparator.comparing(TransferNote::getApprovedAt))
                 .map(note -> new TransferMovement.Correction(note.getId(), number(note),
                         note.getApprovedBy() == null ? null : note.getApprovedBy().getDisplayName(),
@@ -394,7 +406,7 @@ public class TransferLedger {
         boolean disputed = dispute != null && dispute.getResolvedAt() == null;
         Status status = open != null ? open.getApprovedAt() == null ? Status.COUNTED : Status.UNDERWAY
                 : done.isEmpty() ? withdrawn ? Status.WITHDRAWN : Status.WAITING : disputed ? Status.RECOUNT
-                        : found.stream().allMatch(item -> item.issued().compareTo(item.received()) == 0)
+                        : found.stream().allMatch(item -> TransferQuantities.same(item.received(), item.issued()))
                                 ? Status.RECEIVED : Status.DIFFERENCE;
         Instant since = switch (status) {
             case WAITING, WITHDRAWN -> note != null ? note.getApprovedAt() : target.getCreatedAt();
@@ -443,15 +455,19 @@ public class TransferLedger {
         return one.getNoteId() != null ? one.getNoteId() : one.getDocumentId();
     }
 
-    /** Przyjęcie, do którego drugi sklep nie ma wydania w aplikacji. */
+    /** Przyjęcie, do którego drugi sklep nie ma wydania; korekta zawsze zdejmuje je w całości. */
     private Movement unissued(TransferNote receipt) {
+        List<TransferNote> corrections = notes.findReversals(receipt.getStoreId(), receipt.getId(), null);
+        boolean corrected = corrections.stream().anyMatch(states::done);
+        UUID correction = corrected ? null : corrections.stream().map(TransferNote::getId).findFirst().orElse(null);
+        TransferMovement.Receipt seen = receipt(receipt);
         List<Item> items = received(receipt).stream().map(line -> new Item("+" + line.itm8(), line.itm8(), line.ean(),
                 line.name(), line.brand(), line.unit(), BigDecimal.ZERO, line.quantity(), BigDecimal.ZERO, null))
                 .toList();
         return new Movement(receipt, null, items, new TransferMovement(null, null, receipt.getId(), null,
-                number(receipt), approvedDay(receipt), receipt.getTargetStoreId(), receipt.getTargetName(),
-                receipt.getStoreId(), label(receipt.getStoreId()), Status.UNISSUED, receipt.getApprovedAt(), null, null,
-                null, List.of(receipt(receipt)), List.of(), null, null, false, false,
+                number(receipt), seen.date(), receipt.getTargetStoreId(), receipt.getTargetName(),
+                receipt.getStoreId(), label(receipt.getStoreId()), corrected ? Status.WITHDRAWN : Status.UNISSUED,
+                receipt.getApprovedAt(), null, null, null, List.of(seen), List.of(), null, correction, false, false,
                 explained(List.of(receipt.getId()), List.of()).get(receipt.getId()), null, lines(items, true)));
     }
 
@@ -460,11 +476,11 @@ public class TransferLedger {
                         || item.underway().signum() > 0 || item.counted() != null && item.counted().signum() > 0)
                 .map(item -> new TransferMovement.Line(item.key(), item.itm8(), item.ean(), item.name(), item.brand(),
                         item.unit(), item.issued(), item.counted(), item.received(),
-                        item.received().subtract(item.issued()), status(item, received))).toList();
+                        TransferQuantities.difference(item.received(), item.issued()), status(item, received))).toList();
     }
 
     private static LineStatus status(Item item, boolean received) {
-        int compared = item.received().compareTo(item.issued());
+        int compared = TransferQuantities.difference(item.received(), item.issued()).signum();
         if (item.issued().signum() == 0) {
             return LineStatus.UNISSUED;
         }
@@ -520,7 +536,8 @@ public class TransferLedger {
                 : number(note), day,
                 note.getApprovedBy() == null ? null : note.getApprovedBy().getDisplayName(),
                 note.getCountedBy() == null ? null : note.getCountedBy().getDisplayName(), note.getEnteredAt() != null,
-                note.getEnteredNote());
+                note.getEnteredNote(), note.getLinkedBy() == null ? null : note.getLinkedBy().getDisplayName(),
+                note.getLinkedAt());
     }
 
     /** Przyjęcie oznaczone w Dokumentach, bez makra. */
@@ -528,10 +545,11 @@ public class TransferLedger {
         if (target.getReceipt() != null) {
             Document document = target.getReceipt().getDocument();
             return new TransferMovement.Receipt(null, document.getNumber(), document.getDocumentDate().toLocalDate(),
-                    null, null, false, null);
+                    null, null, false, null, null, null);
         }
         return new TransferMovement.Receipt(null, null, target.getEnteredAt().atZone(StoreTime.ZONE).toLocalDate(),
-                target.getEnteredBy() == null ? null : target.getEnteredBy().getDisplayName(), null, false, null);
+                target.getEnteredBy() == null ? null : target.getEnteredBy().getDisplayName(), null, false, null,
+                null, null);
     }
 
     private Map<UUID, TransferMovement.Explanation> explained(Collection<UUID> noteIds, Collection<UUID> documentIds) {

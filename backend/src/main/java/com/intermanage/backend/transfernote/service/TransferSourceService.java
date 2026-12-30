@@ -390,8 +390,9 @@ public class TransferSourceService {
     }
 
     private Linked linked(TransferNote note, Document document, boolean differs) {
+        // Korekty przyjęcia bez wydania nie przypina się w Dokumentach: poprawia się tam tylko wydania.
         UUID source = note.getSourceDocumentId() != null ? note.getSourceDocumentId()
-                : note.getSourceNoteId() == null ? null
+                : note.getSourceNoteId() == null || service.correctsReceipt(note) ? null
                         : notes.findById(note.getSourceNoteId()).map(TransferNote::getDocumentId).orElse(null);
         return new Linked(note.getId(), document.getId(), note.getKind(), order(note.getDeliOrderId()),
                 note.getTargetStoreId(), source, note.getApprovedById(), differs);

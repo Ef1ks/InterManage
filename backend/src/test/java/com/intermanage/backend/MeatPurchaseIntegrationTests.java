@@ -3,9 +3,7 @@ package com.intermanage.backend;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -109,8 +107,8 @@ class MeatPurchaseIntegrationTests {
     @Test
     void scanRecognizesSupplierLearnsAndReportComparesStores() throws Exception {
         // Pierwszy skan: dostawca po NIP-ie z dokumentu, filet wskazany przez model, surowiec bez artykułu.
-        when(reader.read(any(), anyString(), anyList(), anyList())).thenAnswer(invocation -> {
-            List<String> articles = invocation.getArgument(2);
+        when(reader.read(anyList(), anyList(), anyList())).thenAnswer(invocation -> {
+            List<String> articles = invocation.getArgument(1);
             return new MeatScanReader.Reading("WALDI ZAKŁADY MIĘSNE", "788-00-12-512", "00001268", "PL 30050201 WE",
                     0, "WZ/HDI: 18067/10/2026/M", LocalDate.of(2026, 10, 27), LocalDate.of(2026, 10, 28), List.of(
                             new MeatScanReader.Line("Filet z kurczaka-luz *A", null, new BigDecimal("13.49"), false,
@@ -155,7 +153,7 @@ class MeatPurchaseIntegrationTests {
                 .andExpect(jsonPath("$.duplicateId").value(deliveryId));
 
         // Drugi skan z uciętym nagłówkiem: dostawca po zapamiętanym numerze weterynaryjnym, pozycje z przypisań.
-        when(reader.read(any(), anyString(), anyList(), anyList())).thenReturn(new MeatScanReader.Reading(null, null,
+        when(reader.read(anyList(), anyList(), anyList())).thenReturn(new MeatScanReader.Reading(null, null,
                 null, "PL30050201 WE", 0, "WZ/HDI: 18067/10/2026/M", LocalDate.of(2026, 10, 27), null, List.of(
                         new MeatScanReader.Line("FILET Z KURCZAKA-LUZ *A", null, new BigDecimal("13.99"), false, null,
                                 0),
@@ -313,7 +311,7 @@ class MeatPurchaseIntegrationTests {
 
     @Test
     void photosAreReadInBackgroundAndAnnouncedInChosenChat() throws Exception {
-        when(reader.read(any(), anyString(), anyList(), anyList())).thenReturn(new MeatScanReader.Reading(
+        when(reader.read(anyList(), anyList(), anyList())).thenReturn(new MeatScanReader.Reading(
                 "WALDI ZAKŁADY MIĘSNE", "7880012512", null, null, 0, "WZ 777/12/2026", LocalDate.of(2026, 12, 20),
                 LocalDate.of(2026, 12, 21), List.of(new MeatScanReader.Line("Filet z kurczaka-luz *A", null,
                         new BigDecimal("13.49"), false, null, 1))));
@@ -389,7 +387,7 @@ class MeatPurchaseIntegrationTests {
         mvc.perform(get(url(storeA, "/scans")).cookie(owner)).andExpect(jsonPath("$", hasSize(1)));
 
         // Nieudany odczyt czeka w kolejce z powodem i daje się ponowić.
-        when(reader.read(any(), anyString(), anyList(), anyList()))
+        when(reader.read(anyList(), anyList(), anyList()))
                 .thenThrow(new MeatScanReader.Unavailable("Model jest chwilowo przeciążony"));
         String failed = JsonPath.read(mvc.perform(multipart(url(storeA, "/scans")).file(jpg()).cookie(owner)
                         .with(csrf()))
@@ -436,7 +434,7 @@ class MeatPurchaseIntegrationTests {
                         .file(new MockMultipartFile("file", "wz.txt", "text/plain", "tekst".getBytes()))
                         .cookie(owner).with(csrf()))
                 .andExpect(status().isBadRequest());
-        when(reader.read(any(), anyString(), anyList(), anyList()))
+        when(reader.read(anyList(), anyList(), anyList()))
                 .thenThrow(new MeatScanReader.Unavailable("Model jest chwilowo przeciążony"));
         mvc.perform(multipart(url(storeA, "/scan")).file(pdf()).cookie(owner).with(csrf()))
                 .andExpect(status().isServiceUnavailable());
@@ -450,7 +448,7 @@ class MeatPurchaseIntegrationTests {
     @Test
     void scannedDocumentWaitsForConfirmationInDeliveryIntake() throws Exception {
         jdbc.update("update stores set test_mode = true where id = ?::uuid", storeA);
-        when(reader.read(any(), anyString(), anyList(), anyList())).thenReturn(new MeatScanReader.Reading(
+        when(reader.read(anyList(), anyList(), anyList())).thenReturn(new MeatScanReader.Reading(
                 "WALDI ZAKŁADY MIĘSNE", "7880012512", null, null, 0, "WZ 18070/10/2026", LocalDate.of(2026, 10, 27),
                 LocalDate.of(2026, 10, 28), List.of(new MeatScanReader.Line("Filet z kurczaka-luz *A", null,
                         new BigDecimal("13.49"), false, null, 0))));
@@ -480,9 +478,52 @@ class MeatPurchaseIntegrationTests {
     }
 
     @Test
+    void severalPhotosAreReadAsOneDocument() throws Exception {
+        jdbc.update("update stores set test_mode = true where id = ?::uuid", storeA);
+        List<Integer> readPages = new java.util.concurrent.CopyOnWriteArrayList<>();
+        when(reader.read(anyList(), anyList(), anyList())).thenAnswer(invocation -> {
+            readPages.add(invocation.<List<MeatScanReader.Page>>getArgument(0).size());
+            return new MeatScanReader.Reading("WALDI ZAKŁADY MIĘSNE", "7880012512", null, null, 0, "WZ 900/12/2026",
+                    LocalDate.of(2026, 12, 29), LocalDate.of(2026, 12, 30), List.of(new MeatScanReader.Line(
+                            "Filet z kurczaka-luz *A", null, new BigDecimal("13.49"), false, null, 1)));
+        });
+        byte[] second = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0, 0x22};
+        String scanId = JsonPath.read(mvc.perform(multipart(url(storeA, "/scans")).file(jpg())
+                        .file(new MockMultipartFile("file", "wz-2.jpg", "image/jpeg", second)).cookie(owner)
+                        .with(csrf()))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.pageCount").value(2))
+                .andReturn().getResponse().getContentAsString(), "$.scanId");
+        waitForQueue(1);
+        assertThat(readPages).containsExactly(2);
+        mvc.perform(get(url(storeA, "/scans/" + scanId + "/result")).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pageTypes", hasSize(2)));
+        mvc.perform(get(url(storeA, "/scans/" + scanId)).cookie(owner))
+                .andExpect(status().isOk()).andExpect(content().bytes(jpg().getBytes()));
+        mvc.perform(get(url(storeA, "/scans/" + scanId + "?page=2")).cookie(owner))
+                .andExpect(status().isOk()).andExpect(content().bytes(second));
+        mvc.perform(get(url(storeA, "/scans/" + scanId + "?page=3")).cookie(owner)).andExpect(status().isNotFound());
+        mvc.perform(get(url(storeB, "/scans/" + scanId + "?page=2")).cookie(owner)).andExpect(status().isNotFound());
+        // Dostawa do potwierdzenia ma obie strony.
+        mvc.perform(get("/api/stores/" + storeA + "/deliveries/" + scanId).cookie(owner))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.photos", hasSize(2)));
+        mvc.perform(post(url(storeA, "")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content(deliveryJson(scanId, waldiA, "WZ 900/12/2026", "2026-12-30", filletA, "13.49")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.scanPageTypes", hasSize(2)));
+
+        var tooMany = multipart(url(storeA, "/scans"));
+        for (int i = 0; i < 11; i++) {
+            tooMany.file(jpg());
+        }
+        mvc.perform(tooMany.cookie(owner).with(csrf())).andExpect(status().isBadRequest());
+    }
+
+    @Test
     void scannedPdfPagesBecomeDeliveryPhotos() throws Exception {
         jdbc.update("update stores set test_mode = true where id = ?::uuid", storeA);
-        when(reader.read(any(), anyString(), anyList(), anyList())).thenReturn(new MeatScanReader.Reading(
+        when(reader.read(anyList(), anyList(), anyList())).thenReturn(new MeatScanReader.Reading(
                 "WALDI ZAKŁADY MIĘSNE", "7880012512", null, null, 0, "WZ 18071/10/2026", LocalDate.of(2026, 10, 27),
                 LocalDate.of(2026, 10, 28), List.of()));
         String scan = mvc.perform(multipart(url(storeA, "/scan"))

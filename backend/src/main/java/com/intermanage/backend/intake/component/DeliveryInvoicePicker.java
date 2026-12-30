@@ -19,8 +19,13 @@ public interface DeliveryInvoicePicker {
     record Photo(byte[] content, String contentType) {
     }
 
-    /** Faktura do wyboru; {@code no} od 1. {@code lines} z XML (puste, gdy XML jeszcze nie pobrany). */
-    record Candidate(int no, String invoiceNumber, LocalDate issueDate, List<String> deliveryNotes,
+    /**
+     * Faktura do wyboru; {@code no} od 1. {@code supplyDate}: data dostawy z faktury ({@code null}, gdy jej nie podaje),
+     * {@code taken}: refaktura bazy przypięta już do innej WZ z tego dnia. {@code lines} z XML (puste, gdy XML jeszcze
+     * nie pobrany).
+     */
+    record Candidate(int no, String invoiceNumber, LocalDate issueDate, LocalDate supplyDate, boolean taken,
+            List<String> deliveryNotes,
             BigDecimal netAmount, BigDecimal grossAmount, List<Line> lines) {
     }
 

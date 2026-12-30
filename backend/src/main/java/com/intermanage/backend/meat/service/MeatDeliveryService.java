@@ -29,7 +29,6 @@ import com.intermanage.backend.ai.component.AiUsageMeter;
 import com.intermanage.backend.ai.dto.AiUsageSummary;
 import com.intermanage.backend.auth.entity.AppUser;
 import com.intermanage.backend.auth.repository.AppUserRepository;
-import com.intermanage.backend.common.component.ScanFiles;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.dataentry.dto.DataEntryInvoice;
 import com.intermanage.backend.dataentry.dto.DataEntryLine;
@@ -39,6 +38,7 @@ import com.intermanage.backend.ksef.service.KsefInvoiceService;
 import com.intermanage.backend.document.service.DocumentService;
 import com.intermanage.backend.intake.service.DeliveryIntakeService;
 import com.intermanage.backend.meat.component.MeatScanReader;
+import com.intermanage.backend.meat.component.MeatScanStore;
 import com.intermanage.backend.meat.dto.MeatArticle;
 import com.intermanage.backend.meat.dto.MeatDeliveryRequest;
 import com.intermanage.backend.meat.dto.MeatEntryDraftRequest;
@@ -85,6 +85,7 @@ public class MeatDeliveryService {
 
     private final MeatDeliveryRepository deliveries;
     private final MeatDeliveryScanRepository scans;
+    private final MeatScanStore scanStore;
     private final MeatSupplierMarkRepository marks;
     private final MeatProductLinkRepository links;
     private final MeatCatalogRepository catalog;
@@ -102,7 +103,7 @@ public class MeatDeliveryService {
     private final MeatPurchaseSettingsService notifier;
 
     public MeatDeliveryService(MeatDeliveryRepository deliveries, MeatDeliveryScanRepository scans,
-            MeatSupplierMarkRepository marks, MeatProductLinkRepository links, MeatCatalogRepository catalog,
+            MeatScanStore scanStore, MeatSupplierMarkRepository marks, MeatProductLinkRepository links, MeatCatalogRepository catalog,
             SupplierRepository suppliers, StoreRepository stores, AppUserRepository users, MeatScanReader reader,
             MeatMapper mapper, PlatformTransactionManager transactionManager, MeatSupplierNumberRepository numbers,
             DataEntryService dataEntry, KsefInvoiceService ksefInvoices, ProductRepository products,
@@ -115,6 +116,7 @@ public class MeatDeliveryService {
         this.products = products;
         this.deliveries = deliveries;
         this.scans = scans;
+        this.scanStore = scanStore;
         this.marks = marks;
         this.links = links;
         this.catalog = catalog;
@@ -227,7 +229,7 @@ public class MeatDeliveryService {
         UUID duplicateId = supplier == null || number == null ? null
                 : deliveries.findActiveDocument(storeId, supplier.getId(), number, null)
                         .map(MeatDelivery::getId).orElse(null);
-        return new MeatScanResult(null, null, supplier == null ? null : mapper.toSupplier(supplier), supplierMatch,
+        return new MeatScanResult(null, null, List.of(), supplier == null ? null : mapper.toSupplier(supplier), supplierMatch,
                 sellerName, nip, null, null, number, date, duplicateId, lines, null, invoiceId);
     }
 
@@ -308,34 +310,27 @@ public class MeatDeliveryService {
     }
 
     /**
-     * Zapisuje skan, odczytuje go modelem i dopasowuje dostawcę i artykuły. Model działa poza transakcją (kilka
+     * Zapisuje skan (kilka plików = kolejne strony jednego dokumentu), odczytuje go modelem i dopasowuje dostawcę i artykuły. Model działa poza transakcją (kilka
      * sekund); dokument zapisuje dopiero {@link #create}.
      */
-    public MeatScanResult scan(UUID storeId, MultipartFile file, UUID userId) {
-        byte[] content = ScanFiles.content(file);
-        String contentType = ScanFiles.contentType(content);
-        if (contentType == null) {
-            throw ApiException.badRequest(UNSUPPORTED_FILE);
-        }
+    public MeatScanResult scan(UUID storeId, List<MultipartFile> uploaded, UUID userId) {
+        List<MeatScanStore.StoredFile> files = MeatScanStore.read(uploaded);
         Catalog lists = transaction.execute(status -> catalog(storeId));
         MeatScanReader.Reading reading;
         AiUsageMeter.Scope usage = AiUsageMeter.scope(storeId, userId);
         try {
-            reading = readModel(usage, content, contentType, lists);
+            reading = readModel(usage, files, lists);
         } catch (MeatScanReader.Unavailable e) {
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, unavailable(e));
         }
         MeatScanResult result = transaction.execute(status -> {
-            MeatDeliveryScan scan = scans.save(new MeatDeliveryScan(storeId, ScanFiles.fileName(file, contentType),
-                    contentType, content, users.getReferenceById(userId)));
+            MeatDeliveryScan scan = scanStore.save(storeId, files, users.getReferenceById(userId));
             return result(storeId, scan, reading, usage.summary(), lists);
         });
-        toIntake(storeId, result, content, reading, userId);
+        toIntake(storeId, result, files, reading, userId);
         notifier.scanned(storeId, userId, result);
         return result;
     }
-
-    static final String UNSUPPORTED_FILE = "Wgraj zdjęcie (JPG, PNG, WEBP) albo PDF dokumentu";
 
     static String unavailable(MeatScanReader.Unavailable e) {
         return "Nie udało się odczytać dokumentu: " + e.getMessage() + ". Spróbuj ponownie za chwilę.";
@@ -352,19 +347,22 @@ public class MeatDeliveryService {
             MeatDeliveryScan fresh = scans.findById(scanId).orElseThrow();
             return fresh.getCreatedBy() == null ? null : fresh.getCreatedBy().getId();
         });
+        List<MeatScanStore.StoredFile> files = scanStore.files(scan);
         Catalog lists = transaction.execute(status -> catalog(storeId));
         AiUsageMeter.Scope usage = AiUsageMeter.scope(storeId, userId);
-        MeatScanReader.Reading reading = readModel(usage, scan.getContent(), scan.getContentType(), lists);
+        MeatScanReader.Reading reading = readModel(usage, files, lists);
         MeatScanResult result = transaction.execute(status -> result(storeId, scan, reading, usage.summary(), lists));
-        toIntake(storeId, result, scan.getContent(), reading, userId);
+        toIntake(storeId, result, files, reading, userId);
         return result;
     }
 
-    private MeatScanReader.Reading readModel(AiUsageMeter.Scope usage, byte[] content, String contentType,
+    private MeatScanReader.Reading readModel(AiUsageMeter.Scope usage, List<MeatScanStore.StoredFile> files,
             Catalog lists) {
+        List<MeatScanReader.Page> pages = files.stream()
+                .map(file -> new MeatScanReader.Page(file.content(), file.contentType())).toList();
         try {
             return AiUsageMeter.call(usage,
-                    () -> reader.read(content, contentType, lists.articleLabels(), lists.supplierLabels()));
+                    () -> reader.read(pages, lists.articleLabels(), lists.supplierLabels()));
         } catch (RuntimeException e) {
             throw e;
         } catch (Exception e) {
@@ -383,25 +381,23 @@ public class MeatDeliveryService {
         }
         UUID duplicateId = deliveries.findActiveDocument(storeId, result.supplier().id(), result.documentNumber(), null)
                 .map(MeatDelivery::getId).orElse(null);
-        return new MeatScanResult(result.scanId(), result.contentType(), result.supplier(), result.supplierMatch(),
-                result.readSupplierName(), result.readNip(), result.readBdo(), result.readVetNumber(),
-                result.documentNumber(), result.deliveryDate(), duplicateId, result.lines(), result.usage(),
-                result.ksefInvoiceId());
+        return result.withDuplicate(duplicateId);
     }
 
     /**
      * Zeskanowany WZ trafia też do Przyjęcia dostaw jako dostawa do potwierdzenia (sklep w trybie testowym). Dokument
      * już wprowadzony w Zakupie mięsa nie. Błąd tu nie psuje odczytu skanu.
      */
-    private void toIntake(UUID storeId, MeatScanResult result, byte[] content, MeatScanReader.Reading reading,
-            UUID userId) {
+    private void toIntake(UUID storeId, MeatScanResult result, List<MeatScanStore.StoredFile> files,
+            MeatScanReader.Reading reading, UUID userId) {
         if (result.duplicateId() != null) {
             return;
         }
         LocalDate date = reading.shipDate() != null ? reading.shipDate() : reading.issueDate();
         try {
-            intake.fromScannedDocument(new DeliveryIntakeService.ScannedDocument(result.scanId(), storeId, content,
-                    result.contentType(), result.supplier() == null ? null : result.supplier().id(),
+            intake.fromScannedDocument(new DeliveryIntakeService.ScannedDocument(result.scanId(), storeId,
+                    files.stream().map(file -> new DeliveryIntakeService.ScannedFile(file.contentType(),
+                            file.content())).toList(), result.supplier() == null ? null : result.supplier().id(),
                     result.readSupplierName(), result.readNip(), result.documentNumber(), date, userId));
         } catch (RuntimeException e) {
             log.warn("Nie udało się dodać WZ mięsa {} do przyjęcia dostaw", result.scanId(), e);
@@ -409,10 +405,15 @@ public class MeatDeliveryService {
     }
 
     @Transactional(readOnly = true)
-    public DocumentService.ExportFile scanFile(UUID storeId, UUID scanId) {
+    public DocumentService.ExportFile scanFile(UUID storeId, UUID scanId, int page) {
         MeatDeliveryScan scan = scans.findByIdAndStoreId(scanId, storeId)
                 .orElseThrow(() -> ApiException.notFound("Nie znaleziono skanu"));
-        return new DocumentService.ExportFile(scan.getFileName(), scan.getContentType(), scan.getContent());
+        MeatScanStore.StoredFile file = scanStore.file(scan, page);
+        return new DocumentService.ExportFile(file.fileName(), file.contentType(), file.content());
+    }
+
+    private MeatDeliveryResponse response(MeatDelivery delivery) {
+        return mapper.toResponse(delivery, scanStore.pageTypes(delivery.getScan()));
     }
 
     /** Dokumenty sklepu z okresu (data dostawy), od najnowszego. */
@@ -428,7 +429,7 @@ public class MeatDeliveryService {
 
     @Transactional(readOnly = true)
     public MeatDeliveryResponse get(UUID storeId, UUID id) {
-        return mapper.toResponse(find(storeId, id));
+        return response(find(storeId, id));
     }
 
     @Transactional
@@ -442,7 +443,7 @@ public class MeatDeliveryService {
         }
         MeatDelivery delivery = new MeatDelivery(storeId, scan, ksefInvoiceId, user);
         apply(storeId, delivery, request, user);
-        return mapper.toResponse(deliveries.save(delivery));
+        return response(deliveries.save(delivery));
     }
 
     @Transactional
@@ -452,7 +453,7 @@ public class MeatDeliveryService {
             throw ApiException.conflict("Dokument jest usunięty. Przywróć go, żeby go zmienić.");
         }
         apply(storeId, delivery, request, users.getReferenceById(userId));
-        return mapper.toResponse(deliveries.saveAndFlush(delivery));
+        return response(deliveries.saveAndFlush(delivery));
     }
 
     /** Usunięcie to znacznik; „Przywróć” to {@link #restore}. */
@@ -474,7 +475,7 @@ public class MeatDeliveryService {
                     });
             delivery.restore();
         }
-        return mapper.toResponse(delivery);
+        return response(delivery);
     }
 
     private MeatDelivery find(UUID storeId, UUID id) {
@@ -618,7 +619,7 @@ public class MeatDeliveryService {
         UUID duplicateId = supplier == null || reading.documentNumber() == null ? null
                 : deliveries.findActiveDocument(storeId, supplier.getId(), reading.documentNumber(), null)
                         .map(MeatDelivery::getId).orElse(null);
-        return new MeatScanResult(scan.getId(), scan.getContentType(),
+        return new MeatScanResult(scan.getId(), scan.getContentType(), scanStore.pageTypes(scan),
                 supplier == null ? null : mapper.toSupplier(supplier),
                 supplierMatch == null ? null : supplierMatch.how(), reading.supplierName(), nip(reading.supplierNip()),
                 bdo(reading.supplierBdo()), vetNumber(reading.supplierVetNumber()), reading.documentNumber(), date,

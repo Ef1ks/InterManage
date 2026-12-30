@@ -74,6 +74,15 @@ public enum DocumentType {
     }
 
     /**
+     * Przyjęcia i korekty: dane raz pokazane w raporcie są faktem, a poprawia je tylko inny dokument. Późniejszy raport
+     * może tylko dopisać artykuł, którego nie było (pierwszy raport bywa niepełny), i brakujący numer dokumentu
+     * dostawcy. Pozostałe dokumenty (likwidacje, ruchy międzymagazynowe...) sklep może wygenerować ponownie.
+     */
+    public boolean isPermanent() {
+        return this == PZ || this == NB || isDeliveryCorrection();
+    }
+
+    /**
      * Wydania ze sklepu: w raporcie cena i wartość zakupu mają minus (linia cofająca wydanie odwrotnie), a ilość
      * i sprzedaż plus.
      */

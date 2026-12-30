@@ -1,6 +1,6 @@
 import { formatMacroQuantity } from './correction-macro'
 import { mergedArticleLines } from './duplicates'
-import { transferEanLine, transferFinishLines, transferQuantityLine, transferStartLines } from './mercalys-macro'
+import { transferEanLines, transferFinishLines, transferQuantityLines, transferStartLines } from './mercalys-macro'
 import type { DataEntryRow } from './rows'
 
 /**
@@ -9,9 +9,9 @@ import type { DataEntryRow } from './rows'
  * przeniesienia, dwóch pytań i schowania programu. Czasy w ms, poprawiamy je tylko tutaj.
  */
 export const TRANSFER_MACRO_CONFIG = {
-  /** Po EAN-ie program ładuje artykuł: bez przerwy wpisana ilość mogłaby przepaść. */
+  /** Po wczytaniu strony z artykułem (na samą stronę makro czeka osobno), przed ilością. */
   afterEan: 300,
-  /** Po ilości, przed kolejnym EAN-em. */
+  /** Po przyjęciu ilości, przed kolejnym EAN-em. */
   afterQuantity: 300,
 } as const
 
@@ -40,9 +40,9 @@ export function buildTransferMacro(items: TransferMacroItem[]) {
   for (const item of items) {
     out.push(
       `# EAN ${item.ean}`,
-      transferEanLine(item.ean),
+      ...transferEanLines(item.ean),
       `SLEEP|${c.afterEan}`,
-      transferQuantityLine(formatMacroQuantity(item.quantity)),
+      ...transferQuantityLines(formatMacroQuantity(item.quantity)),
       `SLEEP|${c.afterQuantity}`,
     )
   }

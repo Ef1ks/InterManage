@@ -86,7 +86,19 @@ public record EntryProposal(
             String extraEan,
             List<String> notes,
             boolean picked,
-            List<RecentPurchase> recentPurchases) {
+            List<RecentPurchase> recentPurchases,
+            Kitchen kitchen) {
+
+        public boolean forKitchen() {
+            return kitchen != null && kitchen.marked();
+        }
+    }
+
+    /**
+     * „Na kuchnię”: produkt zużywa kuchnia, klient go nie kupuje ({@code KitchenArticles}). {@code reason}: skąd to
+     * wiadomo. Pozycja bez oznaczenia (i podgląd sprzed 30.12.2026) ma {@code kitchen} puste.
+     */
+    public record Kitchen(boolean marked, String reason) {
     }
 
     /**

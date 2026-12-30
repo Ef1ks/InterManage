@@ -559,6 +559,43 @@ static class Html
         return rows;
     }
 
+    /// <summary>
+    /// Cała widoczna treść nieznanej strony: wiersze tabel (komórki oddzielone kreską), tekst spoza tabel i wypełnione
+    /// pola tekstowe (innerText ich nie ma).
+    /// </summary>
+    public static List<string> PageLines(object doc)
+    {
+        static string Clean(string text) => Regex.Replace(text.Replace(Nbsp, ' '), @"\s+", " ").Trim();
+        static string Glued(string text) => Regex.Replace(text.Replace(Nbsp, ' '), @"\s+", "");
+
+        var lines = new List<string>();
+        var seen = new StringBuilder();
+        foreach (var row in Tags(doc, "tr"))
+        {
+            if (Tags(row, "tr").Count > 0 || !IsShown(row))
+                continue;
+            var cells = Cells(row).ConvertAll(cell => Clean(Com.Str(cell, "innerText"))).FindAll(cell => cell != "");
+            if (cells.Count == 0)
+                continue;
+            lines.Add(string.Join(" ¦ ", cells));
+            seen.Append(Glued(string.Concat(cells))).Append('\n');
+        }
+        var known = seen.ToString();
+        foreach (var line in BodyText(doc).Split('\n'))
+        {
+            // Wiersz tabeli w tekście strony ma komórki sklejone, więc porównanie bez odstępów.
+            if (Glued(line) != "" && !known.Contains(Glued(line)))
+                lines.Add(Clean(line));
+        }
+        foreach (var field in Tags(doc, "input"))
+        {
+            var value = Clean(Com.Str(field, "value"));
+            if (value != "" && Ahk.Eq(Com.Str(field, "type"), "text") && IsShown(field))
+                lines.Add(Com.Str(field, "id") + ": " + value);
+        }
+        return lines;
+    }
+
     /// <summary>Początek listy do opisu błędu (komórki oddzielone kreską), żeby było widać budowę nieznanej tabeli.</summary>
     public static string DescribeLeafRows(object doc)
     {

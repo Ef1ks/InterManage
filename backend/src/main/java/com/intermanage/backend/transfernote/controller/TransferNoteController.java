@@ -39,6 +39,7 @@ import com.intermanage.backend.transfernote.service.TransferDifferenceService;
 import com.intermanage.backend.transfernote.service.TransferIssueService;
 import com.intermanage.backend.transfernote.service.TransferManualService;
 import com.intermanage.backend.transfernote.service.TransferNoteService;
+import com.intermanage.backend.transfernote.service.TransferPairService;
 import com.intermanage.backend.transfernote.service.TransferReportService;
 import com.intermanage.backend.transfernote.service.TransferSourceService;
 import com.intermanage.backend.transfernote.service.TransferUnassignedService;
@@ -58,6 +59,7 @@ public class TransferNoteController {
 
     private static final String EXPLAIN = "Różnicę bez poprawki zamknąć";
     private static final String DISMISS = "MM usunąć z listy i przywrócić";
+    private static final String IN_STORE = "MM bez drugiego sklepu zamknąć";
     private static final String ENTER = "MM wprowadzoną ręcznie potwierdzić";
 
     private final TransferNoteService service;
@@ -69,11 +71,12 @@ public class TransferNoteController {
     private final TransferReportService reports;
     private final TransferManualService manual;
     private final TransferUnassignedService unassigned;
+    private final TransferPairService pairs;
 
     public TransferNoteController(TransferNoteService service, TransferIssueService issues,
             TransferBoardService boards, TransferCountService counts, TransferDifferenceService differences,
             TransferSourceService sources, TransferReportService reports, TransferManualService manual,
-            TransferUnassignedService unassigned) {
+            TransferUnassignedService unassigned, TransferPairService pairs) {
         this.service = service;
         this.issues = issues;
         this.boards = boards;
@@ -83,6 +86,7 @@ public class TransferNoteController {
         this.reports = reports;
         this.manual = manual;
         this.unassigned = unassigned;
+        this.pairs = pairs;
     }
 
     // --- panel ---
@@ -187,12 +191,15 @@ public class TransferNoteController {
 
     // --- raport ---
 
-    /** MM wydane i przyjęte przez sklep w okresie, z różnicami. */
+    /**
+     * MM wydane i przyjęte przez sklep w okresie, z różnicami. {@code allStatuses} wysyła aplikacja, która zna wszystkie
+     * stany MM; bez niego pyta stary telefon.
+     */
     @GetMapping("/report")
     @PreAuthorize(VIEW)
     public List<TransferMovement> report(@PathVariable UUID storeId, @RequestParam LocalDate from,
-            @RequestParam LocalDate to) {
-        return reports.report(storeId, from, to);
+            @RequestParam LocalDate to, @RequestParam(defaultValue = "false") boolean allStatuses) {
+        return allStatuses ? reports.report(storeId, from, to) : reports.reportForOldPhones(storeId, from, to);
     }
 
     @GetMapping("/report/unresolved-count")
@@ -286,7 +293,7 @@ public class TransferNoteController {
 
     // --- wystawione prosto w Mercalys ---
 
-    /** Wydania z raportu bez wskazanego sklepu. */
+    /** Wydania i przyjęcia z raportu bez wskazanego sklepu. */
     @GetMapping("/unassigned")
     @PreAuthorize(VIEW)
     public TransferManual.Unassigned unassigned(@PathVariable UUID storeId) {
@@ -308,19 +315,79 @@ public class TransferNoteController {
         unassigned.unassign(storeId, documentId, principal.getId());
     }
 
-    /** „To nie jest MM dla sklepu”. */
+    /** Sklep, od którego przyszedł towar przyjęty prosto w Mercalys. */
+    @PostMapping("/unassigned/{documentId}/sender")
+    @PreAuthorize(EDIT)
+    public TransferMovement assignSender(@PathVariable UUID storeId, @PathVariable UUID documentId,
+            @Valid @RequestBody TransferNoteRequests.AssignStore request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return unassigned.assignReceipt(storeId, documentId, request.storeId(), principal.getId());
+    }
+
+    @DeleteMapping("/unassigned/{documentId}/sender")
+    @PreAuthorize(EDIT)
+    public void unassignSender(@PathVariable UUID storeId, @PathVariable UUID documentId,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        unassigned.unassignReceipt(storeId, documentId, principal.getId());
+    }
+
+    /** „Ruch wewnątrz sklepu”: bez drugiego sklepu, więc decyduje kierownik i pisze, co to było. */
     @PostMapping("/unassigned/{documentId}/dismissal")
     @PreAuthorize(EDIT)
     public void dismiss(@PathVariable UUID storeId, @PathVariable UUID documentId,
+            @Valid @RequestBody TransferNoteRequests.InStore request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
-        unassigned.dismiss(storeId, documentId, true, principal.getId());
+        requireManager(principal, IN_STORE);
+        unassigned.dismiss(storeId, documentId, request.description(), principal.getId());
     }
 
     @DeleteMapping("/unassigned/{documentId}/dismissal")
     @PreAuthorize(EDIT)
     public void undismiss(@PathVariable UUID storeId, @PathVariable UUID documentId,
             @AuthenticationPrincipal AppUserPrincipal principal) {
-        unassigned.dismiss(storeId, documentId, false, principal.getId());
+        requireManager(principal, IN_STORE);
+        unassigned.restore(storeId, documentId, principal.getId());
+    }
+
+    // --- przyjęcie bez wydania ---
+
+    /** MM, które mogą być drugą stroną podanej: wydania do przyjęcia albo przyjęcia do wydania. */
+    @GetMapping("/pairs")
+    @PreAuthorize(VIEW)
+    public List<TransferManual.Pair> pairs(@PathVariable UUID storeId, @RequestParam(required = false) UUID noteId,
+            @RequestParam(required = false) UUID documentId, @RequestParam(required = false) UUID receiptId) {
+        return pairs.candidates(storeId, noteId, documentId, receiptId);
+    }
+
+    /** „To ta MM”: do Mercalys nic nie wchodzi. */
+    @PostMapping("/pairs")
+    @PreAuthorize(EDIT)
+    public TransferMovement link(@PathVariable UUID storeId, @Valid @RequestBody TransferNoteRequests.Link request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return pairs.link(storeId, request.receiptId(), request.noteId(), request.documentId(), principal.getId());
+    }
+
+    @DeleteMapping("/pairs/{receiptId}")
+    @PreAuthorize(EDIT)
+    public TransferMovement unlink(@PathVariable UUID storeId, @PathVariable UUID receiptId,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return pairs.unlink(storeId, receiptId, principal.getId());
+    }
+
+    /** Szkic brakującego wydania do towaru, który drugi sklep już przyjął. */
+    @PostMapping("/pairs/{receiptId}/issue")
+    @PreAuthorize(EDIT)
+    public TransferNoteResponse issueForReceipt(@PathVariable UUID storeId, @PathVariable UUID receiptId,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return pairs.issue(storeId, receiptId, principal.getId());
+    }
+
+    /** „Skoryguj przyjęcie”: szkic, który zdejmuje cały towar ze stanu. */
+    @PostMapping("/pairs/{receiptId}/correction")
+    @PreAuthorize(EDIT)
+    public TransferNoteResponse correctReceipt(@PathVariable UUID storeId, @PathVariable UUID receiptId,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return pairs.correct(storeId, receiptId, principal.getId());
     }
 
     // --- wyjaśnione różnice ---
@@ -411,7 +478,7 @@ public class TransferNoteController {
     public TransferNoteResponse approve(@PathVariable UUID storeId, @PathVariable UUID id,
             @Valid @RequestBody TransferNoteRequests.Approve request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
-        return service.approve(storeId, id, request, TransferNoteService.Actor.of(principal));
+        return pairs.approve(storeId, id, request, TransferNoteService.Actor.of(principal));
     }
 
     @PostMapping("/{id}/retry")
