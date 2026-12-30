@@ -811,6 +811,68 @@ class TransferReceiptIntegrationTests {
         read(to, "/" + second).andExpect(jsonPath("$.lines[1].itm8").value(wiejska.itm8()));
     }
 
+    /** Warzywa mają krótkie kody: ten sam kod i nazwa wystarczą, sam kod nie. */
+    @Test
+    void shortCodeWithSameNameIsRecognized() throws Exception {
+        String code = "%06d".formatted(ThreadLocalRandom.current().nextInt(210_000, 999_999));
+        ser = product(from, "0000000" + code, "PIECZARKI LUZ");
+        Item pieczarki = product(to, "0000000" + code, "PIECZARKI LUZ");
+        // Podobnych nazw jest w kartotece więcej, niż mieści wyszukiwanie.
+        for (int i = 0; i < 25; i++) {
+            product(to, ean(), "PIECZARKA MARYNOWANA " + i + "G");
+        }
+        String issue = issue("10", null, "45");
+        String receipt = JsonPath.read(body(send(owner, post(url(to, "/counts")),
+                count(issue, "[" + typed(olej, "10") + "," + typed(ser, "45") + "]", "[]"))), "$.receiptId");
+        read(to, "/" + receipt).andExpect(jsonPath("$.lines[1].itm8").value(pieczarki.itm8()));
+
+        jdbc.update("update products set name = 'KAPUSTA PEKINSKA' where store_id = ?::uuid and itm8 = ?", to,
+                pieczarki.itm8());
+        String next = issue("1", null, "2");
+        String second = JsonPath.read(body(send(owner, post(url(to, "/counts")),
+                count(next, "[" + typed(olej, "1") + "," + typed(ser, "2") + "]", "[]"))), "$.receiptId");
+        read(to, "/" + second).andExpect(jsonPath("$.lines[1].itm8").isEmpty());
+    }
+
+    /** Mercalys zapisuje ilość z dwoma miejscami: różnica w gramach nie jest różnicą, a większa zostaje. */
+    @Test
+    void roundingInMercalysIsNotDifference() throws Exception {
+        String issue = issue("2.837", "1.462", null);
+        String document = document(to, "MM0000820261229", "20", olejTo, "-2.84", kawaTo, "-1.46");
+        read(to, "/confirmations/documents?noteId=" + issue).andExpect(jsonPath("$[0].same").value(true));
+        send(owner, post(url(to, "/confirmations")), "{\"noteId\":\"" + issue + "\",\"receiptDocumentId\":\""
+                + document + "\"}").andExpect(status().isOk()).andExpect(jsonPath("$.status").value("RECEIVED"))
+                .andExpect(jsonPath("$.lines[0].status").value("RECEIVED"))
+                .andExpect(jsonPath("$.lines[0].difference").value(0));
+        differences(issue).andExpect(status().isConflict());
+
+        String next = issue("2.837", "1.462", null);
+        String other = document(to, "MM0000920261229", "20", olejTo, "-2.84", kawaTo, "-1.4");
+        send(owner, post(url(to, "/confirmations")), "{\"noteId\":\"" + next + "\",\"receiptDocumentId\":\""
+                + other + "\"}").andExpect(status().isOk()).andExpect(jsonPath("$.status").value("DIFFERENCE"));
+        String fix = JsonPath.read(body(differences(next).andExpect(jsonPath("$.lines", hasSize(1)))
+                .andExpect(jsonPath("$.lines[0].quantity").value(-0.06))), "$.id");
+        act(from, fix, "approve", "{\"copies\":0}").andExpect(status().isOk());
+        macroDone(from, fix);
+        read(from, "/movement?noteId=" + next).andExpect(jsonPath("$.status").value("RECEIVED"));
+    }
+
+    /** MM z wagą do grama, wystawiona już w Mercalys, nie wchodzi drugi raz. */
+    @Test
+    void roundedDocumentIsTheSameNote() throws Exception {
+        document(from, "MM0000920261228", "-20", olej, "2.84", kawa, "1.46");
+        String user = jdbc.queryForObject("select id::text from users where username = 'wlasciciel'", String.class);
+        String id = UUID.randomUUID().toString();
+        jdbc.update("insert into transfer_notes (id, store_id, kind, created_by, created_at) values (?::uuid, ?::uuid, "
+                + "'ISSUE', ?::uuid, now())", id, from, user);
+        send(owner, post(url(from, "/" + id + "/lines")), "{\"items\":[{\"code\":\"" + olej.ean()
+                + "\",\"quantity\":2.837},{\"code\":\"" + kawa.ean() + "\",\"quantity\":1.462}]}")
+                .andExpect(status().isOk());
+        send(owner, put(url(from, "/" + id + "/target")), "{\"storeId\":\"" + to + "\"}").andExpect(status().isOk());
+        act(from, id, "approve", "{\"copies\":0}").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.existing[0].number").value("MM0000920261228"));
+    }
+
     /** Wskazany dokument ma pod tym samym kodem wagi inny towar, a zaległa MM nie bierze ITM8 drugiego sklepu. */
     @Test
     void confirmationWithoutCountDoesNotMixStoreCodes() throws Exception {

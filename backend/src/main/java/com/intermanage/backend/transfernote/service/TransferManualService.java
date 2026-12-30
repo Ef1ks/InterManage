@@ -41,6 +41,7 @@ import com.intermanage.backend.transfernote.component.TransferDocuments;
 import com.intermanage.backend.transfernote.component.TransferLedger;
 import com.intermanage.backend.transfernote.component.TransferNotices;
 import com.intermanage.backend.transfernote.component.TransferOwnArticles;
+import com.intermanage.backend.transfernote.component.TransferQuantities;
 import com.intermanage.backend.transfernote.dto.TransferManual;
 import com.intermanage.backend.transfernote.dto.TransferMovement;
 import com.intermanage.backend.transfernote.dto.TransferNoteRequests;
@@ -290,7 +291,7 @@ public class TransferManualService {
 
     private static boolean equal(Map<String, BigDecimal> found, Map<String, BigDecimal> wanted) {
         return found.keySet().equals(wanted.keySet()) && found.entrySet().stream()
-                .allMatch(entry -> entry.getValue().compareTo(wanted.get(entry.getKey())) == 0);
+                .allMatch(entry -> TransferQuantities.same(entry.getValue(), wanted.get(entry.getKey())));
     }
 
     private List<Document> free(UUID storeId, TransferLedger.Movement movement) {

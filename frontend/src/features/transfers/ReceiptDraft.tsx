@@ -15,7 +15,7 @@ import { cn } from '@/lib/utils'
 import { useAdministersStore } from './access'
 import { formatMoment } from './MovementView'
 import { AddLine, ArticleSearch, QuantityInput } from './note-parts'
-import { quantityText, signedText } from './quantity'
+import { quantityDifference, quantityText, signedText } from './quantity'
 
 /** Ile wejdzie na stan: przy ponownym liczeniu linia ma samą zmianę wobec tego, co już przyjęto. */
 const total = (note: TransferNote, line: TransferNoteLine) =>
@@ -160,7 +160,7 @@ function ReceiptLine({
   const name = line.name ?? line.readName ?? line.ean ?? 'Pozycja'
   const quantity = total(note, line)
   const before = line.orderedQuantity ?? 0
-  const difference = quantity === null ? 0 : Math.round((quantity - before) * 1000) / 1000
+  const difference = quantity === null ? 0 : quantityDifference(quantity, before)
   const changed = line.countedQuantity !== null && quantity !== null && quantity !== line.countedQuantity
   const unknown = !line.itm8 && line.quantity !== 0
   const update = (json: { code?: string; quantity?: number }) =>

@@ -406,7 +406,7 @@ public class TransferLedger {
         boolean disputed = dispute != null && dispute.getResolvedAt() == null;
         Status status = open != null ? open.getApprovedAt() == null ? Status.COUNTED : Status.UNDERWAY
                 : done.isEmpty() ? withdrawn ? Status.WITHDRAWN : Status.WAITING : disputed ? Status.RECOUNT
-                        : found.stream().allMatch(item -> item.issued().compareTo(item.received()) == 0)
+                        : found.stream().allMatch(item -> TransferQuantities.same(item.received(), item.issued()))
                                 ? Status.RECEIVED : Status.DIFFERENCE;
         Instant since = switch (status) {
             case WAITING, WITHDRAWN -> note != null ? note.getApprovedAt() : target.getCreatedAt();
@@ -476,11 +476,11 @@ public class TransferLedger {
                         || item.underway().signum() > 0 || item.counted() != null && item.counted().signum() > 0)
                 .map(item -> new TransferMovement.Line(item.key(), item.itm8(), item.ean(), item.name(), item.brand(),
                         item.unit(), item.issued(), item.counted(), item.received(),
-                        item.received().subtract(item.issued()), status(item, received))).toList();
+                        TransferQuantities.difference(item.received(), item.issued()), status(item, received))).toList();
     }
 
     private static LineStatus status(Item item, boolean received) {
-        int compared = item.received().compareTo(item.issued());
+        int compared = TransferQuantities.difference(item.received(), item.issued()).signum();
         if (item.issued().signum() == 0) {
             return LineStatus.UNISSUED;
         }

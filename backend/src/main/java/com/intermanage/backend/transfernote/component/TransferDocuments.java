@@ -132,7 +132,7 @@ public class TransferDocuments {
                 .filter(line -> line.counts() && line.getItm8() != null)
                 .forEach((TransferNoteLine line) -> result.merge(line.getItm8(), received
                         ? line.getQuantity().negate() : line.getQuantity(), BigDecimal::add));
-        return plain(result);
+        return TransferQuantities.plain(result);
     }
 
     /** W kolejności dokumentu. */
@@ -143,7 +143,7 @@ public class TransferDocuments {
                 result.merge(line.getItm8(), line.getQuantity(), BigDecimal::add);
             }
         }
-        return plain(result);
+        return TransferQuantities.plain(result);
     }
 
     /** Ilości po EAN-ie, do porównania dwóch sklepów: ITM8 tego samego towaru bywa w nich inny. */
@@ -156,12 +156,6 @@ public class TransferDocuments {
                         negated ? line.getQuantity().negate() : line.getQuantity(), BigDecimal::add);
             }
         }
-        return plain(result);
-    }
-
-    private static Map<String, BigDecimal> plain(Map<String, BigDecimal> values) {
-        values.values().removeIf(value -> value.signum() == 0);
-        values.replaceAll((key, value) -> value.stripTrailingZeros());
-        return values;
+        return TransferQuantities.plain(result);
     }
 }

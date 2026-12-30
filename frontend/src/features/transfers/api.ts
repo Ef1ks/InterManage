@@ -6,6 +6,7 @@ import type { DateRange } from '@/features/sales/periods'
 import { ApiError, api } from '@/lib/api'
 import { BACKGROUND, BACKGROUND_STALE, minutes } from '@/lib/poll'
 
+import { quantityDifference } from './quantity'
 import { type ExistingDecision, useExistingNote } from './use-existing-note'
 
 /**
@@ -146,7 +147,7 @@ export const arrived = (line: MovementLine) => line.counted ?? line.received
 /** Różnica do pokazania; towar, którego nikt jeszcze nie policzył, nie jest różnicą. */
 export function lineDifference(line: MovementLine) {
   if (line.issued === null || line.received === null) return null
-  if (line.counted !== null) return Math.round((line.counted - line.issued) * 1000) / 1000
+  if (line.counted !== null) return quantityDifference(line.counted, line.issued)
   return line.status === 'WAITING' ? null : line.difference
 }
 

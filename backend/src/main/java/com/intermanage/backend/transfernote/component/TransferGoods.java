@@ -37,7 +37,7 @@ public final class TransferGoods {
                         : line.getQuantity(), BigDecimal::add);
             }
         }
-        return plain(result);
+        return TransferQuantities.plain(result);
     }
 
     /** {@code quantity}: wydane albo przyjęte. */
@@ -45,12 +45,6 @@ public final class TransferGoods {
             Function<TransferLedger.Item, BigDecimal> quantity) {
         Map<String, BigDecimal> result = new HashMap<>();
         items.forEach(item -> result.merge(key(item.ean(), item.name()), quantity.apply(item), BigDecimal::add));
-        return plain(result);
-    }
-
-    private static Map<String, BigDecimal> plain(Map<String, BigDecimal> values) {
-        values.values().removeIf(value -> value.signum() == 0);
-        values.replaceAll((key, value) -> value.stripTrailingZeros());
-        return values;
+        return TransferQuantities.plain(result);
     }
 }

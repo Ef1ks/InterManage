@@ -102,6 +102,24 @@ export const CHANGELOG: Release[] = [
       },
       {
         kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'MM między sklepami',
+        text: 'Różnica kilku gramów, która brała się z zaokrągleń w Mercalys (np. 2,837 kg i 2,84 kg), nie jest już pokazywana jako różnica do poprawienia.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'MM między sklepami',
+        text: 'Przy przyjęciu MM program sam rozpoznaje warzywa i owoce z krótkim kodem, np. pieczarki luz. Nazwa w obu sklepach musi się zgadzać, inaczej artykuł wybiera osoba.',
+      },
+      {
+        kind: 'fixed',
+        area: 'RetiloDo',
+        topic: 'Wersja 1.54',
+        text: 'Zamykanie faktur nie zatrzymuje się już, gdy Mercalys nie zaznaczy klikniętej dostawy. RetiloDo klika ją jeszcze raz i zamyka dopiero, gdy widać, że jest zaznaczona.',
+      },
+      {
+        kind: 'fixed',
         area: 'RetiloDo',
         topic: 'Wersja 1.53',
         text: 'Zmiana cen w nowym oknie Mercalys nie zatrzymuje się już na komunikacie „Art.w promocji nie będą uwzględnione”. RetiloDo sam go zamyka i idzie dalej.',
