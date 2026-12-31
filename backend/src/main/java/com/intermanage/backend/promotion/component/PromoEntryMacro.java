@@ -92,6 +92,14 @@ public final class PromoEntryMacro {
     private static final int AFTER_QUESTION = 500;
     /** Pytanie o inną stawkę promocyjną po zapisie przychodzi w ciągu sekundy. */
     private static final int QUESTION_AFTER_SAVE = 1000;
+    /** Tyle makro czeka na drugie takie pytanie (Zakup, potem Sprzedaż); tylko gdy przyszło pierwsze. */
+    private static final int SECOND_QUESTION = 5000;
+    /**
+     * Najdłużej tyle makro czeka po zapisie artykułu na nową stronę (puste pole artykułu); potem idzie dalej mimo to.
+     */
+    private static final int NEW_PAGE = 15000;
+    /** Na świeżo wczytanej stronie, zanim makro wpisze kolejny EAN. */
+    private static final int AFTER_NEW_PAGE = 300;
     /** Okno o kodzie CN czeka tylko przy pustym albo zerowym VAT, więc może dłużej. */
     private static final int CN_DIALOG = 1000;
     /** Tyle makro czeka po EAN-ie na kod stawki w polu VAT; zwykle jest od razu. */
@@ -261,15 +269,29 @@ public final class PromoEntryMacro {
         out.add("WEBVALUE|" + WINDOW + "|" + SALE_END_FIELD + "|" + datePattern(item.dateTo()));
         out.add("LABEL|POLA_OK" + number);
         out.add("WEBKEY|" + WINDOW + "|" + PRICE_FIELD + "|^a" + price + "{Enter}");
-        out.add("WEBDIALOG|" + DIALOG + "|" + QUESTIONS + "|Oui|" + LOSS_DIALOG_TIMEOUT_MS);
-        out.add("WEBDIALOG|" + DIALOG + "|" + QUESTIONS + "|Oui|" + LOSS_DIALOG_TIMEOUT_MS);
+        // Najwyżej trzy: strata oraz inna stawka promocyjna zakupu i sprzedaży; „Utworzyć zapis ?” kończy czekanie od razu.
+        for (int question = 0; question < 3; question++) {
+            out.add("WEBDIALOG|" + DIALOG + "|" + QUESTIONS + "|Oui|" + LOSS_DIALOG_TIMEOUT_MS);
+        }
         out.add("WEBWAIT|" + DIALOG + "|Oui|" + CREATE_TEXT + "|" + PAGE_TIMEOUT_MS);
         out.add("WEBCLICK|" + DIALOG + "|Oui");
         // Pytanie o inną stawkę promocyjną przychodzi też dopiero po „Utworzyć zapis ?” („…zamieniona przez tę, którą
-        // potwierdzasz”), w ciągu sekundy: czekanie na nie zastępuje przerwę na przeładowanie strony, a spóźnione łapie sprawdzenie przed
-        // kolejnym artykułem i przed Powrót.
-        out.add("WEBDIALOG|" + DIALOG + "|" + QUESTIONS + "|Oui|" + QUESTION_AFTER_SAVE);
+        // potwierdzasz”), i to dwa razy: dla zakupu, a po Tak dla sprzedaży (skan 31.12.2026). Przerwa przed szukaniem,
+        // bo jeszcze niezamknięte „Utworzyć zapis ?” od razu kończy czekanie; spóźnione łapie sprawdzenie przed kolejnym
+        // artykułem i przed Powrót.
+        String savedLabel = "ZAPISANE" + number;
         out.add("SLEEP|" + AFTER_QUESTION);
+        out.add("IFDIALOG|" + DIALOG + "|" + QUESTIONS + "|Oui|" + savedLabel + "|" + QUESTION_AFTER_SAVE);
+        out.add("SLEEP|" + AFTER_QUESTION);
+        out.add("IFDIALOG|" + DIALOG + "|" + QUESTIONS + "|Oui|" + savedLabel + "|" + SECOND_QUESTION);
+        out.add("SLEEP|" + AFTER_QUESTION);
+        out.add("LABEL|" + savedLabel);
+        // Stara strona z kodem zapisanego artykułu stoi jeszcze kilka sekund: EAN wpisany w nią przepadał razem
+        // z kursorem (sklep 10023, 31.12.2026: ponad 4 s). Puste pole artykułu = nowa strona.
+        String newPageLabel = "CZYSTE" + number;
+        out.add("WEBIFVALUE|" + WINDOW + "|" + ARTICLE_FIELD + "|^0*$|" + newPageLabel + "|" + NEW_PAGE);
+        out.add("LABEL|" + newPageLabel);
+        out.add("SLEEP|" + AFTER_NEW_PAGE);
     }
 
     /** Stawka VAT, początek zakupu i koniec sprzedaży wczytanego artykułu; {@code suffix}: końcówka etykiet. */

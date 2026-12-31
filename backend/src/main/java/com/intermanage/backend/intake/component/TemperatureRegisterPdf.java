@@ -70,7 +70,7 @@ public class TemperatureRegisterPdf {
                     + (printedBy != null ? " · " + printedBy : "");
             writer.setPageEvent(new PdfPageFooter(font(regular, 7, MUTED), footer));
             document.addTitle("Rejestr temperatur przyjęć");
-            document.addCreator("Intermanage");
+            document.addCreator("Retilo");
             document.open();
             document.add(header(store, from, to, deliveries.size()));
             document.add(table(deliveries));

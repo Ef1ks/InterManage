@@ -85,7 +85,7 @@ public class GratisReportPdf {
                     + (printedBy != null ? " · " + printedBy : "");
             writer.setPageEvent(new PdfPageFooter(font(regular, 7, MUTED), footer));
             document.addTitle("Raport przyjętych gratisów " + period(report));
-            document.addCreator("Intermanage");
+            document.addCreator("Retilo");
             document.open();
 
             List<Tile> tiles = new ArrayList<>();

@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import com.intermanage.backend.agent.component.ArticleCard;
 import com.intermanage.backend.basedelivery.dto.BaseDeliveryLineResponse;
 import com.intermanage.backend.basedelivery.dto.BaseDeliveryResponse;
 import com.intermanage.backend.common.component.MacroSteps;
@@ -57,8 +58,6 @@ public final class Itm8Macro {
     private static final List<String> BASE_FILE_SUPPLIERS = List.of("538", "88110");
 
     // Karta artykułu (ar-e001) i „Kod ITM8 :” (ar-e006).
-    private static final String ARTICLE_TAB = "mnTp_ARTICLE";
-    private static final String ARTICLE_MENU_ITEM = "mnTv_ARTICLE_ar-e001_FicheArticle";
     private static final String EAN_FIELD = "txtZ4_CodeEAN_TxtBox";
     private static final String ITM8_FIELD = "txtZ1_CodeITM_TxtBox";
     private static final String ITM8_BUTTON = "lnkZ1_CodeITM_LnkAviso";
@@ -208,8 +207,7 @@ public final class Itm8Macro {
         List<String> out = new ArrayList<>();
         out.add("# Uzupełnij ITM8: " + items.size() + " poz.");
         out.add(ReportSaveMacro.OPEN_LINE);
-        out.add("WEBENSURE|" + WINDOW + "|" + ARTICLE_MENU_ITEM + "|" + ARTICLE_TAB);
-        out.add("WEBCLICK|" + WINDOW + "|" + ARTICLE_MENU_ITEM);
+        out.addAll(ArticleCard.openEmpty());
         for (int index = 0; index < items.size(); index++) {
             Item item = items.get(index);
             String itm8 = item.itm8().replaceAll("\\D", "");

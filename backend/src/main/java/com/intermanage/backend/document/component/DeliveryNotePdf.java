@@ -88,7 +88,7 @@ public class DeliveryNotePdf {
             writer.setPageEvent(new PdfPageFooter(font(regular, 7.5f, MUTED), "Bon dostawy nr " + bon + " · sklep "
                     + note.store().getNumber() + " · wydruk " + DATE_TIME.format(ZonedDateTime.now(STORE_ZONE))));
             document.addTitle("Bon dostawy nr " + bon);
-            document.addCreator("Intermanage");
+            document.addCreator("Retilo");
             document.open();
 
             writeHeader(document, note);

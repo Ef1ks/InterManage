@@ -204,6 +204,10 @@ public class AssistantTools {
         private String documentReading;
         private Boolean manager;
         private boolean searchClosed;
+        /** Lokalne ITM8 ({@code 99…}) z wyników innych sklepów: numer bez zer i sklep. */
+        private final Map<String, String> foreignLocal = new LinkedHashMap<>();
+        /** ITM8 z wyników naszej kartoteki, bez zer. */
+        private final Set<String> ownLocal = new LinkedHashSet<>();
         private final Map<String, ProductCodeLinkService.ChainMatches> chainMatches = new LinkedHashMap<>();
 
         public Context(UUID storeId, AppUserPrincipal principal) {
@@ -286,6 +290,41 @@ public class AssistantTools {
             photos = scans.stream().filter(AssistantPhotos::isImage).toList();
         }
 
+        /** Artykuł z wyników innego sklepu; zapamiętujemy tylko numery lokalne, bo krajowe znaczą wszędzie to samo. */
+        void foreignFound(String itm8, StoreSummary store) {
+            if (isLocal(itm8)) {
+                foreignLocal.putIfAbsent(localKey(itm8), label(store));
+            }
+        }
+
+        /** Artykuł z wyników naszej kartoteki. */
+        void ownFound(String itm8) {
+            ownLocal.add(localKey(itm8));
+        }
+
+        /**
+         * Lokalny ITM8 znany tylko z innego sklepu, podany jako nasz; {@code null} = nie ma takiego. 31.12.2026: łopatka
+         * z Batorego (99000324) otworzyła u nas kartę świeczki o tym samym numerze.
+         */
+        String foreignNumber(JsonNode args) {
+            if (args == null || foreignLocal.isEmpty()) {
+                return null;
+            }
+            if (args.isString()) {
+                String code = args.asString().replaceAll("\\s", "");
+                String key = localKey(code);
+                return code.matches("\\d{1," + ITM8_LENGTH + "}") && foreignLocal.containsKey(key)
+                        && !ownLocal.contains(key) && !question.contains(key) && !evidence.contains(key) ? key : null;
+            }
+            for (JsonNode child : args) {
+                String found = foreignNumber(child);
+                if (found != null) {
+                    return found;
+                }
+            }
+            return null;
+        }
+
         private List<AssistantArticle.Loss> article(String itm8) {
             return articles.computeIfAbsent(new AssistantArticles.Key(storeId, itm8, null), key -> new ArrayList<>());
         }
@@ -335,6 +374,8 @@ public class AssistantTools {
 
     /** Narzędzia, które model potrafi wywoływać bez końca z coraz innymi słowami. */
     private static final Set<String> SEARCHES = Set.of("find_articles", "find_in_other_stores");
+    /** Tu numer z innego sklepu jest tylko szukany, a wynik ma nazwę. */
+    private static final Set<String> LOOKUPS = Set.of("find_articles", "find_in_other_stores", "check_code");
 
     private record Tool(String name, String description, Map<String, Object> parameters,
             Predicate<AppUserPrincipal> allowed, Function<Call, Object> run) {
@@ -452,7 +493,8 @@ public class AssistantTools {
                                 + "go nie ma albo osoba pyta o inne sklepy. Zapytanie jak w find_articles. Zwraca do "
                                 + OTHER_STORE_LIMIT + " trafień na sklep (stan, cena sprzedaży). Pole ourArticle = "
                                 + "artykuł naszego sklepu z tym samym ITM8 albo EAN-em; porównaj nazwy, bo ITM8 bywa "
-                                + "użyty drugi raz dla innego towaru.",
+                                + "użyty drugi raz dla innego towaru. ITM8 zaczynający się od 99 jest lokalny: u nas to "
+                                + "inny towar, więc nie podawaj go bez store.",
                         object(Map.of("query", string("1-3 słowa z nazwy, marka, ITM8 albo kod EAN")), "query"),
                         STORE, this::findInOtherStores),
                 new Tool("check_code",
@@ -881,6 +923,15 @@ public class AssistantTools {
             return Map.of("error", "Koniec wyszukiwań przy tym pytaniu. Wybierz z tego, co już znalazłeś: pokaż "
                     + "propozycję albo odpowiedz, co wiadomo i czego brakuje.");
         }
+        // Karta z parametrem store czyta tamten sklep, więc tamten numer jest w niej właściwy.
+        boolean otherStoreCard = "article_details".equals(name) && args != null
+                && !args.path("store").asString("").isBlank();
+        String foreign = LOOKUPS.contains(name) || otherStoreCard ? null : context.foreignNumber(args);
+        if (foreign != null) {
+            return Map.of("error", "ITM8 " + foreign + " znasz tylko ze sklepu " + context.foreignLocal.get(foreign)
+                    + ". To numer lokalny: w naszym sklepie ma go inny towar albo nikt. Kartę z tamtego sklepu daje "
+                    + "article_details z parametrem store, a nasz artykuł znajdź przez find_articles.");
+        }
         try {
             return Map.of("result", tool.run().apply(new Call(args, context)));
         } catch (ToolError | ApiException e) {
@@ -899,6 +950,7 @@ public class AssistantTools {
         call.context.calls.add(new AssistantToolCall("find_articles", "Szukanie w kartotece: „" + query + "”"));
         Found found = searchRelaxed(call.storeId(), catalogQuery(query));
         List<ProductListItem> shown = found.page().items().stream().limit(SEARCH_LIMIT).toList();
+        shown.forEach(item -> call.context.ownFound(item.itm8()));
         Map<String, ArticlePlu> plu = pluCodes.forArticles(call.storeId(),
                 shown.stream().map(ProductListItem::itm8).toList());
         List<Map<String, Object>> items = shown.stream().map(item -> {
@@ -969,6 +1021,7 @@ public class AssistantTools {
 
     private Map<String, Object> foreignItems(Call call, StoreSummary store, String searched, ProductListPage page) {
         List<ProductListItem> items = page.items().stream().limit(OTHER_STORE_LIMIT).toList();
+        items.forEach(item -> call.context.foreignFound(item.itm8(), store));
         Map<String, Map<String, Object>> ours = ourArticles(call, items);
         return fields("store", store.number(), "storeName", store.name(), "searched", searched, "total", page.total(),
                 "items", items.stream().map(item -> {
@@ -1000,6 +1053,7 @@ public class AssistantTools {
             Product product = item.ean() != null && byEan.containsKey(item.ean()) ? byEan.get(item.ean())
                     : byItm8.get(item.itm8());
             if (product != null) {
+                call.context.ownFound(product.getItm8());
                 result.put(item.itm8(), fields("itm8", product.getItm8(), "ean", product.getEan(), "name",
                         product.getName(), "brand", product.getBrand(), "active", product.getActive()));
             }
@@ -1008,7 +1062,11 @@ public class AssistantTools {
     }
 
     private static boolean isLocal(String itm8) {
-        return itm8.replaceFirst("^0+", "").startsWith("99");
+        return localKey(itm8).startsWith("99");
+    }
+
+    private static String localKey(String itm8) {
+        return itm8.replaceFirst("^0+", "");
     }
 
     private Object checkCode(Call call) {

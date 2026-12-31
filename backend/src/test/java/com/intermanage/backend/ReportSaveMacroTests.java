@@ -35,7 +35,7 @@ class ReportSaveMacroTests {
         assertThat(result.macro()).contains("^a01102026{Tab}", "^a31102026{Tab}", "^a01112026{Tab}",
                 "^a21112026{Tab}", "LABEL|pusty-1-2");
         assertThat(result.macro()).doesNotContain("^a19112026{Tab}", "^a20112026{Tab}");
-        assertThat(result.macro()).startsWith("# Intermanage").contains("\r\n" + ReportSaveMacro.OPEN_LINE + "\r\n")
+        assertThat(result.macro()).startsWith("# Retilo").contains("\r\n" + ReportSaveMacro.OPEN_LINE + "\r\n")
                 .endsWith("WINMIN|" + ReportSaveMacro.PROGRAM_WINDOW + "\r\n");
         assertThat(result.playerVersion()).isEqualTo("0.55");
     }

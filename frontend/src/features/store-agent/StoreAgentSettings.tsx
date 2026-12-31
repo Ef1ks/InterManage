@@ -399,8 +399,8 @@ function VersionSummary({ agents, latest }: { agents: StoreAgent[]; latest: stri
       </p>
       <p>
         Czekają: {waiting.map((agent) => `${agent.name} (${agent.lastVersion})`).join(', ')}. Wystarczy raz podmienić
-        plik IntermanageAgent.exe w P:\Production\INTERMANAGE\AGENT (stary najpierw przenazwij), a każdy komputer weźmie
-        nowy przy następnym włączeniu.
+        plik ARetilo.exe w P:\Production\INTERMANAGE\AGENT (stary najpierw przenazwij), a każdy komputer weźmie nowy
+        przy następnym włączeniu.
       </p>
     </div>
   )

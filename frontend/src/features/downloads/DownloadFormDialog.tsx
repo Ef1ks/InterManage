@@ -209,7 +209,7 @@ function Body({ download, onDone }: { download?: Download; onDone: () => void })
               autoComplete="off"
               hint={
                 agentPackage
-                  ? 'Jak w Intermanage.Agent.csproj, np. 1.14.0. Agenty mówią tylko o wersji nowszej od swojej.'
+                  ? 'Wersja programu ARetilo, np. 1.14.0. Agenty mówią tylko o wersji nowszej od swojej.'
                   : 'Np. v37 - widać ją w powiadomieniu i przy przycisku pobierania.'
               }
               {...register('version', {

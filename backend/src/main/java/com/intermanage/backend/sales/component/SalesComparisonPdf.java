@@ -98,7 +98,7 @@ public class SalesComparisonPdf {
                     + (sheet.printedBy() != null ? " · " + sheet.printedBy() : "");
             writer.setPageEvent(new PdfPageFooter(font(regular, 7, MUTED), footer));
             document.addTitle("Porównanie sprzedaży");
-            document.addCreator("Intermanage");
+            document.addCreator("Retilo");
             document.open();
             document.add(header(sheet));
             PdfPTable summary = table(sheet, "Podsumowanie");

@@ -3,6 +3,7 @@ package com.intermanage.backend.plucard.component;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.intermanage.backend.agent.component.ArticleCard;
 import com.intermanage.backend.common.component.MacroSteps;
 import com.intermanage.backend.importguide.component.ReportSaveMacro;
 
@@ -28,8 +29,6 @@ public final class PluCodesMacro {
     private static final int CARD_DIALOG_TIMEOUT_MS = 3000;
     private static final int SCALE_KEY_TIMEOUT_MS = 15000;
 
-    private static final String ARTICLE_TAB = "mnTp_ARTICLE";
-    private static final String ARTICLE_MENU = "mnTv_ARTICLE_ar-e001_FicheArticle";
     private static final String EAN_FIELD = "txtZ4_CodeEAN_TxtBox";
     private static final String ITM8_FIELD = "txtZ1_CodeITM_TxtBox";
     private static final String EAN_CODES = "lnkZ4_CodeEAN_LnkAviso";
@@ -83,8 +82,9 @@ public final class PluCodesMacro {
                 + (settings.shelfLifeDays() != null ? ", termin spożycia " + settings.shelfLifeDays() + " dni" : "")
                 + (withDeposit > 0 ? ", z kaucją: " + withDeposit : ""));
         out.add(ReportSaveMacro.OPEN_LINE);
-        out.add(web("WEBENSURE", ARTICLE_MENU, ARTICLE_TAB));
-        out.add(web("WEBCLICK", ARTICLE_MENU));
+        // Z czekaniem po menu: na starej stronie pole EAN już jest, a przeładowanie w trakcie wpisywania przenosiło kursor
+        // do ITM8 (31.12.2026).
+        out.addAll(ArticleCard.openEmpty());
         for (int index = 0; index < items.size(); index++) {
             item(out, items.get(index), index + 1, items.size(), settings);
         }

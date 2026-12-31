@@ -70,7 +70,7 @@ public class TransferReportPdf {
             writer.setPageEvent(new PdfPageFooter(font(regular, 7.5f), print.title() + " · wydruk "
                     + DATE_TIME.format(ZonedDateTime.now(StoreTime.ZONE))));
             document.addTitle(print.title());
-            document.addCreator("Intermanage");
+            document.addCreator("Retilo");
             document.open();
             document.add(new Paragraph(print.title(), font(bold, 17)));
             document.add(new Paragraph(print.subtitle(), font(regular, 10.5f)));

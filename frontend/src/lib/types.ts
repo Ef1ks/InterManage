@@ -7003,7 +7003,7 @@ export type FeedbackCounts = { fresh: number; inProgress: number; done: number; 
 
 // ---------------------------------------------------------------- czat
 
-/** `SYSTEM`: rozmowa „Intermanage”, w której aplikacja pisze o sprawach do załatwienia. */
+/** `SYSTEM`: rozmowa „Retilo”, w której aplikacja pisze o sprawach do załatwienia. */
 export type ChatKind = 'STORE' | 'GROUP' | 'DIRECT' | 'SYSTEM'
 
 export type ChatPerson = { id: string; name: string; avatarUrl: string | null }
@@ -7117,7 +7117,7 @@ export type ChatMessage = {
   poll?: ChatPoll | null
   /** Do kiedy mogę zmienić treść; `null` = nie mogę. */
   editableUntil?: string | null
-  /** Sprawy do załatwienia (rozmowa „Intermanage”); treść wiadomości mówi to samo zwykłym tekstem. */
+  /** Sprawy do załatwienia (rozmowa „Retilo”); treść wiadomości mówi to samo zwykłym tekstem. */
   notice?: ChatNotice | null
 }
 

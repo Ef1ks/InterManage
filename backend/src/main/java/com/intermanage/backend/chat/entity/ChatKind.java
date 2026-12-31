@@ -8,6 +8,6 @@ public enum ChatKind {
     GROUP,
     /** Rozmowa dwóch osób, jedna na parę, bez sklepu. */
     DIRECT,
-    /** Rozmowa „Intermanage”: aplikacja pisze do osoby o sprawach do załatwienia. Każdy ma swoją, nikt w niej nie pisze. */
+    /** Rozmowa „Retilo”: aplikacja pisze do osoby o sprawach do załatwienia. Każdy ma swoją, nikt w niej nie pisze. */
     SYSTEM
 }

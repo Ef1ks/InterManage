@@ -72,7 +72,7 @@ public class ReportTablePdf {
                     + DATE_TIME.format(ZonedDateTime.now(StoreTime.ZONE)) + (printedBy != null ? " · " + printedBy : "");
             writer.setPageEvent(new PdfPageFooter(font(regular, 7, MUTED), footer));
             document.addTitle(request.title());
-            document.addCreator("Intermanage");
+            document.addCreator("Retilo");
             document.open();
             document.add(header(request, storeLabel));
             document.add(table(request, document.right() - document.left(), writer.getDirectContent()));

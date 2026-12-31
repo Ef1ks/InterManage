@@ -78,7 +78,7 @@ public class ArticleListPdf {
                     + DATE_TIME.format(ZonedDateTime.now(StoreTime.ZONE)) + (printedBy != null ? " · " + printedBy : "");
             writer.setPageEvent(new PdfPageFooter(font(regular, 7, MUTED), footer));
             document.addTitle("Lista artykułów");
-            document.addCreator("Intermanage");
+            document.addCreator("Retilo");
             document.open();
             document.add(header(report, filters));
             document.add(withArticles ? articles(report, columns, items, depth, size, document.right() - document.left(),

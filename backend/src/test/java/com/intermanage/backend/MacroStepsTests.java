@@ -122,6 +122,31 @@ class MacroStepsTests {
         }
     }
 
+    /** Skan 31.12.2026: po „Utworzyć zapis ?” dwa pytania o inną promocję tego dnia, dla zakupu i dla sprzedaży. */
+    @Test
+    void promotionConfirmsBothConflictQuestionsAfterSave() {
+        String macro = PromoEntryMacro.build("523501", "31-31", null, List.of(new PromoEntryMacro.Item("7166144",
+                new BigDecimal("0.99"), LocalDate.of(2026, 12, 31), "6")));
+        String question = "IFDIALOG|Les Mousquetaires|ze strat;stawki promocyjnej|Oui|ZAPISANE_1|";
+        assertThat(macro).contains("WEBWAIT|Les Mousquetaires|Oui|Utworzy|30000\r\nWEBCLICK|Les Mousquetaires|Oui\r\n"
+                + "SLEEP|500\r\n" + question + "1000\r\nSLEEP|500\r\n" + question + "5000\r\nSLEEP|500\r\n"
+                + "LABEL|ZAPISANE_1\r\n");
+    }
+
+    /** Sklep 10023, 31.12.2026: kolejny EAN wpisany w starą stronę, która przeładowywała się po zapisie ponad 4 s. */
+    @Test
+    void promotionWaitsForNewPageBeforeNextArticle() {
+        LocalDate end = LocalDate.of(2026, 12, 31);
+        String macro = PromoEntryMacro.build("268101", "31-31", null, List.of(
+                new PromoEntryMacro.Item("5902476000483", new BigDecimal("1.19"), end, "6"),
+                new PromoEntryMacro.Item("5906519004230", new BigDecimal("1.29"), end, "6")));
+        String wait = "WEBIFVALUE|Mercalys|txtZ8_CodeArticle_TxtBox|^0*$|CZYSTE_%d|15000\r\nLABEL|CZYSTE_%d\r\nSLEEP|300\r\n";
+        assertThat(macro)
+                .contains("LABEL|ZAPISANE_1\r\n" + wait.formatted(1, 1) + "#STEP|EAN 5906519004230")
+                // Po ostatnim artykule też: Powrót kliknięty na starej stronie przepadłby tak samo.
+                .contains("LABEL|ZAPISANE_2\r\n" + wait.formatted(2, 2) + "#ENDSTEPS");
+    }
+
     @Test
     void resultTakesDoneLineOffMessage() {
         MacroSteps.Result result = MacroSteps.result("#DONE|2\nZatrzymane na kroku 3 z 3: kod MEA 3.\nBrak okna");

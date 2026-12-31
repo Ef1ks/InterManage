@@ -292,8 +292,6 @@ export function buildMissingItm8Macro(bonNumber: string, supplierCodes: string[]
 
 /** Nowy ITM8 artykułu: karta artykułu (ar-e001) i „Kod ITM8 :” (ar-e006, ITM8 dostawcy przy artykule). */
 const ITM8_SCREEN = {
-  articleTab: 'mnTp_ARTICLE',
-  articleMenuItem: 'mnTv_ARTICLE_ar-e001_FicheArticle',
   eanField: 'txtZ4_CodeEAN_TxtBox',
   itm8Field: 'txtZ1_CodeITM_TxtBox',
   /** „Kod ITM8 :” na karcie: link pojawia się dopiero po wczytaniu artykułu. */
@@ -347,12 +345,7 @@ const commaNumber = (value: number, digits: number) => value.toFixed(digits).rep
 export function buildItm8Macro(items: Itm8MacroItem[]) {
   const screen = ITM8_SCREEN
   const c = ITM8_MACRO_CONFIG
-  const out = [
-    `# Uzupełnij ITM8: ${items.length} poz.`,
-    mercalysOpenLine(PROGRAM_WINDOW),
-    `WEBENSURE|${WINDOW}|${screen.articleMenuItem}|${screen.articleTab}`,
-    `WEBCLICK|${WINDOW}|${screen.articleMenuItem}`,
-  ]
+  const out = [`# Uzupełnij ITM8: ${items.length} poz.`, ...articleCardOpenLines()]
   items.forEach((item, index) => {
     const itm8 = item.itm8.replace(/\D/g, '')
     const itm8Value = `^0*${withoutLeadingZeros(itm8)}$`
@@ -415,6 +408,8 @@ export function buildItm8Macro(items: Itm8MacroItem[]) {
 const MARKDOWN_SCREEN = {
   articleTab: 'mnTp_ARTICLE',
   articleMenuItem: 'mnTv_ARTICLE_ar-e001_FicheArticle',
+  /** Nazwa artykułu: pusta = pusta karta. */
+  nameField: 'txtZ6_Libelle_TxtBox',
   eanField: 'txtZ4_CodeEAN_TxtBox',
   itm8Field: 'txtZ1_CodeITM_TxtBox',
   /** „Taryfy Sprzed.”: link pojawia się dopiero po wczytaniu artykułu. */
@@ -464,6 +459,8 @@ const VAT_READY_LABEL = 'VAT_WPISANY'
 const AFTER_DATE_FROM_SLEEP_MS = 1000
 /** Najdłuższe czekanie na przeładowanie taryfy po dacie początku. */
 const DATE_RELOAD_MS = 5000
+/** Najdłuższe czekanie na wyczyszczony formularz taryfy, gdy Mercalys zapisuje bez pytania. */
+const TARIFF_SAVED_MS = 3000
 
 export type MarkdownMacro = {
   ean: string
@@ -588,8 +585,17 @@ function salesTariffLines({
     // (Utworzyć zapis) WEBDIALOG zostawia od razu.
     `WEBDIALOG|${DIALOG}|${optionalQuestions}|Oui|${LOSS_DIALOG_TIMEOUT_MS}`,
     `WEBDIALOG|${DIALOG}|${optionalQuestions}|Oui|${LOSS_DIALOG_TIMEOUT_MS}`,
+    // Czasem Mercalys zapisuje taryfę bez „Utworzyć zapis ?” (31.12.2026): wiersz jest na liście, a data początku
+    // pusta. Pytania nie ma i formularz nadal wypełniony = wolny Mercalys, więc zwykłe czekanie na pytanie.
+    `IFDIALOG|${DIALOG}|${screen.confirmText}|Oui|BEZ_PYTANIA|0`,
+    promoJump('TARYFA_ZAPISANA'),
+    'LABEL|BEZ_PYTANIA',
+    `WEBIFVALUE|${WINDOW}|${screen.dateFromField}|^$|PYTANIE_POZNIEJ|${TARIFF_SAVED_MS}`,
+    promoJump('TARYFA_ZAPISANA'),
+    'LABEL|PYTANIE_POZNIEJ',
     `WEBWAIT|${DIALOG}|Oui|${screen.confirmText}|${PAGE_TIMEOUT_MS}`,
     `WEBCLICK|${DIALOG}|Oui`,
+    'LABEL|TARYFA_ZAPISANA',
     `SLEEP|${AFTER_CONFIRM_SLEEP_MS}`,
     `WEBCLICK|${WINDOW}|${screen.backButton}`,
     `WEBWAIT|${WINDOW}|${screen.resetButton}||${PAGE_TIMEOUT_MS}`,
@@ -604,11 +610,21 @@ function salesTariffLines({
  */
 const TILLS_LINE = `WEBTILLS|${WINDOW}|SEND|900000`
 
-/** Otwarcie Mercalys na karcie artykułu. */
+/**
+ * Otwarcie Mercalys na pustej karcie artykułu, jak `ArticleCard.openEmpty` na serwerze. Przerwa po menu: na starej
+ * stronie pole EAN już jest, a przeładowanie w trakcie wpisywania przenosiło kursor do ITM8 (31.12.2026).
+ */
 const articleCardOpenLines = () => [
   mercalysOpenLine(PROGRAM_WINDOW),
   `WEBENSURE|${WINDOW}|${MARKDOWN_SCREEN.articleMenuItem}|${MARKDOWN_SCREEN.articleTab}`,
   `WEBCLICK|${WINDOW}|${MARKDOWN_SCREEN.articleMenuItem}`,
+  `SLEEP|${AFTER_CONFIRM_SLEEP_MS}`,
+  `WEBWAIT|${WINDOW}|${MARKDOWN_SCREEN.nameField}||${PAGE_TIMEOUT_MS}`,
+  `WEBIFVALUE|${WINDOW}|${MARKDOWN_SCREEN.nameField}|\\S|karta-pusta|${AFTER_CONFIRM_SLEEP_MS}`,
+  `WEBCLICK|${WINDOW}|${MARKDOWN_SCREEN.resetButton}`,
+  `WEBDIALOG|${DIALOG}|zachowa;zapis|Non|${AFTER_CONFIRM_SLEEP_MS}`,
+  'LABEL|karta-pusta',
+  `WEBVALUE|${WINDOW}|${MARKDOWN_SCREEN.nameField}|^\\s*$|${PAGE_TIMEOUT_MS}`,
 ]
 
 /**
@@ -709,6 +725,12 @@ export const PROMO_MACRO_CONFIG = {
   afterQuestion: 500,
   /** Pytanie o inną stawkę promocyjną po zapisie przychodzi w ciągu sekundy. */
   questionAfterSave: 1000,
+  /** Tyle makro czeka na drugie takie pytanie (Zakup, potem Sprzedaż); tylko gdy przyszło pierwsze. */
+  secondQuestion: 5000,
+  /** Najdłużej tyle makro czeka po zapisie artykułu na nową stronę (puste pole artykułu); potem idzie dalej mimo to. */
+  newPage: 15000,
+  /** Na świeżo wczytanej stronie, zanim makro wpisze kolejny EAN. */
+  afterNewPage: 300,
   /** Tyle makro czeka po kodzie, czy Mercalys wypełni panel istniejącej operacji (nazwa w polu). */
   existingCheck: 3000,
   /** Po typie operacji Mercalys przeładowuje stronę (podpowiada daty), dopiero potem makro wpisuje daty. */
@@ -1034,15 +1056,26 @@ function promoArticleLines(items: PromoMacroItem[], from: number, start: string)
       `WEBVALUE|${WINDOW}|${screen.saleEndField}|${datePattern(item.dateTo)}`,
       `LABEL|POLA_OK${number}`,
       `WEBKEY|${WINDOW}|${screen.priceField}|^a${price}{Enter}`,
-      // Pytanie o stratę i o inną stawkę promocyjną (czasem oba po kolei); „Utworzyć zapis” WEBDIALOG zostawia od razu.
+      // Najwyżej trzy: strata oraz inna stawka promocyjna zakupu i sprzedaży; „Utworzyć zapis” kończy czekanie od razu.
+      promoQuestion(LOSS_DIALOG_TIMEOUT_MS),
       promoQuestion(LOSS_DIALOG_TIMEOUT_MS),
       promoQuestion(LOSS_DIALOG_TIMEOUT_MS),
       `WEBWAIT|${DIALOG}|Oui|${screen.createText}|${PAGE_TIMEOUT_MS}`,
       `WEBCLICK|${DIALOG}|Oui`,
-      // To samo pytanie przychodzi też dopiero po „Utworzyć zapis ?” („…zamieniona przez tę, którą potwierdzasz”):
-      // czekanie na nie zastępuje przerwę na przeładowanie strony, spóźnione łapie sprawdzenie przed kolejnym artykułem.
-      promoQuestion(c.questionAfterSave),
+      // To samo pytanie przychodzi też dopiero po „Utworzyć zapis ?” („…zamieniona przez tę, którą potwierdzasz”), i to
+      // dwa razy: dla zakupu, a po Tak dla sprzedaży (skan 31.12.2026). Przerwa przed szukaniem, bo jeszcze niezamknięte
+      // „Utworzyć zapis ?” od razu kończy czekanie; spóźnione łapie sprawdzenie przed kolejnym artykułem.
       `SLEEP|${c.afterQuestion}`,
+      promoQuestionOr(`ZAPISANE${number}`, c.questionAfterSave),
+      `SLEEP|${c.afterQuestion}`,
+      promoQuestionOr(`ZAPISANE${number}`, c.secondQuestion),
+      `SLEEP|${c.afterQuestion}`,
+      `LABEL|ZAPISANE${number}`,
+      // Stara strona z kodem zapisanego artykułu stoi jeszcze kilka sekund: EAN wpisany w nią przepadał razem z kursorem
+      // (sklep 10023, 31.12.2026: ponad 4 s). Puste pole artykułu = nowa strona.
+      `WEBIFVALUE|${WINDOW}|${screen.articleField}|^0*$|CZYSTE${number}|${c.newPage}`,
+      `LABEL|CZYSTE${number}`,
+      `SLEEP|${c.afterNewPage}`,
     )
   })
   return out
@@ -1096,6 +1129,11 @@ function promoFieldLines(item: PromoMacroItem, start: string, suffix: string) {
 /** Pytanie o sprzedaż ze stratą albo o inną stawkę promocyjną tego dnia (Tak); 0 = sprawdzenie bez czekania. */
 function promoQuestion(timeoutMs: number) {
   return `WEBDIALOG|${DIALOG}|${PROMO_SCREEN.lossText};${PROMO_SCREEN.promoConflictText}|Oui|${timeoutMs}`
+}
+
+/** Jak {@link promoQuestion}, ale bez pytania makro przeskakuje do etykiety. */
+function promoQuestionOr(label: string, timeoutMs: number) {
+  return `IFDIALOG|${DIALOG}|${PROMO_SCREEN.lossText};${PROMO_SCREEN.promoConflictText}|Oui|${label}|${timeoutMs}`
 }
 
 function promoEndLines() {
@@ -1440,8 +1478,6 @@ export function transferFinishLines() {
  * Kod PLU dla wagi: karta artykułu (ar-e001), lista jego kodów EAN (ar-e005, „Kod EAN13”) i tekst dowolny (ar-e007).
  */
 const PLU_SCREEN = {
-  articleTab: 'mnTp_ARTICLE',
-  articleMenuItem: 'mnTv_ARTICLE_ar-e001_FicheArticle',
   eanField: 'txtZ4_CodeEAN_TxtBox',
   itm8Field: 'txtZ1_CodeITM_TxtBox',
   /** „Kod EAN13 :” na karcie: link pojawia się dopiero po wczytaniu artykułu. */
@@ -1536,9 +1572,7 @@ export function buildPluMacro({
     `# Kody PLU: ${eans.length}, sekcja wagi ${section}, format ${labelFormat}, typ PLU ${pluType}` +
       (shelfLifeDays ? `, termin spożycia ${shelfLifeDays} dni` : '') +
       (withDeposit ? `, z kaucją: ${withDeposit}` : ''),
-    mercalysOpenLine(PROGRAM_WINDOW),
-    `WEBENSURE|${WINDOW}|${screen.articleMenuItem}|${screen.articleTab}`,
-    `WEBCLICK|${WINDOW}|${screen.articleMenuItem}`,
+    ...articleCardOpenLines(),
   ]
   eans.forEach((ean, index) => {
     const hasPlu = `plu-ma-${index + 1}`
@@ -1674,12 +1708,7 @@ export function buildPluMacro({
 export function buildDepositMacro(items: { ean: string; deposit: number }[]) {
   const screen = PLU_SCREEN
   const c = PLU_MACRO_CONFIG
-  const out = [
-    `# Kaucje: ${items.length}`,
-    mercalysOpenLine(PROGRAM_WINDOW),
-    `WEBENSURE|${WINDOW}|${screen.articleMenuItem}|${screen.articleTab}`,
-    `WEBCLICK|${WINDOW}|${screen.articleMenuItem}`,
-  ]
+  const out = [`# Kaucje: ${items.length}`, ...articleCardOpenLines()]
   items.forEach(({ ean, deposit }, index) => {
     const hasDeposit = `kaucja-jest-${index + 1}`
     const eanValue = `^0*${ean.replace(/^0+/, '')}$`

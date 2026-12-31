@@ -41,7 +41,7 @@
 - Gazetka i promocje (Opracowanie gazetki, Ustawianie promocji): `docs/moduly/promocje.md`
 - Pliki PROTO i pliki dla programu sklepu: `docs/moduly/pliki-proto.md`
 - Karta PLU ze zdjęcia etykiety (i PLU na kodach priorytetowych): `docs/moduly/karta-plu.md`
-- Czat (i rozmowa „Intermanage” ze sprawami do załatwienia): `docs/moduly/czat.md`
+- Czat (i rozmowa „Retilo” ze sprawami do załatwienia): `docs/moduly/czat.md`
 - Zgłoszenia poprawek: `docs/moduly/zgloszenia.md`
 - Zużycie AI: `docs/moduly/zuzycie-ai.md`
 - Asystent AI (czat z pytaniami o sprzedaż, zakupy i marżę przez narzędzia aplikacji): `docs/moduly/asystent-ai.md`

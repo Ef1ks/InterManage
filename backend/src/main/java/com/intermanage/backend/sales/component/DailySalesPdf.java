@@ -92,7 +92,7 @@ public class DailySalesPdf {
                     + (printedBy != null ? " · " + printedBy : "");
             writer.setPageEvent(new PdfPageFooter(font(regular, 7, MUTED), footer));
             document.addTitle("Sprzedaż dzienna");
-            document.addCreator("Intermanage");
+            document.addCreator("Retilo");
             document.open();
             document.add(header(storeNumber, storeName, report, level, measure, byCategory));
             float width = page.getWidth() - 2 * MARGIN;

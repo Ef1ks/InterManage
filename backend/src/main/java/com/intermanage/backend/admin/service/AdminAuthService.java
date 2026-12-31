@@ -39,7 +39,7 @@ import jakarta.servlet.http.HttpServletResponse;
 @Service
 public class AdminAuthService {
 
-    static final String ISSUER = "Intermanage Admin";
+    static final String ISSUER = "Retilo Admin";
     private static final Logger log = LoggerFactory.getLogger(AdminAuthService.class);
 
     private final PasswordLogin passwordLogin;

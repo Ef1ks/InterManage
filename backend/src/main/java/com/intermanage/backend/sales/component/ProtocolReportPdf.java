@@ -100,7 +100,7 @@ public class ProtocolReportPdf {
                     + (header.printedBy() != null ? " · " + header.printedBy() : "");
             writer.setPageEvent(new PdfPageFooter(font(regular, 7, MUTED), footer));
             document.addTitle("Protokół: " + header.protocol());
-            document.addCreator("Intermanage");
+            document.addCreator("Retilo");
             document.open();
             document.add(title(header, report, groups, total, compare));
             document.add(table(header, report, groups, total, previousTotal, articles,

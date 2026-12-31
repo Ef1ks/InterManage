@@ -98,7 +98,7 @@ public class PeriodSalesPdf {
                     + (printedBy != null ? " · " + printedBy : "");
             writer.setPageEvent(new PdfPageFooter(font(regular, 7, MUTED), footer));
             document.addTitle("Sprzedaż za okres");
-            document.addCreator("Intermanage");
+            document.addCreator("Retilo");
             document.open();
             document.add(header(stores, storeName, report, depth, breakdown, filters));
             if (!report.stores().isEmpty()) {

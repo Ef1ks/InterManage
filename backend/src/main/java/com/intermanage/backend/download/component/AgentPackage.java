@@ -37,7 +37,7 @@ public final class AgentPackage {
     public static void check(byte[] content, String version) {
         if (version(version) == null) {
             throw ApiException.badRequest(
-                    "Paczka agenta wymaga wersji jak w Intermanage.Agent.csproj, np. 1.5.0 (agent porównuje ją ze swoją)");
+                    "Paczka ARetilo wymaga numeru wersji programu, np. 1.5.0 (agent porównuje ją ze swoją)");
         }
         boolean found = false;
         try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(content))) {

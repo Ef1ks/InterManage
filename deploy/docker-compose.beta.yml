@@ -28,7 +28,7 @@ services:
       MAIL_USERNAME: ${MAIL_USERNAME:-}
       MAIL_PASSWORD: ${MAIL_PASSWORD:-}
       MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-noreply@intermanage.pl}
-      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Intermanage beta}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Retilo beta}
       MAIL_REPLY_TO: ${MAIL_REPLY_TO:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       # Modele AI: puste = domyślne z aplikacji (AiModels), wyjątki np. ASSISTANT=gemini-3.8-flash

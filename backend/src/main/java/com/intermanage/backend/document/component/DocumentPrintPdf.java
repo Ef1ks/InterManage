@@ -79,7 +79,7 @@ public class DocumentPrintPdf {
             writer.setPageEvent(new PdfPageFooter(font(regular, 7.5f, MUTED), name + " · sklep "
                     + heading.store().name() + " · wydruk " + DATE_TIME.format(ZonedDateTime.now(StoreTime.ZONE))));
             document.addTitle(name);
-            document.addCreator("Intermanage");
+            document.addCreator("Retilo");
             document.open();
 
             writeTitle(document, heading);

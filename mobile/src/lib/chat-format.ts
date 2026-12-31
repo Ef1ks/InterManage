@@ -59,7 +59,7 @@ export function conversationTitle(conversation: ChatConversation): string {
     return conversation.self ? `${name} (Ty)` : name
   }
   if (conversation.kind === 'STORE') return conversation.name ?? defaultStoreChatName(conversation)
-  return conversation.name ?? (conversation.kind === 'SYSTEM' ? 'Intermanage' : 'Grupa')
+  return conversation.name ?? (conversation.kind === 'SYSTEM' ? 'Retilo' : 'Grupa')
 }
 
 /** Nazwa czatu sklepu bez własnej nazwy (zarządzający czatem może nadać inną). */

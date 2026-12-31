@@ -3,6 +3,7 @@ package com.intermanage.backend.intake.component;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.intermanage.backend.agent.component.ArticleCard;
 import com.intermanage.backend.importguide.component.ReportSaveMacro;
 
 /**
@@ -19,8 +20,6 @@ public final class DepositMacro {
     private static final int AFTER_CONFIRM_MS = 1500;
     private static final int CARD_DIALOG_TIMEOUT_MS = 3000;
 
-    private static final String ARTICLE_TAB = "mnTp_ARTICLE";
-    private static final String ARTICLE_MENU = "mnTv_ARTICLE_ar-e001_FicheArticle";
     private static final String EAN_FIELD = "txtZ4_CodeEAN_TxtBox";
     private static final String ITM8_FIELD = "txtZ1_CodeITM_TxtBox";
     /** „Kaucja :” na karcie artykułu: kod z listy opakowań zwrotnych (np. 70 puszka, 80 PET). */
@@ -39,9 +38,8 @@ public final class DepositMacro {
     public static String build(List<Item> items) {
         List<String> out = new ArrayList<>(List.of(
                 "# Kaucje: " + items.size(),
-                ReportSaveMacro.OPEN_LINE,
-                web("WEBENSURE", ARTICLE_MENU, ARTICLE_TAB),
-                web("WEBCLICK", ARTICLE_MENU)));
+                ReportSaveMacro.OPEN_LINE));
+        out.addAll(ArticleCard.openEmpty());
         for (int index = 0; index < items.size(); index++) {
             Item item = items.get(index);
             String ean = item.ean();

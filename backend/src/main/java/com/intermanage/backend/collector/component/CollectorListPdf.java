@@ -128,7 +128,7 @@ public class CollectorListPdf {
                     + " · wydruk " + DATE_TIME.format(ZonedDateTime.now(StoreTime.ZONE))
                     + (printedBy != null ? " · " + printedBy : "")));
             document.addTitle(title);
-            document.addCreator("Intermanage");
+            document.addCreator("Retilo");
             document.open();
             document.add(header(title, subtitle, note, storeNumber, details));
             document.add(table(details, columns, writer.getDirectContent()));

@@ -57,7 +57,9 @@ export function formatTime(iso: string): string {
 export function describeAgent(agent: string | null): string {
   if (!agent) return '—'
   if (agent.startsWith('okhttp') || agent.includes('Expo') || agent.includes('CFNetwork')) return 'Aplikacja mobilna'
-  if (agent.includes('Intermanage')) return agent.split(' ')[0]
+  // Programy sklepu przedstawiają się dawną nazwą (IntermanageAgent/1.20.0, IntermanageKolektor/1.16.0).
+  if (agent.includes('Intermanage'))
+    return agent.split(' ')[0].replace('IntermanageAgent', 'ARetilo').replace('Intermanage', '')
   const browser = agent.includes('Edg/')
     ? 'Edge'
     : agent.includes('OPR/')

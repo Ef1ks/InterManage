@@ -391,7 +391,7 @@ class CadTopIntegrationTests {
                 .andExpect(jsonPath("$.items[?(@.itm8 == '0000000000700')].run.source", hasItem("AGENT")));
         agentPost(agent, "/poll", "{\"idleSeconds\":900,\"locked\":false,\"playerRunning\":true,\"busy\":false}")
                 .andExpect(jsonPath("$.offer.holdOnInput").value(true))
-                .andExpect(jsonPath("$.offer.requestedBy").value("Intermanage, po aktualizacji danych"));
+                .andExpect(jsonPath("$.offer.requestedBy").value("Retilo, po aktualizacji danych"));
         agentPost(agent, "/" + job + "/start", "").andExpect(status().isOk());
         agentPost(agent, "/" + job + "/finish", "{\"ok\":true,\"message\":\"Pominięto 99000600: ITM8 600 nie ma jeszcze "
                 + "w Mercalys\\n\"}").andExpect(status().isNoContent());
