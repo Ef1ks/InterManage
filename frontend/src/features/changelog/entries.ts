@@ -90,6 +90,12 @@ export const CHANGELOG: Release[] = [
       },
       {
         kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Ustaw promocje',
+        text: 'Gdy artykuł ma już promocję z tego samego dnia w innej operacji, makro samo potwierdza oba pytania Mercalys, o zakup i o sprzedaż, i nowa promocja zastępuje starą. Wcześniej zatrzymywało się na drugim pytaniu.',
+      },
+      {
+        kind: 'fixed',
         area: 'RetiloDo',
         topic: 'Ceny na kasy',
         text: 'Makra, które wysyłają ceny na kasy, czekają, aż Mercalys skończy wysyłanie. Wcześniej przy dłuższym wysyłaniu klikały Zatwierdź ponownie w trakcie i kończyły się błędem „Ekran Wysyłanie do Kas został otwarty”. Wymaga RetiloDo 1.56.',

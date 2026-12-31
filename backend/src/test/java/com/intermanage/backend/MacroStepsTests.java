@@ -122,6 +122,17 @@ class MacroStepsTests {
         }
     }
 
+    /** Skan 31.12.2026: po „Utworzyć zapis ?” dwa pytania o inną promocję tego dnia, dla zakupu i dla sprzedaży. */
+    @Test
+    void promotionConfirmsBothConflictQuestionsAfterSave() {
+        String macro = PromoEntryMacro.build("523501", "31-31", null, List.of(new PromoEntryMacro.Item("7166144",
+                new BigDecimal("0.99"), LocalDate.of(2026, 12, 31), "6")));
+        String question = "IFDIALOG|Les Mousquetaires|ze strat;stawki promocyjnej|Oui|ZAPISANE_1|";
+        assertThat(macro).contains("WEBWAIT|Les Mousquetaires|Oui|Utworzy|30000\r\nWEBCLICK|Les Mousquetaires|Oui\r\n"
+                + "SLEEP|500\r\n" + question + "1000\r\nSLEEP|500\r\n" + question + "5000\r\nSLEEP|500\r\n"
+                + "LABEL|ZAPISANE_1\r\n");
+    }
+
     @Test
     void resultTakesDoneLineOffMessage() {
         MacroSteps.Result result = MacroSteps.result("#DONE|2\nZatrzymane na kroku 3 z 3: kod MEA 3.\nBrak okna");

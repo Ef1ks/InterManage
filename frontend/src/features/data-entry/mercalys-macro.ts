@@ -709,6 +709,8 @@ export const PROMO_MACRO_CONFIG = {
   afterQuestion: 500,
   /** Pytanie o inną stawkę promocyjną po zapisie przychodzi w ciągu sekundy. */
   questionAfterSave: 1000,
+  /** Tyle makro czeka na drugie takie pytanie (Zakup, potem Sprzedaż); tylko gdy przyszło pierwsze. */
+  secondQuestion: 5000,
   /** Tyle makro czeka po kodzie, czy Mercalys wypełni panel istniejącej operacji (nazwa w polu). */
   existingCheck: 3000,
   /** Po typie operacji Mercalys przeładowuje stronę (podpowiada daty), dopiero potem makro wpisuje daty. */
@@ -1034,15 +1036,21 @@ function promoArticleLines(items: PromoMacroItem[], from: number, start: string)
       `WEBVALUE|${WINDOW}|${screen.saleEndField}|${datePattern(item.dateTo)}`,
       `LABEL|POLA_OK${number}`,
       `WEBKEY|${WINDOW}|${screen.priceField}|^a${price}{Enter}`,
-      // Pytanie o stratę i o inną stawkę promocyjną (czasem oba po kolei); „Utworzyć zapis” WEBDIALOG zostawia od razu.
+      // Najwyżej trzy: strata oraz inna stawka promocyjna zakupu i sprzedaży; „Utworzyć zapis” kończy czekanie od razu.
+      promoQuestion(LOSS_DIALOG_TIMEOUT_MS),
       promoQuestion(LOSS_DIALOG_TIMEOUT_MS),
       promoQuestion(LOSS_DIALOG_TIMEOUT_MS),
       `WEBWAIT|${DIALOG}|Oui|${screen.createText}|${PAGE_TIMEOUT_MS}`,
       `WEBCLICK|${DIALOG}|Oui`,
-      // To samo pytanie przychodzi też dopiero po „Utworzyć zapis ?” („…zamieniona przez tę, którą potwierdzasz”):
-      // czekanie na nie zastępuje przerwę na przeładowanie strony, spóźnione łapie sprawdzenie przed kolejnym artykułem.
-      promoQuestion(c.questionAfterSave),
+      // To samo pytanie przychodzi też dopiero po „Utworzyć zapis ?” („…zamieniona przez tę, którą potwierdzasz”), i to
+      // dwa razy: dla zakupu, a po Tak dla sprzedaży (skan 31.12.2026). Przerwa przed szukaniem, bo jeszcze niezamknięte
+      // „Utworzyć zapis ?” od razu kończy czekanie; spóźnione łapie sprawdzenie przed kolejnym artykułem.
       `SLEEP|${c.afterQuestion}`,
+      promoQuestionOr(`ZAPISANE${number}`, c.questionAfterSave),
+      `SLEEP|${c.afterQuestion}`,
+      promoQuestionOr(`ZAPISANE${number}`, c.secondQuestion),
+      `SLEEP|${c.afterQuestion}`,
+      `LABEL|ZAPISANE${number}`,
     )
   })
   return out
@@ -1096,6 +1104,11 @@ function promoFieldLines(item: PromoMacroItem, start: string, suffix: string) {
 /** Pytanie o sprzedaż ze stratą albo o inną stawkę promocyjną tego dnia (Tak); 0 = sprawdzenie bez czekania. */
 function promoQuestion(timeoutMs: number) {
   return `WEBDIALOG|${DIALOG}|${PROMO_SCREEN.lossText};${PROMO_SCREEN.promoConflictText}|Oui|${timeoutMs}`
+}
+
+/** Jak {@link promoQuestion}, ale bez pytania makro przeskakuje do etykiety. */
+function promoQuestionOr(label: string, timeoutMs: number) {
+  return `IFDIALOG|${DIALOG}|${PROMO_SCREEN.lossText};${PROMO_SCREEN.promoConflictText}|Oui|${label}|${timeoutMs}`
 }
 
 function promoEndLines() {
