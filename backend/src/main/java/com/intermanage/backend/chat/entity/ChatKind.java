@@ -7,5 +7,7 @@ public enum ChatKind {
     /** Grupa w sklepie albo niezależna od sklepu, z członkami wybranymi przez zarządzającego. */
     GROUP,
     /** Rozmowa dwóch osób, jedna na parę, bez sklepu. */
-    DIRECT
+    DIRECT,
+    /** Rozmowa „Intermanage”: aplikacja pisze do osoby o sprawach do załatwienia. Każdy ma swoją, nikt w niej nie pisze. */
+    SYSTEM
 }

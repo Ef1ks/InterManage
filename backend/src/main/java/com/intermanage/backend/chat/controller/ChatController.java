@@ -30,6 +30,7 @@ import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.chat.component.GiphyClient;
 import com.intermanage.backend.chat.dto.ChatDtos;
 import com.intermanage.backend.chat.service.ChatActionsService;
+import com.intermanage.backend.chat.service.ChatNoticeService;
 import com.intermanage.backend.chat.service.ChatService;
 import com.intermanage.backend.chat.service.ChatSoundService;
 import com.intermanage.backend.common.exception.ApiException;
@@ -47,13 +48,15 @@ public class ChatController {
     private final GiphyClient giphy;
     private final ChatSoundService sounds;
     private final ChatActionsService actions;
+    private final ChatNoticeService notices;
 
     public ChatController(ChatService service, GiphyClient giphy, ChatSoundService sounds,
-            ChatActionsService actions) {
+            ChatActionsService actions, ChatNoticeService notices) {
         this.service = service;
         this.giphy = giphy;
         this.sounds = sounds;
         this.actions = actions;
+        this.notices = notices;
     }
 
     /** GIF-y do wyboru w czacie (GIPHY): z zapytaniem wyniki, bez niego popularne. */
@@ -228,6 +231,13 @@ public class ChatController {
     public void unhide(@Valid @RequestBody ChatDtos.MessagesRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         actions.unhide(principal.getId(), request.messageIds());
+    }
+
+    /** „Oznacz jako zrobione” przy wiadomości od aplikacji (makro, które stanęło) i cofnięcie. */
+    @PutMapping("/api/chat/messages/{id}/notice")
+    public ChatDtos.Message finishNotice(@PathVariable UUID id, @RequestBody ChatDtos.NoticeRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return notices.finish(principal.getId(), id, request.done());
     }
 
     /** Przypięcie wiadomości u góry rozmowy dla wszystkich (24 godziny, 7 albo 30 dni). */

@@ -32,6 +32,7 @@ export const AI_FEATURE_LABELS: Record<AiFeature, string> = {
   PRODUCE_LEAFLET: 'Zamówienie warzyw: zapowiedzi gazetki',
   PRICE_OPPORTUNITIES: 'Okazje cenowe: uzasadnienia',
   DEPARTMENT_GROWTH: 'Działy na tle sklepu: wyjaśnienia',
+  STOCKTAKE_ANOMALIES: 'Inwentaryzacja: raport anomalii',
   OFFER_NOMENCLATURE: 'Oferty hurtowni: podrodziny nowych towarów',
 }
 

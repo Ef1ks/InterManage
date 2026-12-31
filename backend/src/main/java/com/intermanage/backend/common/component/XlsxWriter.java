@@ -21,6 +21,23 @@ import org.springframework.stereotype.Component;
 @Component
 public class XlsxWriter {
 
+    static final String ROOT_RELATIONS = """
+            <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+            <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+            <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+            </Relationships>""";
+
+    /** Styl 0: zwykły, 1: pogrubiony (też nagłówek), 2: kwota (#,##0.00), 3: pogrubiona kwota. */
+    static final String STYLES = """
+            <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+            <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+            <fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>
+            <fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>
+            <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
+            <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+            <cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="4" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="4" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyNumberFormat="1"/></cellXfs>
+            </styleSheet>""";
+
     /** Kolumna arkusza: nagłówek i szerokość w znakach. */
     public record Column(String header, int width) {
     }
@@ -78,11 +95,7 @@ public class XlsxWriter {
                     <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
                     <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
                     </Types>""");
-            put(zip, "_rels/.rels", """
-                    <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-                    <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-                    <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
-                    </Relationships>""");
+            put(zip, "_rels/.rels", ROOT_RELATIONS);
             put(zip, "xl/workbook.xml", """
                     <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
                     <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
@@ -94,16 +107,7 @@ public class XlsxWriter {
                     <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
                     <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
                     </Relationships>""");
-            // Styl 0: zwykły, 1: pogrubiony (też nagłówek), 2: kwota (#,##0.00), 3: pogrubiona kwota.
-            put(zip, "xl/styles.xml", """
-                    <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-                    <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-                    <fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>
-                    <fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>
-                    <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
-                    <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-                    <cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="4" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="4" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyNumberFormat="1"/></cellXfs>
-                    </styleSheet>""");
+            put(zip, "xl/styles.xml", STYLES);
             put(zip, "xl/worksheets/sheet1.xml", sheet(intro, columns, rows));
         } catch (IOException e) {
             throw new UncheckedIOException(e);
@@ -158,7 +162,7 @@ public class XlsxWriter {
         return xml.append("</sheetData></worksheet>").toString();
     }
 
-    private static void appendCells(StringBuilder xml, Row row, int rowNumber) {
+    static void appendCells(StringBuilder xml, Row row, int rowNumber) {
         for (int c = 0; c < row.cells().size(); c++) {
             Object value = row.cells().get(c);
             int style = 0;
@@ -182,7 +186,7 @@ public class XlsxWriter {
     }
 
     /** Kolumna 0 = A, 25 = Z, 26 = AA (jak w Excelu). */
-    private static String ref(int column, int row) {
+    static String ref(int column, int row) {
         StringBuilder letters = new StringBuilder();
         for (int c = column; c >= 0; c = c / 26 - 1) {
             letters.insert(0, (char) ('A' + c % 26));
@@ -190,11 +194,11 @@ public class XlsxWriter {
         return letters.append(row).toString();
     }
 
-    private static String escape(String text) {
+    static String escape(String text) {
         return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
     }
 
-    private static void put(ZipOutputStream zip, String name, String content) throws IOException {
+    static void put(ZipOutputStream zip, String name, String content) throws IOException {
         zip.putNextEntry(new ZipEntry(name));
         zip.write(content.getBytes(StandardCharsets.UTF_8));
         zip.closeEntry();

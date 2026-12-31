@@ -88,7 +88,9 @@ export default function ChatInfoScreen() {
               ? 'Informacje o kontakcie'
               : info.data?.conversation.kind === 'STORE'
                 ? 'Informacje o czacie sklepu'
-                : 'Informacje o grupie'
+                : info.data?.conversation.kind === 'SYSTEM'
+                  ? 'Informacje o rozmowie'
+                  : 'Informacje o grupie'
 
   return (
     <>
@@ -261,6 +263,10 @@ function MainView({
               {peer.online ? 'online' : `ostatnio ${lastSeen(peer.lastSeenAt, false)}`}
             </Text>
           </>
+        ) : conversation.kind === 'SYSTEM' ? (
+          <Text style={[styles.sub, { color: t.mutedText, textAlign: 'center' }]}>
+            Aplikacja pisze tu o sprawach, które ktoś w sklepie musi załatwić. Widzisz je tylko Ty.
+          </Text>
         ) : (
           <Text style={[styles.sub, { color: t.mutedText }]}>
             {conversation.kind === 'STORE' ? 'Czat sklepu' : 'Grupa'} ·{' '}
@@ -299,7 +305,7 @@ function MainView({
             <Text style={[styles.text, { color: t.text }]}>{peer.about}</Text>
           </Section>
         ) : null
-      ) : (
+      ) : conversation.kind === 'SYSTEM' ? null : (
         <Description info={info} theme={t} />
       )}
 
@@ -358,7 +364,7 @@ function MainView({
         <PostingRow conversation={conversation} theme={t} />
       ) : null}
 
-      {conversation.kind !== 'DIRECT' ? (
+      {conversation.kind === 'STORE' || conversation.kind === 'GROUP' ? (
         <Section theme={t} flush>
           <Text style={[styles.label, { color: t.mutedText, paddingHorizontal: 20, paddingBottom: 4 }]}>
             {membersLabel(info.members.length)}

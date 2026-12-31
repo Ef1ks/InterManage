@@ -8,6 +8,7 @@ import java.util.UUID;
 
 import com.intermanage.backend.chat.entity.ChatAttachmentKind;
 import com.intermanage.backend.chat.entity.ChatKind;
+import com.intermanage.backend.chat.entity.ChatNoticeKind;
 import com.intermanage.backend.chat.entity.ChatMentionKind;
 import com.intermanage.backend.chat.entity.ChatTheme;
 import com.intermanage.backend.chat.entity.ChatUserSettings;
@@ -65,13 +66,33 @@ public final class ChatDtos {
      * Wiadomość. {@code contact}: wysłana karta osoby (odbiorca może do niej napisać, patrz {@code ChatService.reachable}).
      * Cofnięta: inni dostają {@code body} puste i bez załączników („Wiadomość cofnięta”), moderator
      * (zarządzający czatem) treść, którą pokazuje na szaro. {@code system}: informacja o zmianie w grupie, a nie
-     * wiadomość osoby. {@code editableUntil}: do kiedy mogę zmienić treść (puste = nie mogę).
+     * wiadomość osoby. {@code editableUntil}: do kiedy mogę zmienić treść (puste = nie mogę). {@code notice}: tylko
+     * przy wiadomości od aplikacji (rozmowa {@code SYSTEM}).
      */
     public record Message(UUID id, UUID authorId, String authorName, String authorAvatarUrl, String body,
             Instant createdAt, boolean retracted, Instant retractedAt, String retractedByName,
             List<Attachment> attachments, List<Mention> mentions, boolean mentionsMe, boolean canRetract,
             boolean canRestore, Reply replyTo, UUID clientId, List<Reaction> reactions, Person contact,
-            Instant editedAt, boolean forwarded, boolean system, boolean starred, Poll poll, Instant editableUntil) {
+            Instant editedAt, boolean forwarded, boolean system, boolean starred, Poll poll, Instant editableUntil,
+            Notice notice) {
+    }
+
+    /**
+     * Sprawy do załatwienia z wiadomości od aplikacji. {@code url}: strona ze sprawą albo listą spraw, w sklepie
+     * {@code storeId}; {@code mobileUrl}: ekran telefonu (puste = nie ma go), {@code computerOnly}: załatwia się na
+     * komputerze. {@code doneAt}: wszystkie załatwione. {@code canFinish}: mogę oznaczyć jako zrobione, a
+     * {@code canReopen} cofnąć to oznaczenie.
+     */
+    public record Notice(ChatNoticeKind kind, UUID storeId, String storeNumber, String title, String url,
+            String mobileUrl, boolean computerOnly, List<NoticeItem> items, Instant doneAt, String doneBy,
+            boolean canFinish, boolean canReopen) {
+    }
+
+    /** Jedna sprawa; {@code doneBy} puste = załatwiona, ale nie wiadomo przez kogo. */
+    public record NoticeItem(UUID id, String label, String detail, String url, Instant doneAt, String doneBy) {
+    }
+
+    public record NoticeRequest(boolean done) {
     }
 
     /** Ankieta: pytanie jest treścią wiadomości; {@code voters} = ile osób zagłosowało. */

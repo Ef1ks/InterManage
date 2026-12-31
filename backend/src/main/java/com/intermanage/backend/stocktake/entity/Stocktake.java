@@ -40,6 +40,10 @@ public class Stocktake {
     @Column(name = "stocktake_date", nullable = false, updatable = false)
     private LocalDate stocktakeDate;
 
+    /** Dzień poprzedniej inwentaryzacji: początek okresu w raporcie anomalii. */
+    @Column(name = "previous_date")
+    private LocalDate previousDate;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -93,5 +97,13 @@ public class Stocktake {
 
     public LocalDate getStocktakeDate() {
         return stocktakeDate;
+    }
+
+    public LocalDate getPreviousDate() {
+        return previousDate;
+    }
+
+    public void setPreviousDate(LocalDate previousDate) {
+        this.previousDate = previousDate;
     }
 }

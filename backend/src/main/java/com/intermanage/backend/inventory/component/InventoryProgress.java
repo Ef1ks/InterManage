@@ -12,6 +12,7 @@ import com.intermanage.backend.inventory.dto.InventoryDtos.Progress;
 import com.intermanage.backend.inventory.dto.InventoryDtos.ProgressGroup;
 import com.intermanage.backend.inventory.dto.InventoryDtos.ProgressPart;
 import com.intermanage.backend.inventory.dto.InventoryDtos.ProgressQuantity;
+import com.intermanage.backend.stocktake.component.StocktakeAnalyzer;
 
 /**
  * Ile artykułów ze stanem na plusie albo na minusie jest już policzonych: cały sklep, a w nim rejony, rodziny
@@ -27,7 +28,17 @@ public final class InventoryProgress {
 
     public static Progress of(List<Row> rows, Map<String, String> names) {
         List<Row> stocked = rows.stream().filter(row -> row.stock().signum() != 0).toList();
-        return new Progress(part(stocked), quantity(rows), groups(stocked, REGION, names));
+        return new Progress(part(stocked.stream().filter(InventoryProgress::counts).toList()),
+                quantity(rows.stream().filter(InventoryProgress::counts).toList()), groups(stocked, REGION, names));
+    }
+
+    /** Mięso, drób i garmaż mają stany z nierozliczonej produkcji, więc zaniżałyby wynik całego sklepu. */
+    private static boolean counts(Row row) {
+        return row.nomenclature() == null || !production(row.nomenclature());
+    }
+
+    private static boolean production(String code) {
+        return code.length() >= REGION && StocktakeAnalyzer.PRODUCTION_REGIONS.contains(code.substring(0, REGION));
     }
 
     /** Stany na minusie zmniejszają sumę. Policzone są wszystkie ilości, także artykułów ze stanem 0. */
@@ -58,9 +69,9 @@ public final class InventoryProgress {
         }
         List<ProgressGroup> groups = new ArrayList<>();
         byCode.forEach((code, articles) -> groups.add(new ProgressGroup(code, names.getOrDefault(code, code),
-                part(articles), groups(articles, length + 2, names))));
+                part(articles), production(code), groups(articles, length + 2, names))));
         if (!without.isEmpty()) {
-            groups.add(new ProgressGroup(null, "Bez nomenklatury", part(without), List.of()));
+            groups.add(new ProgressGroup(null, "Bez nomenklatury", part(without), false, List.of()));
         }
         return groups;
     }

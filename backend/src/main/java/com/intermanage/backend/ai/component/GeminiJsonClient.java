@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -53,7 +54,12 @@ public class GeminiJsonClient {
         }
     }
 
+    /** Funkcje liczone w tle, z długą odpowiedzią: nikt nie czeka na nią przy żądaniu. */
+    private static final Set<AiFeature> LONG = Set.of(AiFeature.STOCKTAKE_ANOMALIES);
+    private static final Duration LONG_READ_TIMEOUT = Duration.ofMinutes(4);
+
     private final RestClient rest;
+    private final RestClient longRest;
     private final JsonMapper json;
     private final String apiKey;
     private final Duration retryBudget;
@@ -65,15 +71,20 @@ public class GeminiJsonClient {
             @Value("${app.ai.gemini.api-key:}") String apiKey,
             @Value("${app.ai.gemini.read-timeout}") Duration readTimeout,
             @Value("${app.ai.gemini.retry-budget}") Duration retryBudget) {
-        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
-        requestFactory.setConnectTimeout(Duration.ofSeconds(10));
-        requestFactory.setReadTimeout(readTimeout);
-        this.rest = RestClient.builder().baseUrl(baseUrl).requestFactory(requestFactory).build();
+        this.rest = client(baseUrl, readTimeout);
+        this.longRest = client(baseUrl, LONG_READ_TIMEOUT);
         this.json = json;
         this.usageMeter = usageMeter;
         this.models = models;
         this.apiKey = apiKey == null ? "" : apiKey.strip();
         this.retryBudget = retryBudget;
+    }
+
+    private static RestClient client(String baseUrl, Duration readTimeout) {
+        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+        requestFactory.setConnectTimeout(Duration.ofSeconds(10));
+        requestFactory.setReadTimeout(readTimeout);
+        return RestClient.builder().baseUrl(baseUrl).requestFactory(requestFactory).build();
     }
 
     public boolean configured() {
@@ -124,7 +135,7 @@ public class GeminiJsonClient {
         Duration wait = FIRST_WAIT;
         while (true) {
             try {
-                JsonNode response = rest.post().uri("/models/{model}:generateContent", model)
+                JsonNode response = (LONG.contains(feature) ? longRest : rest).post().uri("/models/{model}:generateContent", model)
                         .header("x-goog-api-key", apiKey)
                         .contentType(MediaType.APPLICATION_JSON)
                         .body(payload)

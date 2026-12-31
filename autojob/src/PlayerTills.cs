@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 
 namespace Intermanage.AutoJob;
@@ -13,6 +14,10 @@ namespace Intermanage.AutoJob;
 /// W nowym oknie ekran czasem zostaje po Zatwierdź, choć ceny poszły (10024, 20.12.2026: makro czekało 15 min i skończyło
 /// się błędem). Wtedy Zatwierdź idzie jeszcze raz: zniknięcie ekranu albo „Żaden plik nie został wysłany na kasy” mówi, że
 /// wszystko jest już wysłane. Samo pozostanie ekranu nie dowodzi niczego, więc bez tej odpowiedzi wynik to błąd.
+///
+/// Po Zatwierdź ekran wczytuje się od nowa z paskiem postępu (<see cref="TillsBar"/>), a po wysłaniu Mercalys sam wraca
+/// do menu. Dopóki pasek widać, wysyłanie trwa: makro nie klika Zatwierdź ani Powrót (1.41-1.55 klikały po 5 s i dłuższe
+/// wysyłanie kończyły błędem, 31.12.2026).
 /// </summary>
 sealed partial class Player
 {
@@ -21,6 +26,9 @@ sealed partial class Player
     const string TillsMenu = "mnTv_VENTE_ve-e001_EnvoiCaisses";
     const string TillsSend = "btnB6_Valider_LnkBouton";
     const string TillsBack = "btnB1_Retour_LnkBouton";
+    /** Strona paska postępu; ekran, którego dotyczy, ma w adresie (Cle=…/ve-e001.aspx). */
+    const string TillsBar = "JaugePage.aspx";
+    const string TillsScreen = "ve-e001";
     const string TillsNothingSent = "plik nie zosta";
     /** Ekran po Zatwierdź znika dopiero po wysłaniu; tyle czekamy, aż zniknie na dobre. */
     const int TillsGoneMs = 3000;
@@ -28,6 +36,8 @@ sealed partial class Player
     /** Powrót przeładowuje stronę; klik bez skutku ponawiamy dopiero po takiej przerwie. */
     const int TillsBackRetryMs = 5000;
     const int TillsMaxClicks = 3;
+    /** Ekran, który zniknął przed Zatwierdź (np. skończyło się poprzednie wysyłanie), otwieramy najwyżej tyle razy. */
+    const int TillsMaxOpens = 3;
     /** Ekran wczytany od nowa po Zatwierdź i stojący tyle bez komunikatu: Mercalys skończył, pytamy jeszcze raz. */
     const int TillsReloadedMs = 5000;
     /** Ten sam, nieprzeładowany ekran: wysyłanie może jeszcze trwać (zwykle kilka sekund), więc dłużej. */
@@ -40,9 +50,17 @@ sealed partial class Player
     {
         summary = "";
         var lastLock = "";
+        var opens = 1;
         for (var attempt = 1; ; attempt++)
         {
-            var problem = TillsOnce(title, send, sendMs, out var locked, out var left, out var result);
+            var problem = TillsOnce(title, send, sendMs, out var locked, out var left, out var vanished, out var result);
+            if (vanished && opens < TillsMaxOpens)
+            {
+                opens++;
+                attempt--;
+                Pause(TillsGoneMs);
+                continue;
+            }
             var leaving = left ? "" : LeaveTills(title);
             if (!locked)
             {
@@ -96,11 +114,13 @@ sealed partial class Player
 
     /// <summary>
     /// Jedno podejście. locked: komunikat o blokadzie zamknięty (result = jego treść), trzeba spróbować później. left:
-    /// ekran wysyłania już zniknął (po wysłaniu).
+    /// ekranu nie zamykać (zniknął po wysłaniu albo wysyłanie jeszcze trwa). vanished: ekran zniknął przed Zatwierdź,
+    /// więc nic nie kliknięto i można go otworzyć od nowa.
     /// </summary>
-    string TillsOnce(string title, bool send, int sendMs, out bool locked, out bool left, out string result)
+    string TillsOnce(string title, bool send, int sendMs, out bool locked, out bool left, out bool vanished, out string result)
     {
         left = false;
+        vanished = false;
         locked = false;
         result = "";
         var problem = WebEnsure(title, TillsFolder, TillsTab);
@@ -110,6 +130,8 @@ sealed partial class Player
             return TillsLockOr(problem, out locked, out result);
         // Ekran wysyłania albo komunikat o blokadzie zamiast niego.
         var deadline = Tick + LabelsPageMs;
+        var sendDeadline = Tick + sendMs;
+        var waited = false;
         while (true)
         {
             if (CloseMercalysLock(out result))
@@ -117,10 +139,29 @@ sealed partial class Player
                 locked = true;
                 return "";
             }
-            if (WebWait(title, TillsSend, "", 0) == "")
-                break;
-            if (Tick >= deadline)
-                return "Po kliknięciu „Wysyłanie do Kas” nie pojawił się ekran z Zatwierdź.";
+            if (TillsSending(title, out var earlier))
+            {
+                // Poprzednie wysyłanie jeszcze trwa: najpierw jego koniec, potem to.
+                if (Tick >= sendDeadline)
+                {
+                    left = true;
+                    return TillsStillSending(sendMs, earlier) + OpenPages(title);
+                }
+                // Pasek znika też na chwilę, gdy strona się odświeża.
+                deadline = Tick + TillsGoneMs;
+                waited = true;
+            }
+            else if (WebWait(title, TillsSend, "", 0) == "")
+            {
+                Pause(1000);
+                if (!TillsSending(title, out _))
+                    break;
+            }
+            else if (Tick >= deadline)
+            {
+                vanished = waited;
+                return "Po kliknięciu „Wysyłanie do Kas” nie pojawił się ekran z Zatwierdź." + OpenPages(title);
+            }
             Pause(300);
         }
         if (!send)
@@ -129,11 +170,14 @@ sealed partial class Player
             Pause(1000);
             return "";
         }
-        Pause(1000);
         var clickedPage = TillsPage(title);
         problem = WebClick(title, TillsSend, 10000);
         if (problem != "")
-            return TillsLockOr(problem, out locked, out result);
+        {
+            problem = TillsLockOr(problem, out locked, out result);
+            vanished = !locked && WebWait(title, TillsSend, "", 0) != "" && !Win.List(LabelsAnyDialog).Any(UiDialog.Is);
+            return problem == "" ? "" : problem + OpenPages(title);
+        }
         deadline = Tick + sendMs;
         var clicks = 1;
         var clickedAt = Tick;
@@ -141,6 +185,7 @@ sealed partial class Player
         var pageSince = Tick;
         long goneSince = 0;
         long dialogSince = 0;
+        var barSeen = false;
         while (true)
         {
             if (CloseMercalysLock(out result))
@@ -163,7 +208,17 @@ sealed partial class Player
                 dialogSince = Tick;
             else if (Tick - dialogSince >= TillsUnknownDialogMs)
                 return "Nieznany komunikat Mercalys po Zatwierdź w Wysyłaniu do Kas." + OpenPages(title);
-            if (WebWait(title, TillsSend, "", 0) == "")
+            var sending = TillsSending(title, out var bar);
+            if (sending)
+            {
+                // Czas stania ekranu i jego zniknięcia liczy się dopiero od końca paska.
+                barSeen = true;
+                goneSince = 0;
+                page = TillsPage(title);
+                pageSince = Tick;
+                clickedAt = Tick;
+            }
+            else if (WebWait(title, TillsSend, "", 0) == "")
             {
                 goneSince = 0;
                 var now = TillsPage(title);
@@ -174,7 +229,7 @@ sealed partial class Player
                 }
                 // Dawne okno (pusty numer strony) czeka jak dotąd.
                 var idle = page != "" && dialogSince == 0
-                    && (page != clickedPage ? Tick - pageSince >= TillsReloadedMs : Tick - clickedAt >= TillsStuckMs);
+                    && (barSeen || page != clickedPage ? Tick - pageSince >= TillsReloadedMs : Tick - clickedAt >= TillsStuckMs);
                 if (idle && clicks >= TillsMaxClicks)
                     return "Ekran Wysyłanie do Kas został otwarty po " + clicks + " kliknięciach Zatwierdź, bez komunikatu."
                         + " Sprawdź, czy ceny są na kasach." + OpenPages(title);
@@ -182,6 +237,7 @@ sealed partial class Player
                 if (idle && WebClick(title, TillsSend, 0) == "")
                 {
                     clicks++;
+                    barSeen = false;
                     clickedPage = page;
                     clickedAt = Tick;
                 }
@@ -194,11 +250,35 @@ sealed partial class Player
                 result = "Wysyłanie do kas: ceny wysłane.\n";
                 return "";
             }
+            if (sending && Tick >= deadline)
+            {
+                left = true;
+                return TillsStillSending(sendMs, bar) + OpenPages(title);
+            }
             if (Tick >= deadline)
                 return "Wysyłanie do kas nie skończyło się w " + sendMs / 60000 + " min (ekran z Zatwierdź dalej otwarty)." + OpenPages(title);
             Pause(500);
         }
     }
+
+    /// <summary>Widać pasek postępu ekranu wysyłania, czyli Mercalys jeszcze wysyła; text = jego treść.</summary>
+    static bool TillsSending(string title, out string text)
+    {
+        text = "";
+        foreach (var doc in Win.List(title).SelectMany(Html.Documents))
+        {
+            var url = Uri.UnescapeDataString(Html.Url(doc));
+            if (!Ahk.Has(url, TillsBar) || !Ahk.Has(url, TillsScreen))
+                continue;
+            try { text = Ahk.Left(Ahk.Collapse(Html.BodyText(doc)).Trim(), 200); } catch { }
+            return true;
+        }
+        return false;
+    }
+
+    static string TillsStillSending(int sendMs, string bar) =>
+        "Mercalys dalej wysyła ceny na kasy po " + sendMs / 60000 + " min (widać pasek postępu" + (bar == "" ? "" : ": " + bar)
+            + "). Ekran został otwarty: poczekaj, aż sam zniknie, albo kliknij w nim Powrót.";
 
     /// <summary>Numer strony z Zatwierdź w nowym oknie Mercalys, inny po przeładowaniu; "" = brak strony albo dawne okno.</summary>
     static string TillsPage(string title) =>

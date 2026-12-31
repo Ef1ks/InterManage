@@ -196,6 +196,17 @@ public interface DeliveryRepository extends JpaRepository<Delivery, UUID>, JpaSp
     @EntityGraph(attributePaths = {"supplier"})
     List<Delivery> findOverdue(Instant from, Instant before);
 
+    /** Zwykłe dostawy sklepu, których wprowadzanie stoi: podgląd do sprawdzenia, błąd albo wprowadzenie ręczne. */
+    @Query("""
+            select d from Delivery d where d.storeId = :storeId and d.cancelledAt is null and d.createdAt >= :from
+            and d.category = com.intermanage.backend.intake.entity.DeliveryCategory.STANDARD
+            and d.entryState in (com.intermanage.backend.intake.entity.EntryState.PREVIEW,
+                com.intermanage.backend.intake.entity.EntryState.FAILED,
+                com.intermanage.backend.intake.entity.EntryState.MANUAL)
+            order by d.createdAt""")
+    @EntityGraph(attributePaths = {"supplier"})
+    List<Delivery> findStopped(UUID storeId, Instant from);
+
     /** Numery WZ na fakturach przypiętych do dostaw sklepu zgłoszonych w okresie (faktura za kilka WZ). */
     @Query("""
             select d.id as deliveryId, i.sellerNip as sellerNip, n as note

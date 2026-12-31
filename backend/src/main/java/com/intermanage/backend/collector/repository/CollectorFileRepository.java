@@ -29,6 +29,12 @@ public interface CollectorFileRepository extends JpaRepository<CollectorFile, UU
             where f.storeId = :storeId and f.deletedAt is null and f.status = 'WAITING' and f.kind = :kind""")
     long countWaiting(UUID storeId, CollectorFile.Kind kind);
 
+    @Query("""
+            select f from CollectorFile f left join fetch f.createdBy
+            where f.storeId = :storeId and f.deletedAt is null and f.status = 'WAITING' and f.createdAt >= :since
+            order by f.createdAt""")
+    List<CollectorFile> findWaiting(UUID storeId, Instant since);
+
     /** Czekająca pozycja, do której dopisują się kolejne artykuły (przeliczenia warzyw); najwyżej jedna na sklep. */
     @Query("""
             select f from CollectorFile f

@@ -322,6 +322,21 @@ class InventoryIntegrationTests {
                 .andExpect(jsonPath("$.groups[0].groups[1].code").value("0102"))
                 .andExpect(jsonPath("$.groups[0].groups[1].groups[0].code").value("010201"));
 
+        // Mięso, drób i garmaż (24, 36, 46) zostają w nomenklaturach, ale nie wchodzą do wyniku sklepu.
+        breadNomenclature("360101");
+        mvc.perform(get(path + "/progress").cookie(owner)).andExpect(jsonPath("$.all.total").value(2))
+                .andExpect(jsonPath("$.quantity.stock").value(13))
+                .andExpect(jsonPath("$.groups[1].code").value("36"))
+                .andExpect(jsonPath("$.groups[1].production").value(true))
+                .andExpect(jsonPath("$.groups[0].production").value(false));
+        breadNomenclature("330101");
+        // Anomalie: policzono 1 z 2 artykułów rejonu 01, więc raportu jeszcze nie ma.
+        mvc.perform(get("/api/stores/" + storeId + "/stocktake-anomalies/" + path.substring(path.lastIndexOf('/') + 1))
+                        .cookie(owner)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.scopes[0].regions").value("01"))
+                .andExpect(jsonPath("$.scopes[0].counted").value(1))
+                .andExpect(jsonPath("$.scopes[0].blocked").value("NOT_COUNTED"));
+
         correct(path, BUTTER, "4", "12").andExpect(status().isNoContent());
         correct(path, BUTTER, "4", "13").andExpect(status().isConflict());
         correct(path, BUTTER, "12", "12").andExpect(status().isBadRequest());
@@ -414,6 +429,14 @@ class InventoryIntegrationTests {
         return mvc.perform(put(inventories + "/" + id).cookie(owner).with(csrf())
                 .contentType(MediaType.APPLICATION_JSON).content("{\"number\":48,\"startedAt\":\""
                         + Instant.now().minus(Duration.ofHours(1)) + "\",\"stockDate\":\"" + day + "\"}"));
+    }
+
+    /** W zatrzymanych stanach, a przed zatrzymaniem w kartotece. */
+    private void breadNomenclature(String code) {
+        jdbc.update("update products set nomenclature = ? where store_id = ?::uuid and name = 'CHLEB'", code, storeId);
+        jdbc.update("update store_inventory_stocks s set nomenclature = ? from store_inventory_snapshots x "
+                + "where x.id = s.snapshot_id and x.inventory_id in (select id from store_inventories "
+                + "where store_id = ?::uuid) and s.name = 'CHLEB'", code, storeId);
     }
 
     private void imported() {

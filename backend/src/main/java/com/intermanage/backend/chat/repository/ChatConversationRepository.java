@@ -46,6 +46,10 @@ public interface ChatConversationRepository extends JpaRepository<ChatConversati
             where c.kind = com.intermanage.backend.chat.entity.ChatKind.DIRECT and c.directKey = :directKey""")
     Optional<ChatConversation> findDirect(String directKey);
 
+    @Query("select c from ChatConversation c where c.kind = com.intermanage.backend.chat.entity.ChatKind.SYSTEM"
+            + " and c.directKey = :key")
+    Optional<ChatConversation> findSystem(String key);
+
     /**
      * Blokada zakładania rozmowy pary do końca transakcji: gdy obie osoby naraz klikną „Napisz”, druga czeka, aż
      * pierwsza zapisze rozmowę, i dostaje tę samą (bez błędu unikalnego {@code direct_key}).
@@ -124,7 +128,10 @@ public interface ChatConversationRepository extends JpaRepository<ChatConversati
         long getUnread();
     }
 
-    /** Nieprzeczytane cudze wiadomości (bez cofniętych, systemowych i usuniętych u mnie) od ostatniego odczytu. */
+    /**
+     * Nieprzeczytane cudze wiadomości (bez cofniętych, systemowych i usuniętych u mnie) od ostatniego odczytu.
+     * Wiadomość o sprawach, które ktoś już załatwił, też się nie liczy.
+     */
     @Query(value = """
             select m.conversation_id as conversationId, count(*) as unread
             from chat_messages m
@@ -133,6 +140,9 @@ public interface ChatConversationRepository extends JpaRepository<ChatConversati
               and not m.system and m.author_id is distinct from :userId and m.created_at > r.last_read_at
               and not exists (select 1 from chat_message_hides h where h.message_id = m.id
                   and h.user_id = :userId and h.removed_at is null)
+              and not (exists (select 1 from chat_notice_items i where i.message_id = m.id)
+                  and not exists (select 1 from chat_notice_items i join chat_notices n on n.id = i.notice_id
+                      where i.message_id = m.id and n.resolved_at is null))
             group by m.conversation_id""", nativeQuery = true)
     List<Unread> countUnread(Collection<UUID> conversationIds, UUID userId);
 

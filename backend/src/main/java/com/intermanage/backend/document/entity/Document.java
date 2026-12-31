@@ -137,16 +137,20 @@ public class Document {
 
     /**
      * Data i numer dokumentu dostawcy z nowego pliku; {@code true}, gdy coś się zmieniło. Na przyjęciu i korekcie
-     * ({@link DocumentType#isPermanent}) tylko uzupełnia brakujący numer.
+     * ({@link DocumentType#isPermanent}) oraz z raportu starszego niż ostatni tylko uzupełnia brakujący numer.
+     * Starszy raport nie staje się też ostatnim importem dokumentu.
      */
     public boolean applyHeader(DocumentLineRow header, DocumentImport documentImport) {
         boolean known = lastImport != null;
-        lastImport = documentImport;
-        if (known && type.isPermanent()
+        boolean onlyFill = known && (type.isPermanent() || isOlderReport(documentImport.getReportGeneratedAt()));
+        if (!known || !isOlderReport(documentImport.getReportGeneratedAt())) {
+            lastImport = documentImport;
+        }
+        if (onlyFill
                 && (reportSupplierDocumentNumber != null || header.supplierDocumentNumber() == null)) {
             return false;
         }
-        LocalDateTime date = known && type.isPermanent() ? documentDate : header.documentDate();
+        LocalDateTime date = onlyFill ? documentDate : header.documentDate();
         boolean changed = !date.equals(documentDate)
                 || !Objects.equals(header.supplierDocumentNumber(), reportSupplierDocumentNumber);
         documentDate = date;
@@ -220,6 +224,17 @@ public class Document {
 
     public LocalDateTime lastReportGeneratedAt() {
         return lastImport != null ? lastImport.getReportGeneratedAt() : null;
+    }
+
+    /** Czy raport wygenerowano przed ostatnim raportem z tym dokumentem (bez którejś daty nie wiadomo, więc nie). */
+    public boolean isOlderReport(LocalDateTime generatedAt) {
+        LocalDateTime last = lastReportGeneratedAt();
+        return generatedAt != null && last != null && generatedAt.isBefore(last);
+    }
+
+    /** Kiedy wygenerowano raport, z którym dokument przyszedł pierwszy raz. */
+    public LocalDateTime firstReportGeneratedAt() {
+        return firstImport.getReportGeneratedAt();
     }
 
     /** Podsumowanie i wspólny dostawca ze wszystkich linii (także tych z wcześniejszych importów). */

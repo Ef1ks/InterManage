@@ -64,7 +64,9 @@ export default function ChatScreen() {
     (conversation) =>
       !conversation.archived &&
       (filter === 'all' ||
-        (filter === 'unread' ? conversation.unread > 0 || conversation.markedUnread : conversation.kind !== 'DIRECT')),
+        (filter === 'unread'
+          ? conversation.unread > 0 || conversation.markedUnread
+          : conversation.kind === 'STORE' || conversation.kind === 'GROUP')),
   )
   const text = query.trim()
 

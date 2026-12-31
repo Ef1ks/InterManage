@@ -79,7 +79,7 @@ export function MessageMenu({ target, open, onClose, mine, group, pinned, canPin
   return (
     <DropdownMenu open={open} onOpenChange={(next) => !next && onClose()}>
       <DropdownMenuContent anchor={target.anchor} align={mine ? 'end' : 'start'} className="w-60">
-        {alive && (
+        {alive && !message.notice && (
           <>
             <div className="flex justify-between px-0.5 py-1">
               {QUICK_REACTIONS.map((emoji) => {

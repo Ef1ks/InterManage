@@ -73,11 +73,11 @@ Tylko kierownik (Aderon) i właściciel. Wszystko da się cofnąć, a w MM zosta
 - `GET /counts`, `/counts/sheet`, `POST /counts` (VIEW, bo liczenie to praca magazyniera).
 - `POST /differences`, `/disputes`, `/{id}/approve`, `/{id}/retry`, `/{id}/cancel`.
 - `GET /incoming` i `/incoming/count` są dla starszej aplikacji mobilnej, a `POST /receipts` każe ją zaktualizować (409).
-- Zdarzenie na żywo `transfer-notes`; `action=notice` ma `audience` `COUNTING` (magazynierzy) albo `OFFICE`. Push otwiera `/transfer-count` albo `/transfers` w sklepie, którego dotyczy.
+- Zdarzenie na żywo `transfer-notes`. O każdej nowej MM i o tym, co z nią zrobić dalej, pisze czat (`TransferMatters`, rozmowa „Intermanage” w czat.md): zmiana w aplikacji sprawdza sklep w ciągu minuty, raport z Mercalys najpóźniej po 10 min. Osobny push i `action=notice` (`TransferNotices.inform`) zostały tylko przy MM wycofanej i poprawionej, gdzie nie ma nic do zrobienia. Push otwiera `/transfer-count` (jedną MM od razu na liście towarów) albo `/transfers` w sklepie, którego dotyczy.
 
 ## Przypomnienia
 
-`TransferReminderJob`, co godzinę między 7:20 a 19:20, tylko z `TRANSFER_REMINDERS_ENABLED=true` (produkcja). Niczego nie blokują. Po 24 h magazynierom (nieprzeliczona) albo osobom z EDIT (nieprzyjęta, różnica), po 48 h kierownikom obu sklepów. Każde raz na etap (`transfer_reminders`), a MM starsze niż 14 dni i zaległe nie są przypominane.
+`TransferReminderJob`, co godzinę między 7:20 a 19:20, tylko z `TRANSFER_REMINDERS_ENABLED=true` (produkcja), w rozmowie „Intermanage” na czacie. Niczego nie blokują. Po 24 h magazynierom (nieprzeliczona) albo osobom z EDIT (nieprzyjęta, różnica), po 48 h kierownikom obu sklepów. Każde raz na etap (`transfer_reminders`), a MM starsze niż 14 dni i zaległe nie są przypominane.
 
 MM bez pary (`PAIR`) i dokumenty bez wskazanego sklepu (`STORE`) przypominają się dalej: po 24 h osobom z EDIT, po 48 h kierownikom, potem co tydzień aż do zamknięcia, bez granicy wieku. Przy `PAIR` dostają je oba sklepy.
 

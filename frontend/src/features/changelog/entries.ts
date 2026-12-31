@@ -31,9 +31,99 @@ export type Release = {
 
 export const CHANGELOG: Release[] = [
   {
+    date: '2026-12-31',
+    title: 'Anomalie inwentaryzacji i sprawy na czacie',
+    changes: [
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Czat',
+        text: 'Rozmowa „Intermanage”: aplikacja sama pisze do Ciebie, gdy coś czeka na załatwienie, a „Otwórz” prowadzi od razu do tej sprawy we właściwym sklepie. Pisze o dostawie do wprowadzenia ręcznie i takiej, która stanęła, o zatrzymanym makrze, o każdej nowej MM, różnicy i MM bez sklepu, o nowej gazetce oraz o liście, inwentaryzacji i zamówieniu z kolektora. Gdy ktoś załatwi sprawę, wiadomość pokazuje kto i kiedy. W nocy aplikacja nie pisze, a po dobie przypomina raz.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja mobilna',
+        topic: 'Czat',
+        text: 'Rozmowa „Intermanage” ze sprawami do załatwienia. Powiadomienie o nowej MM otwiera od razu jej towar do przeliczenia, a gdy sprawę załatwia się na komputerze, wiadomość to mówi.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja mobilna',
+        topic: 'Powiadomienia',
+        text: 'Powiadomienia o dostawach, MM i zatrzymanych makrach przychodzą jako wiadomości na czacie, więc żadne nie ginie po przesunięciu palcem. Kilka spraw naraz to jedno powiadomienie.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Weryfikacja inwentury',
+        text: 'Zakładka „Anomalie”: po wgraniu wydruku różnic działu, także starego, sam powstaje raport. Pokazuje marki z brakami, marki z nadwyżkami i konkretne artykuły z ITM8 i EAN: niepoliczoną albo niedowiezioną dostawę, pominiętą półkę, zamieniony kod, zły protokół, towar bez przyjęcia. Smaki tego samego produktu liczą się razem. Trzeba tylko podać dzień poprzedniej inwentaryzacji.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Inwentaryzacja',
+        text: 'Ta sama zakładka „Anomalie” w trwającej inwentaryzacji: przy każdym dziale, w którym policzono co najmniej 80% artykułów, jest przycisk „Znajdź anomalie”. Raport widzą wszyscy, pozycje można oznaczać jako sprawdzone i wydrukować z kodami kreskowymi.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Inwentaryzacja',
+        text: 'Nomenklatury na pasku postępu idą po numerze, od 1 do 99. Mięso samoobsługa, garmażerka i drób (24, 36 i 46) nie wchodzą do procentu całego sklepu.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Weryfikacja inwentury',
+        text: 'Wydruk jednego działu nie jest już brany za raport całego sklepu, więc nie zdejmuje różnic z innych działów.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Import danych',
+        text: 'Po przerwie w automatycznym pobieraniu, na przykład po świętach, dokumenty z ostatniego dnia przed przerwą pobierają się same. Wcześniej dzień, z którego raport zrobiono rano, liczył się jako cały, więc dokumenty z popołudnia wypadały.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Dokumenty',
+        text: 'Starszy raport dokumentów wgrany po nowszym nie cofa już cen i ilości. Dopisuje tylko to, czego brakuje.',
+      },
+      {
+        kind: 'fixed',
+        area: 'RetiloDo',
+        topic: 'Ceny na kasy',
+        text: 'Makra, które wysyłają ceny na kasy, czekają, aż Mercalys skończy wysyłanie. Wcześniej przy dłuższym wysyłaniu klikały Zatwierdź ponownie w trakcie i kończyły się błędem „Ekran Wysyłanie do Kas został otwarty”. Wymaga RetiloDo 1.56.',
+      },
+      {
+        kind: 'fixed',
+        area: 'RetiloDo',
+        topic: 'Makra Mercalys',
+        text: 'Gdy wolny Mercalys nie zareaguje na kliknięcie zakładki, makro klika ją ponownie. Wcześniej korekty, zamykanie faktur i dostawy z bazy kończyły się wtedy błędem „Nie pojawił się element”. Wymaga RetiloDo 1.57.',
+      },
+      {
+        kind: 'changed',
+        area: 'ARetilo',
+        topic: 'Godziny pracy',
+        text: 'Komputery sklepu wykonują makra od 5:00 do 20:00, a raporty sprzedaży do 21:15. Potem do rana działa tylko zdalne połączenie. Makro zlecone wieczorem czeka w kolejce i rusza samo rano.',
+      },
+      {
+        kind: 'added',
+        area: 'Kolektor',
+        topic: 'Stan sieci',
+        text: 'Kolektor MC3190 pokazuje, czy łączy się przez Wi-Fi, czy przez podstawkę, i może od razu wysłać ten opis do logów w retilo.',
+      },
+    ],
+  },
+  {
     date: '2026-12-30',
     title: 'Szybsze przyjęcie MM',
     changes: [
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Dokumenty',
+        text: '„Zgodność z Mercalys”: wybierasz raporty dokumentów z Mercalys, także kilku sklepów naraz, i dostajesz jeden Excel. Każda linia raportu stoi obok tej samej linii z aplikacji, a zestawienie pokazuje, co jest takie samo, czego Mercalys już nie podaje i co trzeba sprawdzić.',
+      },
       {
         kind: 'fixed',
         area: 'Aplikacja',

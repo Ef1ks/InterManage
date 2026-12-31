@@ -237,14 +237,7 @@ public class TransferUnassignedService {
             transfers.setTarget(storeId, DocumentType.MM.name(), documentId, targetStoreId, userId);
             return ledger.find(storeId, null, documentId, null).summary();
         });
-        notices.changed(storeId);
-        if (movement.status() == TransferMovement.Status.WAITING && !movement.legacy()) {
-            transaction.executeWithoutResult(status -> notices.send(targetStoreId, TransferNotices.Audience.COUNTING,
-                    documentId, "MM do przeliczenia", movement.fromStore() + " wysłał towar: "
-                            + TransferLedger.named(movement.number()) + ", pozycji " + movement.lines().size()));
-        } else {
-            notices.changed(targetStoreId);
-        }
+        notices.changed(storeId, targetStoreId);
     }
 
     private Store requireAllowed(UUID storeId, UUID other) {

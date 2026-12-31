@@ -35,10 +35,6 @@ import com.intermanage.backend.agent.entity.StoreAgentFeature;
 import com.intermanage.backend.agent.repository.AgentMacroJobRepository;
 import com.intermanage.backend.agent.repository.StoreAgentFeatureRepository;
 import com.intermanage.backend.agent.repository.StoreAgentRepository;
-import com.intermanage.backend.auth.entity.PermissionCategory;
-import com.intermanage.backend.auth.entity.PermissionLevel;
-import com.intermanage.backend.auth.repository.AppUserRepository;
-import com.intermanage.backend.auth.repository.UserStoreRoleRepository;
 import com.intermanage.backend.common.component.StoreTime;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.dataentry.component.CorrectionMacro;
@@ -53,8 +49,6 @@ import com.intermanage.backend.dataentry.service.DataEntryService;
 import com.intermanage.backend.ksef.entity.KsefInvoice;
 import com.intermanage.backend.ksef.repository.KsefInvoiceSearch;
 import com.intermanage.backend.ksef.service.KsefInvoiceService;
-import com.intermanage.backend.push.service.PushService;
-import com.intermanage.backend.store.entity.Store;
 
 /**
  * Korekta bonu w Mercalys na komputerze sklepu, bez pytania przed „Zakończ” (makro {@link CorrectionMacro}).
@@ -70,7 +64,7 @@ import com.intermanage.backend.store.entity.Store;
  * i nic nie zostaje pominięte. Inaczej korekta czeka na człowieka (i na kolejny raport dokumentów, który może
  * przynieść bon). Jedna korekta naraz; korekty nikt nie wprowadzi dwa razy, bo zlecenie ma id faktury, a udane oznacza
  * fakturę jako wczytaną. Makro, którego żaden komputer nie wziął, wraca po {@link #RETRY_AFTER}, najwyżej
- * {@link #MAX_ATTEMPTS} razy; błąd idzie powiadomieniem push.
+ * {@link #MAX_ATTEMPTS} razy; o błędzie piszemy na czacie ({@link MacroMatters}).
  */
 @Service
 public class CorrectionMacroService {
@@ -82,7 +76,6 @@ public class CorrectionMacroService {
     static final Duration RETRY_AFTER = Duration.ofMinutes(15);
     static final int MAX_ATTEMPTS = 3;
     private static final int CANDIDATES = 30;
-    private static final int MESSAGE_LENGTH = 300;
     private static final Set<AgentMacroStatus> NOT_TAKEN = Set.of(AgentMacroStatus.NO_COMPUTER,
             AgentMacroStatus.CANCELLED);
     private static final Set<AgentMacroStatus> ACTIVE = Set.of(AgentMacroStatus.QUEUED, AgentMacroStatus.OFFERED,
@@ -99,17 +92,13 @@ public class CorrectionMacroService {
     private final DataEntryService dataEntry;
     private final DataEntryCorrectionService corrections;
     private final DataEntryInvoiceService invoiceMarks;
-    private final AppUserRepository users;
-    private final UserStoreRoleRepository storeRoles;
-    private final PushService push;
     private final TransactionTemplate transaction;
     private final boolean enabled;
 
     public CorrectionMacroService(AgentMacroService macros, AgentMacroJobRepository jobs, StoreAgentRepository agents,
             StoreAgentFeatureRepository features, StoreAgentFeatureService featureSwitches,
             KsefInvoiceService ksefInvoices, DataEntryService dataEntry, DataEntryCorrectionService corrections,
-            DataEntryInvoiceService invoiceMarks, AppUserRepository users, UserStoreRoleRepository storeRoles,
-            PushService push, TransactionTemplate transaction,
+            DataEntryInvoiceService invoiceMarks, TransactionTemplate transaction,
             @Value("${app.agent.correction-macro.enabled:true}") boolean enabled) {
         this.macros = macros;
         this.jobs = jobs;
@@ -120,9 +109,6 @@ public class CorrectionMacroService {
         this.dataEntry = dataEntry;
         this.corrections = corrections;
         this.invoiceMarks = invoiceMarks;
-        this.users = users;
-        this.storeRoles = storeRoles;
-        this.push = push;
         this.transaction = transaction;
         this.enabled = enabled;
     }
@@ -333,11 +319,10 @@ public class CorrectionMacroService {
 
     // --- Po makrze ---
 
-    /** Udana korekta z faktury: faktura znika z „Do wczytania”; błąd automatu idzie powiadomieniem. */
+    /** Udana korekta z faktury: faktura znika z „Do wczytania”. */
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void afterMacro(AgentMacroService.MacroEnded event) {
-        if (event.kind() != AgentMacroKind.CORRECTION
-                || event.status() != AgentMacroStatus.DONE && event.status() != AgentMacroStatus.FAILED) {
+        if (event.kind() != AgentMacroKind.CORRECTION || event.status() != AgentMacroStatus.DONE) {
             return;
         }
         Thread.ofVirtual().name("correction-ended-" + event.jobId()).start(() -> {
@@ -351,30 +336,9 @@ public class CorrectionMacroService {
 
     private void ended(AgentMacroService.MacroEnded event) {
         AgentMacroJob job = jobs.findByIdAndStoreId(event.jobId(), event.storeId()).orElseThrow();
-        if (event.status() == AgentMacroStatus.DONE) {
-            if (job.getReference() != null) {
-                invoiceMarks.mark(event.storeId(), UUID.fromString(job.getReference()), InvoiceMarkKind.LOADED,
-                        job.getCreatedBy() == null ? null : job.getCreatedBy().getId());
-            }
-            return;
+        if (job.getReference() != null) {
+            invoiceMarks.mark(event.storeId(), UUID.fromString(job.getReference()), InvoiceMarkKind.LOADED,
+                    job.getCreatedBy() == null ? null : job.getCreatedBy().getId());
         }
-        if (job.getCreatedBy() != null) {
-            // Zlecający widzi błąd na stronie, z której zlecił.
-            return;
-        }
-        Set<UUID> recipients = new LinkedHashSet<>(users.findActiveOwnerIds());
-        storeRoles.findActiveInStore(event.storeId()).stream()
-                .filter(assignment -> assignment.getRole().effectivePermissions()
-                        .get(PermissionCategory.DATA_ENTRY) == PermissionLevel.EDIT)
-                .forEach(assignment -> recipients.add(assignment.getUser().getId()));
-        Store store = job.getStore();
-        String message = job.getResultMessage() == null ? "Makro zatrzymało się bez opisu."
-                : job.getResultMessage().strip();
-        if (message.length() > MESSAGE_LENGTH) {
-            message = message.substring(0, MESSAGE_LENGTH) + "…";
-        }
-        push.notify(recipients, "Błąd automatu korekt · sklep " + store.getNumber(),
-                job.getTitle() + ": " + message + "\nSprawdź protokół w Mercalys i dokończ korektę ręcznie.",
-                Map.of());
     }
 }

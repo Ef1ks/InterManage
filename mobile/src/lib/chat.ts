@@ -55,6 +55,16 @@ function replaceMessage(queryClient: QueryClient, message: ChatMessage) {
   })
 }
 
+/** „Oznacz jako zrobione” przy sprawie z rozmowy „Intermanage” i cofnięcie. */
+export function useFinishNotice() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ messageId, done }: { messageId: string; done: boolean }) =>
+      api<ChatMessage>(`/chat/messages/${messageId}/notice`, { method: 'PUT', json: { done } }),
+    onSuccess: (message) => replaceMessage(queryClient, message),
+  })
+}
+
 export function useConversations(storeId: string | undefined) {
   return useQuery({
     queryKey: conversationsKey(storeId),

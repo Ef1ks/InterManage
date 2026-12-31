@@ -356,6 +356,7 @@ POST /messages/{id}/votes | Głos w ankiecie
 PUT /messages/{id} | Zmiana treści wiadomości
 PUT /messages/{id}/pin | Przypięcie wiadomości
 DELETE /messages/{id}/pin | Odpięcie wiadomości
+PUT /messages/{id}/notice | Sprawa z czatu oznaczona jako zrobiona
 POST /forward | Przekazanie wiadomości dalej
 GET /starred | Wiadomości z gwiazdką
 PUT /starred | Gwiazdka przy wiadomości
@@ -660,6 +661,7 @@ POST /links/{linkId}/restore | Przywrócenie przypięcia
 GET /pz/{id}/ksef-corrections | Korekty KSeF przyjęcia
 POST /pz/{id}/ksef-corrections/{invoiceId}/document | Przypięcie dokumentu do korekty KSeF
 DELETE /pz/{id}/ksef-corrections/{invoiceId}/document/{documentId} | Odpięcie dokumentu od korekty KSeF
+POST /mercalys-comparison | Porównanie dokumentów z raportem z Mercalys
 GET /pz/period-report | Raport przyjęć za okres
 GET /pz/period-report/changes | Zmiany w zamkniętych okresach
 GET /pz/report-closings | Zamknięte raporty przyjęć
@@ -1363,6 +1365,14 @@ POST | Wgranie inwentury
 GET /{id} | Inwentura
 DELETE /{id} | Usunięcie inwentury
 POST /{id}/restore | Przywrócenie inwentury
+
+== Anomalie inwentaryzacji | ~/stocktake-anomalies/{sourceId}
+GET | Działy i raporty anomalii
+PUT /previous-date | Dzień poprzedniej inwentaryzacji
+POST /reports | Utworzenie raportu anomalii
+GET /reports/{reportId} | Raport anomalii działu
+GET /reports/{reportId}/pdf | Wydruk raportu anomalii
+POST /checks | Pozycja raportu anomalii oznaczona jako sprawdzona
 
 == Sklepy | /api/settings/stores
 GET | Lista sklepów

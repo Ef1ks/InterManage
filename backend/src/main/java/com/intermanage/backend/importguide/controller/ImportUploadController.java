@@ -34,8 +34,11 @@ import com.intermanage.backend.importguide.dto.ImportUploadResponse;
 @RequestMapping("/api/stores/{storeId}/imports/uploads")
 public class ImportUploadController {
 
-    /** Raporty wgrywa Import danych (IMPORTS) albo sprzedaż (cadencier, incydenty). */
-    private static final String UPLOAD = "hasAnyAuthority('IMPORTS:EDIT', 'SALES:EDIT')"
+    /**
+     * Raporty wgrywa Import danych (IMPORTS), sprzedaż (cadencier, incydenty) i porównanie dokumentów z raportem
+     * z Mercalys (DOCUMENTS, tylko odczyt). Sama wysyłka niczego nie zapisuje.
+     */
+    private static final String UPLOAD = "hasAnyAuthority('IMPORTS:EDIT', 'SALES:EDIT', 'DOCUMENTS:VIEW')"
             + " and @storeAccess.canAccess(authentication, #storeId)";
 
     private final ChunkedUploads uploads;

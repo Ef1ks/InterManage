@@ -197,6 +197,30 @@ public interface AgentMacroJobRepository extends JpaRepository<AgentMacroJob, UU
 
     Optional<AgentMacroJob> findByIdAndStoreId(UUID id, UUID storeId);
 
+    boolean existsByStoreIdAndKindAndStatusAndFinishedAtAfter(UUID storeId, AgentMacroKind kind,
+            AgentMacroStatus status, Instant after);
+
+    /**
+     * Nieudane makra, których nikt nie wznowił i po których to samo (rodzaj i odnośnik) się jeszcze nie udało, od
+     * najstarszego. Dostawę z bazy zamyka też jej zakończenie. Pliki cen i artykułów nie mają odnośnika, a kolejny
+     * plik to inna sprawa, więc ich późniejsze udane makro nic nie zamyka.
+     */
+    @Query("""
+            select j from AgentMacroJob j
+            where j.store.id = :storeId and j.kind in :kinds and j.finishedAt > :after and j.resumedAt is null
+              and j.status = com.intermanage.backend.agent.entity.AgentMacroStatus.FAILED
+              and not exists (
+                select 1 from AgentMacroJob n where n.store.id = :storeId and n.createdAt > j.createdAt
+                  and n.status = com.intermanage.backend.agent.entity.AgentMacroStatus.DONE
+                  and (n.kind = j.kind and n.reference = j.reference
+                    or n.kind = com.intermanage.backend.agent.entity.AgentMacroKind.BASE_CLOSE
+                      and n.reference = j.reference
+                    or n.kind = j.kind and n.reference is null and j.reference is null
+                      and j.kind not in (com.intermanage.backend.agent.entity.AgentMacroKind.PRICE_CONTROL,
+                        com.intermanage.backend.agent.entity.AgentMacroKind.PRODUCT_FILES)))
+            order by j.finishedAt""")
+    List<AgentMacroJob> findUnfinishedFailures(UUID storeId, Collection<AgentMacroKind> kinds, Instant after);
+
     /** Zlecenia danego rodzaju o tych odnośnikach (np. korekty po id faktury), żeby automat nie zlecił ich drugi raz. */
     List<AgentMacroJob> findByStoreIdAndKindAndReferenceIn(UUID storeId, AgentMacroKind kind,
             Collection<String> references);

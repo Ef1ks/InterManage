@@ -126,6 +126,10 @@ public class PromoLeaflet {
         return fromPortal;
     }
 
+    public AppUser getSeenBy() {
+        return seenBy;
+    }
+
     public UUID getId() {
         return id;
     }

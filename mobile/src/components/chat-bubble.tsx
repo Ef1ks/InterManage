@@ -4,6 +4,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 import { Avatar } from '@/components/Avatar'
 import { MediaGrid } from '@/components/chat-media'
 import { ReactionChips, ReplyQuote, SwipeToReply } from '@/components/chat-message-actions'
+import { NoticeCard } from '@/components/chat-notice'
 import { PollCard } from '@/components/chat-poll'
 import { endsWithText, MessageText } from '@/components/chat-text'
 import { VoiceMessage } from '@/components/chat-voice'
@@ -194,6 +195,7 @@ function Bubble({ row, theme: t, colors: c, dark, meId, group, selected, on }: P
   const hasVoice = voice !== null || queuedVoice !== null
   const failed = outbox?.state === 'failed'
   const poll = message.retracted ? null : (message.poll ?? null)
+  const notice = message.retracted ? null : (message.notice ?? null)
   // Same emotki (bez plików, cytatu i oznaczeń) stoją duże, bez tła dymka.
   const bigEmoji =
     !message.retracted &&
@@ -209,10 +211,10 @@ function Bubble({ row, theme: t, colors: c, dark, meId, group, selected, on }: P
   const onPicture = hasMedia && !message.body && !hasDocuments && !message.contact && !message.retracted
   const showAuthor = group && !mine && startsRun
   const author = { name: message.authorName ?? '?', avatarUrl: message.authorAvatarUrl }
-  const text = !poll && message.body && !bigEmoji ? message.body : null
+  const text = !poll && !notice && message.body && !bigEmoji ? message.body : null
   // Godzina w ostatniej linii tekstu: na jej miejsce idzie niewidoczny odstęp tej samej długości.
   const inline = !!text && !message.contact && !hasDocuments && endsWithText(text)
-  const interactive = hasMedia || hasVoice || hasDocuments || !!poll || !!message.contact
+  const interactive = hasMedia || hasVoice || hasDocuments || !!poll || !!notice || !!message.contact
 
   const openMenu = () => (outbox ? on.outbox(outbox) : on.openMenu(message))
   const onLongPress = selected === null ? openMenu : undefined
@@ -330,6 +332,9 @@ function Bubble({ row, theme: t, colors: c, dark, meId, group, selected, on }: P
               colors={c}
               onLongPress={onLongPress}
             />
+          ) : null}
+          {notice ? (
+            <NoticeCard message={message} notice={notice} theme={t} colors={c} onLongPress={onLongPress} />
           ) : null}
           {poll ? (
             <PollCard

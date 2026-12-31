@@ -44,6 +44,8 @@ import com.intermanage.backend.agent.service.AgentMacroService;
 import com.intermanage.backend.assistant.component.AssistantModel;
 import com.intermanage.backend.auth.security.JwtService;
 import com.intermanage.backend.document.service.DocumentService;
+import com.intermanage.backend.notice.service.NoticeService;
+import com.intermanage.backend.common.component.StoreTime;
 import com.intermanage.backend.transfernote.service.TransferReminderService;
 import com.jayway.jsonpath.JsonPath;
 
@@ -84,6 +86,9 @@ class TransferReceiptIntegrationTests {
 
     @Autowired
     TransferReminderService reminders;
+
+    @Autowired
+    NoticeService notices;
 
     @MockitoBean
     AssistantModel model;
@@ -473,6 +478,30 @@ class TransferReceiptIntegrationTests {
                 + olej.ean() + "\",\"quantity\":2}]}").andExpect(jsonPath("$.answer.transferNotes").isEmpty());
         assertThat(jdbc.queryForObject("select count(*) from transfer_notes where store_id = ?::uuid", Integer.class,
                 to)).isZero();
+    }
+
+    /** Każda nowa MM jest sprawą na czacie sklepu, który ma ją przeliczyć; następny etap to następna sprawa. */
+    @Test
+    void newNoteIsChatMatterUntilCounted() throws Exception {
+        Instant noon = LocalDate.now(StoreTime.ZONE).plusDays(1).atTime(12, 0).atZone(StoreTime.ZONE).toInstant();
+        String issue = issue("10", null, null);
+        notices.run(UUID.fromString(to), noon);
+        notices.run(UUID.fromString(to), noon.plus(Duration.ofMinutes(2)));
+        notices.run(UUID.fromString(from), noon);
+        assertThat(jdbc.queryForList("select kind || ' ' || url from chat_notices where subject_id = ? "
+                + "and sent_at is not null", String.class, issue))
+                .containsExactly("TRANSFER_COUNT /zakupy/mm/mm/" + issue);
+        assertThat(jdbc.queryForObject("select label from chat_notices where subject_id = ?", String.class, issue))
+                .contains(" od ").contains(fromNumber);
+
+        countAll(owner, issue, "10", null);
+        // Przeliczenie zgłasza zmianę, więc sklep sprawdza się od razu, bez czekania na następną turę.
+        notices.run(UUID.fromString(to), noon.plus(Duration.ofMinutes(3)));
+        assertThat(jdbc.queryForList("select kind from chat_notices where subject_id = ? and resolved_at is null",
+                String.class, issue)).containsExactly("TRANSFER_ENTER");
+        assertThat(jdbc.queryForObject("select u.username from chat_notices n join users u on u.id = n.resolved_by "
+                + "where n.subject_id = ? and n.kind = 'TRANSFER_COUNT'", String.class, issue))
+                .isEqualTo("wlasciciel");
     }
 
     @Test

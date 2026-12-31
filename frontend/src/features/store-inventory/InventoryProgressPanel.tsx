@@ -23,10 +23,6 @@ function percent(part: InventoryProgressPart, digits = 0) {
 const ofTotal = (part: InventoryProgressPart) =>
   `${countFormat.format(part.counted)} z ${countFormat.format(part.total)}`
 
-/** Najmniej policzone na początku, bo tam jeszcze trzeba liczyć. */
-const byProgress = (a: InventoryProgressGroup, b: InventoryProgressGroup) =>
-  share(a.part) - share(b.part) || (a.code ?? '~').localeCompare(b.code ?? '~')
-
 /** Nazwy grup od rejonu do wybranej pozycji; zły kod w adresie pokazuje ostatni znany poziom. */
 function pathTo(groups: InventoryProgressGroup[], code: string) {
   const path: InventoryProgressGroup[] = []
@@ -73,7 +69,9 @@ export function InventoryProgressPanel({
 
   const path = pathTo(groups, params.get('dzial') ?? '')
   const current = path.at(-1)
-  const shown = [...(current ? current.groups : groups)].sort(byProgress)
+  // Po numerze, od 01 do 99 (tak układa je serwer), a nie według postępu.
+  const shown = current ? current.groups : groups
+  const left = groups.filter((group) => group.production)
 
   const open = (code: string | null) =>
     setParams((previous) => {
@@ -133,6 +131,7 @@ export function InventoryProgressPanel({
             ))}
             <span className="ml-1 text-muted-foreground">
               {current ? `${percent(current.part)}, ${ofTotal(current.part)}` : LEVELS[0]}
+              {current?.production && ' (nie liczy się do wyniku)'}
             </span>
           </nav>
           {current && current.part.counted < current.part.total && (
@@ -162,6 +161,11 @@ export function InventoryProgressPanel({
             </li>
           ))}
         </ul>
+        {!current && left.length > 0 && (
+          <p className="text-sm text-muted-foreground">
+            Do wyniku całego sklepu nie wchodzą: {left.map((group) => `${group.code} ${group.name}`).join(', ')}.
+          </p>
+        )}
       </section>
     </Card>
   )

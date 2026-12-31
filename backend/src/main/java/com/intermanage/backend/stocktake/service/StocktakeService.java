@@ -65,10 +65,12 @@ public class StocktakeService {
     private final StocktakeMapper mapper;
     private final StoreRepository stores;
     private final AppUserRepository users;
+    private final StocktakeAnomalyService anomalies;
 
     public StocktakeService(TransactionTemplate transaction, StocktakeReportParser parser, StocktakeAnalyzer analyzer,
             StocktakeRepository stocktakes, StocktakeImportRepository imports, DocumentLineRepository documentLines,
-            StocktakeMapper mapper, StoreRepository stores, AppUserRepository users) {
+            StocktakeMapper mapper, StoreRepository stores, AppUserRepository users,
+            StocktakeAnomalyService anomalies) {
         this.transaction = transaction;
         this.parser = parser;
         this.analyzer = analyzer;
@@ -78,6 +80,7 @@ public class StocktakeService {
         this.mapper = mapper;
         this.stores = stores;
         this.users = users;
+        this.anomalies = anomalies;
     }
 
     @Transactional(readOnly = true)
@@ -150,7 +153,8 @@ public class StocktakeService {
 
         List<StocktakeReportRow> rows = report.rows();
         StocktakeImport saved = imports.saveAndFlush(new StocktakeImport(stocktake, fileName, report.selection(),
-                report.wholeStore(), report.generatedAt(), report.pageCount(), rows.size(), report.differenceValue(),
+                report.wholeStore(), report.regions(), report.generatedAt(), report.pageCount(), rows.size(),
+                report.differenceValue(),
                 userId != null ? users.getReferenceById(userId) : null));
         StocktakeRepository.MergeCounts counts = stocktakes.merge(stocktake.getId(), saved.getId(), report.generatedAt(),
                 strings(rows, StocktakeReportRow::itm8), strings(rows, StocktakeReportRow::ean),
@@ -162,6 +166,7 @@ public class StocktakeService {
         int resolved = report.wholeStore()
                 ? stocktakes.resolveMissing(stocktake.getId(), saved.getId(), report.generatedAt()) : 0;
         saved.recordResult((int) counts.getCreated(), (int) counts.getUpdated(), resolved);
+        anomalies.startAfterImport(storeId, saved, userId);
         return mapper.toResponse(saved);
     }
 

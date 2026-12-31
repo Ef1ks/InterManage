@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -17,7 +18,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
+
+import javax.xml.parsers.DocumentBuilderFactory;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.MethodOrderer;
@@ -33,6 +37,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
+import org.w3c.dom.NodeList;
 
 import com.intermanage.backend.auth.security.JwtService;
 
@@ -276,6 +283,50 @@ class DocumentImportIntegrationTests {
             mvc.perform(get(url("/pl/" + id(storeId, "/pl", number))).cookie(owner))
                     .andExpect(jsonPath("$.lineCount").value(Integer.parseInt(generated[1])));
         }
+    }
+
+    /**
+     * 10023, 31.12.2026: ręczny raport z poprzedniego dnia wgrany po porannym cofał ceny na likwidacjach i MM.
+     * Starszy raport dopisuje tylko artykuł, którego dokument nie zna, i nie przywraca zdjętego nowszym raportem.
+     */
+    @Test
+    void olderReportUploadedLaterOnlyAddsUnknownArticles() throws Exception {
+        Cookie owner = login();
+        String number = "PL" + docNumber();
+        upload(owner, report(STORE_NUMBER, "18/11/2026 - 06:00:00",
+                withDate(withItm8(line("PL", number, "", 1, "1", "-2", "-2"), "0000099027470"), "18/11/2026"),
+                withDate(withItm8(line("PL", number, "", 2, "1", "-3", "-3"), "0000099027471"), "18/11/2026")))
+                .andExpect(status().isCreated());
+        // Nowszy raport: pierwszy artykuł wypadł, drugi ma nowy numer linii i ilość.
+        upload(owner, report(STORE_NUMBER, "19/11/2026 - 06:00:00",
+                withDate(withItm8(line("PL", number, "", 1, "2", "-3", "-6"), "0000099027471"), "18/11/2026")))
+                .andExpect(status().isCreated());
+        // Starszy, wgrany na końcu: ma też artykuł, którego na dokumencie nigdy nie było.
+        byte[] older = report(STORE_NUMBER, "18/11/2026 - 17:24:50",
+                withDate(withItm8(line("PL", number, "", 1, "1", "-2", "-2"), "0000099027470"), "17/11/2026"),
+                withDate(withItm8(line("PL", number, "", 2, "1", "-3", "-3"), "0000099027471"), "17/11/2026"),
+                withDate(withItm8(line("PL", number, "", 3, "1", "-5", "-5"), "0000099027472"), "17/11/2026"));
+        upload(owner, older).andExpect(status().isCreated()).andExpect(jsonPath("$.updatedCount").value(1));
+        upload(owner, older).andExpect(status().isCreated()).andExpect(jsonPath("$.updatedCount").value(0));
+
+        String id = id(storeId, "/pl", number);
+        mvc.perform(get(url("/pl/" + id)).cookie(owner))
+                .andExpect(jsonPath("$.lines[*].itm8").value(
+                        org.hamcrest.Matchers.containsInAnyOrder("0000099027471", "0000099027472")))
+                .andExpect(jsonPath("$.documentDate").value(org.hamcrest.Matchers.startsWith("2026-11-18")))
+                .andExpect(jsonPath("$.purchaseValue").value(-11));
+
+        // Ostatni raport dokumentu to dalej ten z 19.11, więc raport z 18.11 wieczorem nadal jest starszy.
+        assertThat(jdbc.queryForObject("select i.report_generated_at::text from documents d join document_imports i "
+                + "on i.id = d.last_import_id where d.id = ?::uuid", String.class, id))
+                .isEqualTo("2026-11-19 06:00:00");
+
+        // Nowszy raport poprawia dalej.
+        upload(owner, report(STORE_NUMBER, "20/11/2026 - 06:00:00",
+                withDate(withItm8(line("PL", number, "", 1, "3", "-3", "-9"), "0000099027471"), "18/11/2026"),
+                withDate(withItm8(line("PL", number, "", 3, "1", "-5", "-5"), "0000099027472"), "18/11/2026")))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.updatedCount").value(1));
+        mvc.perform(get(url("/pl/" + id)).cookie(owner)).andExpect(jsonPath("$.purchaseValue").value(-14));
     }
 
     /** V344 oddaje artykuły zdjęte z przyjęcia, a likwidacji wygenerowanej ponownie następnego dnia nie rusza. */
@@ -878,6 +929,110 @@ class DocumentImportIntegrationTests {
         mvc.perform(delete(url(store, "/mm/" + wrongId + "/corrections/" + fixId)).cookie(owner).with(csrf()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.corrections.length()").value(1));
+    }
+
+    /**
+     * Raport zgodności z Mercalys: dwa sklepy w jednym pliku. Pierwszy ma linię, której Mercalys już nie podaje,
+     * linię z inną ilością i dokument spoza aplikacji, drugi jest taki sam mimo przenumerowanej linii.
+     */
+    @Test
+    void comparesMercalysReportsOfSeveralStoresInOneWorkbook() throws Exception {
+        Cookie owner = login();
+        String firstNumber = String.valueOf(ThreadLocalRandom.current().nextInt(1_000_000, 4_999_999));
+        String secondNumber = String.valueOf(ThreadLocalRandom.current().nextInt(5_000_000, 9_999_999));
+        String first = createStore(firstNumber, "Sklep porównania 1");
+        String second = createStore(secondNumber, "Sklep porównania 2");
+        String delivery = docNumber();
+        String appOnly = docNumber();
+        String unknown = docNumber();
+        String same = docNumber();
+        upload(owner, first, report(firstNumber,
+                line("PZ", delivery, "F/1/26", 1, "3", "4", "12"),
+                withItm8(line("PZ", delivery, "F/1/26", 2, "2", "5", "10"), "0000061515427"),
+                withItm8(line("PZ", delivery, "F/1/26", 3, "1", "7", "7"), "0000061515428"),
+                line("PL", "PL" + appOnly, "", 1, "1", "-3", "-3"))).andExpect(status().isCreated());
+        upload(owner, second, report(secondNumber,
+                line("PZ", same, "F/2/26", 1, "3", "4", "12"),
+                withItm8(line("PZ", same, "F/2/26", 2, "2", "5", "10"), "0000061515427"))).andExpect(status().isCreated());
+
+        byte[] workbook = compare(owner, first,
+                report(firstNumber, "24/10/2026 - 18:00:00",
+                        line("PZ", delivery, "F/1/26", 1, "3", "4", "12"),
+                        withItm8(line("PZ", delivery, "F/1/26", 2, "3", "5", "15"), "0000061515427"),
+                        line("PZ", unknown, "F/3/26", 1, "1", "9", "9")),
+                report(secondNumber, "24/10/2026 - 18:00:00",
+                        withItm8(line("PZ", same, "F/2/26", 1, "2", "5", "10"), "0000061515427"),
+                        line("PZ", same, "F/2/26", 5, "3", "4", "12")));
+
+        // Zestawienie: 27 zł w Mercalys + 9 zł dokumentu, którego nie mamy, u nas 29 zł i likwidacja -3 zł.
+        List<List<String>> summary = sheet(workbook, 1);
+        assertThat(summary.get(1)).containsExactly(firstNumber, "Razem", "Do sprawdzenia", "2", "2", "3", "4", "36",
+                "26", "-10", "1", "2", "2");
+        assertThat(summary).anySatisfy(row -> assertThat(row).containsExactly(secondNumber, "Razem", "Taki sam", "1",
+                "1", "2", "2", "22", "22", "0", "2", "0", "0"));
+        assertThat(sheet(workbook, 2)).extracting(row -> row.get(2)).containsExactlyInAnyOrder("Nr dokumentu",
+                delivery, unknown, "PL" + appOnly);
+        assertThat(sheet(workbook, 3)).extracting(row -> row.get(1) + "|" + row.get(2)).containsExactlyInAnyOrder(
+                "Wynik|Uwagi", "Do sprawdzenia|inne: ilość, zakup netto",
+                "Tylko w aplikacji|nie ma w raporcie z Mercalys", "Do sprawdzenia|brak dokumentu w aplikacji",
+                "Tylko w aplikacji|nie ma dokumentu w raporcie z Mercalys");
+        assertThat(sheet(workbook, 4)).hasSize(6);
+        assertThat(sheet(workbook, 5)).extracting(row -> row.get(1))
+                .containsExactly("Uwagi", "w aplikacji linia 2", "w aplikacji linia 1");
+
+        // Porównanie niczego nie zapisuje, a raport nieznanego sklepu jest odrzucany.
+        mvc.perform(get(url(first, "/pz")).cookie(owner)).andExpect(jsonPath("$.documents.length()").value(1));
+        mvc.perform(comparison(owner, first, report("99999999", line("PZ", unknown, "", 1, "1", "9", "9"))))
+                .andExpect(status().isBadRequest());
+    }
+
+    private byte[] compare(Cookie owner, String store, byte[]... files) throws Exception {
+        return mvc.perform(comparison(owner, store, files)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray();
+    }
+
+    private MockHttpServletRequestBuilder comparison(Cookie owner, String store, byte[]... files) throws Exception {
+        List<String> ids = new ArrayList<>();
+        String uploads = "/api/stores/" + store + "/imports/uploads";
+        for (byte[] file : files) {
+            String id = com.jayway.jsonpath.JsonPath.read(mvc.perform(post(uploads).cookie(owner).with(csrf())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"fileName\":\"raport.xlsx\",\"size\":" + file.length + "}"))
+                    .andReturn().getResponse().getContentAsString(), "$.id");
+            mvc.perform(MockMvcRequestBuilders.put(uploads + "/" + id + "/chunks/0").cookie(owner).with(csrf())
+                    .contentType(MediaType.APPLICATION_OCTET_STREAM).content(file)).andExpect(status().isNoContent());
+            ids.add("\"" + id + "\"");
+        }
+        return post(url(store, "/mercalys-comparison")).cookie(owner).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"uploadIds\":" + ids + "}");
+    }
+
+    /** Wiersze arkusza o numerze od 1 (kolejność w skoroszycie); puste komórki to pusty tekst. */
+    private static List<List<String>> sheet(byte[] workbook, int number) throws Exception {
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(workbook))) {
+            for (ZipEntry entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
+                if (!entry.getName().equals("xl/worksheets/sheet" + number + ".xml")) {
+                    continue;
+                }
+                List<List<String>> rows = new ArrayList<>();
+                NodeList xmlRows = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+                        .parse(new ByteArrayInputStream(zip.readAllBytes())).getElementsByTagName("row");
+                for (int r = 0; r < xmlRows.getLength(); r++) {
+                    List<String> cells = new ArrayList<>();
+                    NodeList xmlCells = xmlRows.item(r).getChildNodes();
+                    for (int c = 0; c < xmlCells.getLength(); c++) {
+                        int column = xmlCells.item(c).getAttributes().getNamedItem("r").getNodeValue().charAt(0) - 'A';
+                        while (cells.size() < column) {
+                            cells.add("");
+                        }
+                        cells.add(xmlCells.item(c).getTextContent());
+                    }
+                    rows.add(cells);
+                }
+                return rows;
+            }
+        }
+        throw new AssertionError("Brak arkusza " + number);
     }
 
     /** Id dokumentu o numerze z listy typu. */

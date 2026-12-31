@@ -19,6 +19,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.intermanage.backend.agent.component.AgentHours;
 import com.intermanage.backend.agent.component.AgentLimits;
 import com.intermanage.backend.agent.component.AgentRemoteHelp;
 import com.intermanage.backend.agent.dto.AgentApi;
@@ -101,6 +102,7 @@ public class StoreAgentService {
     private final AgentMacroJobRepository macroJobs;
     private final AgentDataFreshnessService freshness;
     private final AgentRemoteHelp remoteHelp;
+    private final AgentHours hours;
     private final ApplicationEventPublisher events;
 
     public StoreAgentService(StoreAgentRepository agents, StoreAgentSettingsRepository settings,
@@ -108,7 +110,8 @@ public class StoreAgentService {
             StoreProtoSettingsService protoSettings, StoreAgentMapper mapper, LiveEvents live,
             AgentReportService reports, DownloadService downloads, StoreAgentFeatureService features,
             AgentMacroJobRepository macroJobs, AgentDataFreshnessService freshness, AgentRemoteHelp remoteHelp,
-            ApplicationEventPublisher events) {
+            ApplicationEventPublisher events, AgentHours hours) {
+        this.hours = hours;
         this.events = events;
         this.remoteHelp = remoteHelp;
         this.freshness = freshness;
@@ -281,7 +284,7 @@ public class StoreAgentService {
                     List.of());
         }
         boolean online = online(best, now);
-        return new AgentStatusResponse(enabled, true, online, enabled && online, best.getName(),
+        return new AgentStatusResponse(enabled, true, online, enabled && online && hours.open(now), best.getName(),
                 best.getLastVersion(), best.getMachineName(), best.getLastSeenAt(),
                 features.isOn(storeId, AgentFeature.FILE_SAVING) ? List.copyOf(folders(storeId).keySet()) : List.of(),
                 watches(storeId).stream().map(AgentApi.Watch::kind).toList());
@@ -330,7 +333,7 @@ public class StoreAgentService {
                 cut(request.user(), 100));
         return new AgentApi.HelloResponse(agent.storeId(), agent.storeNumber(), agent.storeName(), agent.agentName(),
                 enabled(agent.storeId()), folders(agent.storeId()), watches(agent.storeId()), LONG_POLL_SECONDS,
-                agent.leader(), agent.preferred(), downloads.agentUpdate().orElse(null),
+                agent.leader(), agent.preferred(), hours.open(Instant.now()) ? downloads.agentUpdate().orElse(null) : null,
                 features.isOn(agent.storeId(), AgentFeature.PRODUCT_FILE_CLEANUP), AgentLimits.VALUES,
                 locations.get(agent.storeId()).locations().get(DefaultFolders.MERCALYS),
                 freshness.today(agent.storeId()));
@@ -342,6 +345,9 @@ public class StoreAgentService {
      */
     @Transactional
     public void startUpdate(AgentContext agent, boolean automatic) {
+        if (!hours.allows(AgentMacroKind.DATA_UPDATE, Instant.now())) {
+            throw ApiException.conflict("Agent ma przerwę: " + hours.reason(AgentMacroKind.DATA_UPDATE));
+        }
         if (automatic && !agent.leader()) {
             throw ApiException.conflict("Dane z Mercalys aktualizuje główny agent sklepu");
         }

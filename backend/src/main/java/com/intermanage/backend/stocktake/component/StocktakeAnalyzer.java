@@ -44,7 +44,7 @@ public class StocktakeAnalyzer {
             Map<StocktakeBucket, Integer> counts, Map<StocktakeBucket, BigDecimal> values) {
     }
 
-    private static final Set<String> PRODUCTION_REGIONS = Set.of("24", "36", "46");
+    public static final Set<String> PRODUCTION_REGIONS = Set.of("24", "36", "46");
     private static final BigDecimal LARGE_VALUE = BigDecimal.valueOf(100);
     /** Mniejsze różnice to szum: nie szukamy dla nich par. */
     private static final double MIN_PAIR_QUANTITY = 2;

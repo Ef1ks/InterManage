@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -76,6 +77,10 @@ public class StocktakeReportParser {
         private static final Pattern LINE_COUNT = Pattern.compile("^(\\d+) linie$");
         /** Ramka raportu całego sklepu: wszystkie kody, od samych zer do samych dziewiątek. */
         private static final Pattern WHOLE_STORE = Pattern.compile("ITM8\\s*:\\s*0{13}\\s*-\\s*9{13}");
+        /** "20_WEDLINY SAMOOBSLUGA LS" w tabeli wyceny: rejon, który obejmuje wydruk. */
+        private static final Pattern VALUED_REGION = Pattern.compile("^(\\d{2})_");
+        /** Wydruk kilku działów ma tę samą ramkę co wydruk całego sklepu, więc odróżnia je liczba rejonów w wycenie. */
+        private static final int WHOLE_STORE_REGIONS = 8;
         private static final int QUANTITIES = 4;
         /** Suma wierszy ma 3 miejsca po przecinku, a suma raportu 2, więc przy tysiącach wierszy różni się o grosze. */
         private static final BigDecimal SUM_TOLERANCE = BigDecimal.ONE;
@@ -94,6 +99,7 @@ public class StocktakeReportParser {
         private Integer declaredLines;
         private Integer declaredPages;
         private int pageCount;
+        private final Set<String> regions = new TreeSet<>();
         /** Oś wiersza z nagłówków poprzedniej strony (ostatnia strona nagłówków nie ma). */
         private boolean rowIsA;
         private final List<StocktakeReportRow> rows = new ArrayList<>();
@@ -200,7 +206,16 @@ public class StocktakeReportParser {
             Cell heading = cells.stream()
                     .filter(cell -> ReportText.normalize(cell.text()).equals("wycena w cenach zakupu")).findFirst()
                     .orElse(null);
-            if (heading == null || declaredValue != null) {
+            if (heading == null) {
+                return;
+            }
+            for (Cell cell : cells) {
+                Matcher region = VALUED_REGION.matcher(cell.text().strip());
+                if (region.find()) {
+                    regions.add(region.group(1));
+                }
+            }
+            if (declaredValue != null) {
                 return;
             }
             Cell label = cells.stream()
@@ -300,9 +315,10 @@ public class StocktakeReportParser {
                 throw new InvalidReportException("Suma różnic z wierszy (" + sum + ") nie zgadza się z sumą raportu ("
                         + declaredValue + "). Plik może być niekompletny - wydrukuj go ponownie.");
             }
-            boolean wholeStore = selection != null && WHOLE_STORE.matcher(selection).find();
+            boolean wholeStore = selection != null && WHOLE_STORE.matcher(selection).find()
+                    && (regions.isEmpty() || regions.size() >= WHOLE_STORE_REGIONS);
             return new ParsedStocktakeReport(storeNumber, generatedAt, stocktakeName, stocktakeNumber, stocktakeDate,
-                    selection, wholeStore, pageCount, declaredValue != null ? declaredValue : sum, List.copyOf(rows));
+                    selection, wholeStore, List.copyOf(regions), pageCount, declaredValue != null ? declaredValue : sum, List.copyOf(rows));
         }
 
         private static boolean isNumber(String value) {

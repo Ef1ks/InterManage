@@ -2,7 +2,8 @@ import { useMemo } from 'react'
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { ksefKey } from '@/features/ksef/api'
-import { api, downloadFile } from '@/lib/api'
+import { sendFile } from '@/features/imports/report-upload'
+import { api, downloadFile, downloadPostedFile } from '@/lib/api'
 import type { SortState } from '@/lib/table-sort'
 import type {
   AutoInvoiceMatch,
@@ -570,6 +571,26 @@ export function useDeliveryReportClosingActions(storeId: string) {
         api<DeliveryReportClosing>(`${closingsPath(storeId)}/${id}/restore`, { method: 'POST' }),
     }),
   }
+}
+
+/** Raport zgodności: wgrane raporty dokumentów z Mercalys (kilka sklepów) obok danych z aplikacji, jeden Excel. */
+export function useMercalysComparison(storeId: string) {
+  return useMutation({
+    mutationFn: async ({ files, onProgress }: { files: File[]; onProgress: (label: string) => void }) => {
+      const uploadIds: string[] = []
+      for (const [index, file] of files.entries()) {
+        const label = files.length > 1 ? `Wysyłam plik ${index + 1} z ${files.length}` : 'Wysyłam plik'
+        uploadIds.push(await sendFile(storeId, file, (percent) => onProgress(`${label} (${percent}%)`)))
+      }
+      onProgress('Porównuję linie')
+      await downloadPostedFile(
+        `${documentsPath(storeId)}/mercalys-comparison`,
+        { uploadIds },
+        'zgodnosc-z-mercalys.xlsx',
+      )
+    },
+    meta: { invalidates: false },
+  })
 }
 
 /** Same zmiany przyjęć z zamkniętych okresów, które czekają na następny raport. */

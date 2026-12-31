@@ -214,6 +214,16 @@ public class StoreInventoryService {
         return InventoryComparison.byNomenclature(rows(find(storeId, id), Map.of()), names(storeId));
     }
 
+    /** Wszystkie artykuły inwentury ze stanem i policzoną ilością, do raportu anomalii; puste, gdy to nie ten sklep. */
+    @Transactional(readOnly = true)
+    public Optional<Compared> compared(UUID storeId, UUID id) {
+        return inventories.findById(id).filter(found -> found.getStoreId().equals(storeId))
+                .map(found -> new Compared(found, rows(found, Map.of())));
+    }
+
+    public record Compared(StoreInventory inventory, List<InventoryComparison.Row> rows) {
+    }
+
     /** Ile sklepu jest policzone, z podziałem na nomenklatury. */
     @Transactional(readOnly = true)
     public InventoryDtos.Progress progress(UUID storeId, UUID id) {

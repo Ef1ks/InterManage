@@ -22,6 +22,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
+import com.intermanage.backend.agent.component.AgentHours;
 import com.intermanage.backend.agent.dto.AgentApi;
 import com.intermanage.backend.agent.entity.AgentFeature;
 import com.intermanage.backend.common.component.CompressedUploads;
@@ -70,11 +71,13 @@ public class AgentEventService {
     private final AgentReportService reports;
     private final PriceControlMacroService priceControlMacros;
     private final StoreAgentFeatureService features;
+    private final AgentHours hours;
     private Clock clock = Clock.system(StoreTime.ZONE);
 
     public AgentEventService(PriceFileService priceFiles, DataEntryPriceControlService priceControl,
             MeaAthosService athos, LiveEvents live, AgentReportService reports,
-            PriceControlMacroService priceControlMacros, StoreAgentFeatureService features) {
+            PriceControlMacroService priceControlMacros, StoreAgentFeatureService features, AgentHours hours) {
+        this.hours = hours;
         this.features = features;
         this.priceControlMacros = priceControlMacros;
         this.priceFiles = priceFiles;
@@ -91,6 +94,13 @@ public class AgentEventService {
             return new AgentApi.EventsResponse(List.of(), List.of());
         }
         UUID storeId = agent.storeId();
+        Instant now = clock.instant();
+        if (!hours.open(now)) {
+            // Po godzinach pracy agentów nic nie idzie z folderów (agent zgłosi te same pliki rano), tylko raport
+            // z ostatniego makra zdąży się jeszcze wgrać.
+            return hours.takesReports(now) ? reports.handle(storeId, events)
+                    : new AgentApi.EventsResponse(List.of(), List.of());
+        }
         // Agent zna nową konfigurację dopiero po następnym /hello, więc wyłączone rodzaje pomijamy od razu.
         Set<AgentFeature> off = features.off(storeId);
         List<String> traceart = new ArrayList<>();

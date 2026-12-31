@@ -527,7 +527,8 @@ export type StockGapReport = {
 
 // ---------------------------------------------------------------- czat (kopia z frontend/src/lib/types.ts)
 
-export type ChatKind = 'STORE' | 'GROUP' | 'DIRECT'
+/** `SYSTEM`: rozmowa „Intermanage”, w której aplikacja pisze o sprawach do załatwienia. */
+export type ChatKind = 'STORE' | 'GROUP' | 'DIRECT' | 'SYSTEM'
 
 export type ChatPerson = { id: string; name: string; avatarUrl: string | null }
 
@@ -599,7 +600,37 @@ export type ChatAttachment = {
   waveform?: string | null
 }
 
+/** `canFinish`: sprawę można oznaczyć ręcznie jako zrobioną, `canReopen`: cofnąć to oznaczenie. */
+export type ChatNotice = {
+  kind: string
+  storeId: string
+  storeNumber: string
+  title: string
+  url: string
+  /** Ekran telefonu, na którym widać takie sprawy; `null` = nie ma go. */
+  mobileUrl: string | null
+  /** Załatwia się ją na komputerze. */
+  computerOnly: boolean
+  items: ChatNoticeItem[]
+  /** Kiedy załatwiono ostatnią ze spraw; `null` = jakaś czeka. */
+  doneAt: string | null
+  doneBy: string | null
+  canFinish: boolean
+  canReopen: boolean
+}
+
+export type ChatNoticeItem = {
+  id: string
+  label: string
+  detail: string | null
+  url: string
+  doneAt: string | null
+  doneBy: string | null
+}
+
 export type ChatMessage = {
+  /** Sprawy do załatwienia (rozmowa „Intermanage”); treść wiadomości mówi to samo zwykłym tekstem. */
+  notice?: ChatNotice | null
   id: string
   authorId: string | null
   authorName: string | null
@@ -825,7 +856,14 @@ export type ChatLogoChange = { conversation: ChatConversation; previousLogoId: s
 
 /** Karta PLU ze zdjęcia etykiety (`/stores/{id}/plu-cards`). */
 export type PluCardStatus =
-  'TO_CONFIRM' | 'WAITING' | 'RUNNING' | 'FAILED' | 'LABELS' | 'DONE' | 'LABELS_FAILED' | 'CANCELLED'
+  | 'TO_CONFIRM'
+  | 'WAITING'
+  | 'RUNNING'
+  | 'FAILED'
+  | 'LABELS'
+  | 'DONE'
+  | 'LABELS_FAILED'
+  | 'CANCELLED'
 
 export type PluProductType = 'CHEESE' | 'COLD_CUT' | 'OTHER'
 

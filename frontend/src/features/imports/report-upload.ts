@@ -63,6 +63,12 @@ export async function sendInChunks<T>(
   file: File,
   onProgress?: (percent: number) => void,
 ): Promise<T> {
+  const uploadId = await sendFile(storeId, file, onProgress)
+  return api<T>(`${path}/uploads/${uploadId}`, { method: 'POST' })
+}
+
+/** Wysyła sam plik kawałkami, bez uruchamiania importu; zwraca id wysyłki. */
+export async function sendFile(storeId: string, file: File, onProgress?: (percent: number) => void): Promise<string> {
   onProgress?.(0)
   const uploadsPath = `/stores/${storeId}/imports/uploads`
   const upload = await api<{ id: string; chunkSize: number }>(uploadsPath, {
@@ -86,7 +92,7 @@ export async function sendInChunks<T>(
     sent += chunk.size
   }
   onProgress?.(100)
-  return api<T>(`${path}/uploads/${upload.id}`, { method: 'POST' })
+  return upload.id
 }
 
 /**

@@ -96,6 +96,14 @@ public interface DocumentRepository extends JpaRepository<Document, UUID>, JpaSp
             order by d.documentDate, d.number""")
     List<Document> findWithLinesBetween(UUID storeId, DocumentType type, LocalDateTime from, LocalDateTime to);
 
+    /** Dokumenty sklepu wszystkich typów z okresu [from, to), bez linii (porównanie z raportem z Mercalys). */
+    @Query("""
+            select d from Document d join fetch d.firstImport
+            where d.store.id = :storeId and d.documentDate >= :from and d.documentDate < :to
+              and d.errorMarkedAt is null
+            order by d.type, d.documentDate, d.number""")
+    List<Document> findAllBetween(UUID storeId, LocalDateTime from, LocalDateTime to);
+
     /** Nazwy dostawcy o kodzie z dokumentów sklepu, od najnowszego (gdy nie ma go na liście dostawców). */
     @Query("""
             select d.supplierName from Document d
@@ -168,6 +176,11 @@ public interface DocumentRepository extends JpaRepository<Document, UUID>, JpaSp
     @Query(value = "select distinct document_line_id from document_transfer_received_lines "
             + "where document_line_id in (:lineIds)", nativeQuery = true)
     List<UUID> findLinesWithReceivedQuantities(Collection<UUID> lineIds);
+
+    /** Artykuły (ITM8) zdjęte z dokumentu nowszym raportem: starszy, wgrany później, ich nie przywraca. */
+    @Query(value = "select distinct itm8 from document_lines_replaced where document_id = :documentId",
+            nativeQuery = true)
+    List<String> findReplacedArticles(UUID documentId);
 
     /**
      * Przenosi linie, których zabrakło w nowszym raporcie z tym dokumentem, do {@code document_lines_replaced}

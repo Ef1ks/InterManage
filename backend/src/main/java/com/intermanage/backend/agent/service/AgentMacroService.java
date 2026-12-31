@@ -26,6 +26,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import com.intermanage.backend.agent.component.AgentHours;
 import com.intermanage.backend.agent.component.AgentMachineStates;
 import com.intermanage.backend.agent.component.PendingLabelsMacro;
 import com.intermanage.backend.agent.component.PortableHistory;
@@ -238,13 +239,15 @@ public class AgentMacroService {
     private final NomenclatureRepository nomenclatures;
     private final MarketAccountService marketAccounts;
     private final MarketImportService marketImports;
+    private final AgentHours hours;
 
     public AgentMacroService(AgentMacroJobRepository jobs, StoreAgentRepository agents, AgentMachineStates states,
             StoreRepository stores, AppUserRepository users, BaseDeliveryService deliveries, MeaCodeService meaCodes,
             BaseReceivingService receiving, LiveEvents live, ApplicationEventPublisher events,
             StoreAgentFeatureService features, StoreAgentMacroComputerService macroComputers,
             NomenclatureRepository nomenclatures, MarketAccountService marketAccounts,
-            MarketImportService marketImports) {
+            MarketImportService marketImports, AgentHours hours) {
+        this.hours = hours;
         this.marketAccounts = marketAccounts;
         this.marketImports = marketImports;
         this.nomenclatures = nomenclatures;
@@ -652,10 +655,10 @@ public class AgentMacroService {
      */
     @Transactional(readOnly = true)
     public boolean canRun(UUID storeId, AgentMacroKind kind) {
-        if (!jobs.findOriginPending(storeId).isEmpty()) {
+        Instant now = Instant.now();
+        if (!hours.allows(kind, now) || !jobs.findOriginPending(storeId).isEmpty()) {
             return false;
         }
-        Instant now = Instant.now();
         UUID chosen = macroComputers.chosen(storeId, kind).orElse(null);
         Set<UUID> taken = jobs.findBusyAgentIds(storeId);
         return eligible(storeId, chosen == null).stream()
@@ -667,12 +670,13 @@ public class AgentMacroService {
 
     /**
      * Czy w sklepie pracuje jakiś komputer, który wykonuje makra (może być zajęty innym makrem): włączony, odblokowany
-     * i z działającym odtwarzaczem.
+     * i z działającym odtwarzaczem, w godzinach makr ({@link AgentHours}).
      */
     @Transactional(readOnly = true)
     public boolean anyComputerOn(UUID storeId) {
         Instant now = Instant.now();
-        return eligible(storeId, false).stream().anyMatch(agent -> states.get(agent.getId())
+        return hours.allows(AgentMacroKind.BASE_RECEIVE, now)
+                && eligible(storeId, false).stream().anyMatch(agent -> states.get(agent.getId())
                 .map(state -> SlowComputer.state(agent, state))
                 .filter(state -> state.fresh(now) && state.playerRunning() && !state.locked()).isPresent());
     }
@@ -972,7 +976,8 @@ public class AgentMacroService {
                         ? "W sklepie trwa makro na innym komputerze, a to makro idzie samo."
                         : "W sklepie trwa makro, które idzie samo.");
             }
-            if (!queued.isEmpty()) {
+            // Zlecenia, które wieczorem czekają do rana, nie wstrzymują raportów sprzedaży.
+            if (queued.stream().anyMatch(other -> hours.allows(other.getKind(), now))) {
                 throw ApiException.conflict("W sklepie czekają makra zlecone z przeglądarki.");
             }
             offerNext(job, now, false);
@@ -1030,6 +1035,13 @@ public class AgentMacroService {
                 continue;
             }
             String before = job.getWaitReason();
+            if (!hours.allows(job.getKind(), now)) {
+                job.waiting(hours.reason(job.getKind()));
+                if (!Objects.equals(before, job.getWaitReason())) {
+                    announce(job);
+                }
+                continue;
+            }
             String blocked = originPending && job.getKind() != AgentMacroKind.SUPPLIER_ORIGIN ? WAITS_FOR_ORIGIN
                     : behindExclusive ? WAITS_FOR_EARLIER : sameArticle ? WAITS_FOR_ARTICLE
                     : waitsForOwn(job, active) ? WAITS_FOR_OWN : blockedBy(job, active);
@@ -1410,6 +1422,15 @@ public class AgentMacroService {
      */
     private void offerNext(AgentMacroJob job, Instant now, boolean declinedByPerson) {
         UUID storeId = job.getStore().getId();
+        if (!hours.allows(job.getKind(), now)) {
+            String closed = hours.reason(job.getKind());
+            if (queueable(job) || job.getKind() == AgentMacroKind.PRODUCT_FILES) {
+                job.queue(closed, null);
+            } else {
+                job.finish(AgentMacroStatus.NO_COMPUTER, "Agent ma przerwę: " + closed + ".", List.of(), now);
+            }
+            return;
+        }
         // Komputer z innym makrem sklepu (odliczanie albo w trakcie) nie dostaje drugiego.
         Set<UUID> taken = jobs.findActiveForUpdate(storeId).stream()
                 .filter(other -> other != job && other.getAgentId() != null)

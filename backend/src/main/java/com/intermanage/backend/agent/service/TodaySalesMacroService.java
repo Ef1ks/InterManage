@@ -19,6 +19,7 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.intermanage.backend.agent.component.AgentHours;
 import com.intermanage.backend.agent.component.StoreMinutes;
 import com.intermanage.backend.agent.dto.AgentMacroApi;
 import com.intermanage.backend.agent.entity.AgentFeature;
@@ -49,6 +50,7 @@ public class TodaySalesMacroService {
     /** Tyle błędów z rzędu jednego dnia i automat czeka do jutra. */
     static final int MAX_FAILURES = 3;
 
+    private final AgentHours hours;
     private final AgentMacroService macros;
     private final ReportMacroService reportMacros;
     private final AgentMacroJobRepository jobs;
@@ -61,12 +63,14 @@ public class TodaySalesMacroService {
     private final LocalTime from;
     private final LocalTime to;
 
-    public TodaySalesMacroService(AgentMacroService macros, ReportMacroService reportMacros,
+    public TodaySalesMacroService(AgentHours hours, AgentMacroService macros,
+            ReportMacroService reportMacros,
             AgentMacroJobRepository jobs, StoreAgentFeatureRepository features, DailyDataUpdateService dailyUpdates,
             StoreMinutes minutes, MacroFailureNotifier notifier, TransactionTemplate transaction,
             @Value("${app.agent.sales-today.enabled:true}") boolean enabled,
             @Value("${app.agent.sales-today.from:07:00}") LocalTime from,
             @Value("${app.agent.sales-today.to:23:00}") LocalTime to) {
+        this.hours = hours;
         this.macros = macros;
         this.reportMacros = reportMacros;
         this.jobs = jobs;
@@ -113,7 +117,9 @@ public class TodaySalesMacroService {
             return;
         }
         // Rano pierwsza jest codzienna aktualizacja danych, a w ciągu dnia każde inne makro.
-        if (!jobs.findPending(storeId).isEmpty() || dailyUpdates.due(storeId)
+        if (jobs.findPending(storeId).stream().anyMatch(job -> !hours.waitsForMorning(job.getKind(),
+                job.getStatus(), now))
+                || dailyUpdates.due(storeId)
                 || !macros.canRun(storeId, AgentMacroKind.SALES_TODAY)) {
             return;
         }
@@ -174,7 +180,7 @@ public class TodaySalesMacroService {
         AgentMacroJob job = jobs.findByIdAndStoreId(jobId, storeId).orElseThrow();
         if (job.getStatus() == AgentMacroStatus.FAILED && job.getCreatedBy() == null
                 && failuresInRow(todays(storeId, LocalDate.now(StoreTime.ZONE))) == MAX_FAILURES) {
-            notifier.notify(job.getStore(), "Sprzedaż za dziś się nie pobiera", job.getResultMessage(),
+            notifier.notify(job.getStore(), job.getKind(), "Sprzedaż za dziś się nie pobiera", job.getResultMessage(),
                     "Automat czeka do jutra. Możesz spróbować wcześniej w raporcie „Sprzedaż dzisiaj”.");
         }
     }

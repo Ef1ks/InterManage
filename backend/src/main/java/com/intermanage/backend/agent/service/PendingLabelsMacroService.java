@@ -356,7 +356,7 @@ public class PendingLabelsMacroService {
 
     private void notifyFailure(AgentMacroService.MacroEnded event) {
         AgentMacroJob job = jobs.findByIdAndStoreId(event.jobId(), event.storeId()).orElseThrow();
-        notifier.notify(job.getStore(), "Błąd makra oczekujących etykiet", job.getResultMessage(),
+        notifier.notify(job.getStore(), job.getKind(), "Błąd makra oczekujących etykiet", job.getResultMessage(),
                 "Trzeba sprawdzić Mercalys i poprawić makro.");
     }
 }

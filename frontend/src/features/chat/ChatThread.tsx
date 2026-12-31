@@ -220,7 +220,7 @@ export function ChatThread({
   }
 
   const conversation = first.conversation
-  const group = conversation.kind !== 'DIRECT'
+  const group = conversation.kind === 'STORE' || conversation.kind === 'GROUP'
   const typing = mergeTyping(first.typing, typingNow, meId)
   const mutedUsers = new Set((settings?.mutedUsers ?? []).map((person) => person.id))
   // W rozmowie dwóch osób wycisza się osobę (wszędzie), w czacie sklepu i grupie samą rozmowę.
@@ -365,7 +365,9 @@ export function ChatThread({
         />
       ) : (
         <p className="bg-muted px-4 py-3.5 text-center text-sm text-muted-foreground">
-          W tej grupie piszą tylko osoby, które nią zarządzają.
+          {conversation.kind === 'SYSTEM'
+            ? 'Tu pisze tylko aplikacja, gdy coś czeka na Ciebie w sklepie.'
+            : 'W tej grupie piszą tylko osoby, które nią zarządzają.'}
         </p>
       )}
 
@@ -448,7 +450,11 @@ function ThreadMenu({
       <DropdownMenuContent align="end" className="w-60">
         <DropdownMenuItem onClick={onInfo}>
           <InfoIcon />
-          {conversation.kind === 'DIRECT' ? 'Informacje o kontakcie' : 'Informacje o grupie'}
+          {conversation.kind === 'DIRECT'
+            ? 'Informacje o kontakcie'
+            : conversation.kind === 'SYSTEM'
+              ? 'Informacje o rozmowie'
+              : 'Informacje o grupie'}
         </DropdownMenuItem>
         {onPeople && (
           <DropdownMenuItem className="xl:hidden" onClick={onPeople}>
@@ -596,6 +602,7 @@ function queuedMessage(entry: OutboxEntry): ChatMessage {
 /** Pod nazwą grupy imiona członków (jak w WhatsAppie), pod rozmową dwóch osób sklep. */
 function subtitle(conversation: ChatConversation, members: ChatPerson[], meId: string): string {
   if (conversation.self) return 'Wiadomości do siebie'
+  if (conversation.kind === 'SYSTEM') return 'Sprawy do załatwienia'
   if (conversation.kind === 'DIRECT') return conversation.storeName ?? 'Rozmowa'
   const names = members.filter((member) => member.id !== meId).map((member) => member.name.split(' ')[0])
   const shown = [...names.slice(0, 12), 'Ty'].join(', ')

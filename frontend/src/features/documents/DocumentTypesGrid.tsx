@@ -8,6 +8,7 @@ import { useCan } from '@/features/auth/api'
 import { useDocumentsOverview } from '@/features/documents/api'
 import { DOCUMENT_ICONS, FALLBACK_ICON } from '@/features/documents/document-icons'
 import { countFormat, documentPaths, documentsWord, formatDocumentDate } from '@/features/documents/format'
+import { MercalysComparison } from '@/features/documents/MercalysComparison'
 import { StaleDataNotice } from '@/features/documents/StaleDataNotice'
 import { transferPaths } from '@/features/transfers/paths'
 import type { DocumentTypeSummary } from '@/lib/types'
@@ -69,11 +70,15 @@ export function DocumentTypesGrid({ storeId }: { storeId: string }) {
                 key={title}
                 title={title}
                 action={
-                  seesTransfers &&
-                  types.some(({ code }) => code === 'MM') && (
-                    <Button variant="outline" render={<Link to={transferPaths.panel} />}>
-                      MM między sklepami
-                    </Button>
+                  types.some(({ code }) => code === 'PZ') ? (
+                    <MercalysComparison storeId={storeId} />
+                  ) : (
+                    seesTransfers &&
+                    types.some(({ code }) => code === 'MM') && (
+                      <Button variant="outline" render={<Link to={transferPaths.panel} />}>
+                        MM między sklepami
+                      </Button>
+                    )
                   )
                 }
               >

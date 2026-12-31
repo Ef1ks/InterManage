@@ -478,7 +478,7 @@ function MenuContent({
 
   return (
     <>
-      {alive ? (
+      {alive && !message.notice ? (
         <View style={[styles.quickRow, { borderBottomColor: t.border }]}>
           {QUICK_REACTIONS.map((emoji) => (
             <Pressable

@@ -9,6 +9,8 @@ type Props = {
   /** Plik w trakcie wgrywania (pole jest wtedy zablokowane). */
   pendingFile?: File
   onFile: (file: File) => void
+  /** Można wybrać kilka plików naraz; `onFile` dostaje każdy osobno. */
+  multiple?: boolean
   /** Wybrany plik ma inne rozszerzenie. */
   onReject: (fileName: string) => void
   title: string
@@ -16,8 +18,8 @@ type Props = {
   className?: string
 }
 
-/** Pole "przeciągnij albo kliknij" do wgrywania jednego pliku Excela. */
-export function FileDropZone({ accept, pendingFile, onFile, onReject, title, hint, className }: Props) {
+/** Pole "przeciągnij albo kliknij" do wgrywania pliku Excela (albo kilku). */
+export function FileDropZone({ accept, pendingFile, onFile, multiple, onReject, title, hint, className }: Props) {
   const [dragging, setDragging] = useState(false)
 
   const start = (file: File | undefined) => {
@@ -29,10 +31,12 @@ export function FileDropZone({ accept, pendingFile, onFile, onReject, title, hin
     onFile(file)
   }
 
+  const startAll = (files: FileList | null) => [...(files ?? [])].slice(0, multiple ? undefined : 1).forEach(start)
+
   const onDrop = (event: DragEvent) => {
     event.preventDefault()
     setDragging(false)
-    start(event.dataTransfer.files[0])
+    startAll(event.dataTransfer.files)
   }
 
   return (
@@ -55,20 +59,18 @@ export function FileDropZone({ accept, pendingFile, onFile, onReject, title, hin
       <input
         type="file"
         accept={accept.join(',')}
+        multiple={multiple}
         className="sr-only"
         disabled={Boolean(pendingFile)}
         onChange={(event) => {
-          start(event.target.files?.[0])
+          startAll(event.target.files)
           // Ten sam plik wybrany drugi raz też ma uruchomić import.
           event.target.value = ''
         }}
       />
       {pendingFile ? (
         <>
-          <LoaderCircleIcon
-            aria-hidden
-            className="size-6 animate-spin text-muted-foreground"
-          />
+          <LoaderCircleIcon aria-hidden className="size-6 animate-spin text-muted-foreground" />
           <div>
             <p className="font-medium">Importuję {pendingFile.name}</p>
             <p className="mt-0.5 text-sm text-muted-foreground">

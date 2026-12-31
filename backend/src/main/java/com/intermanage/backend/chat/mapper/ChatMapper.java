@@ -34,7 +34,7 @@ public interface ChatMapper {
 
     @Mapping(target = "id", source = "message.id")
     @Mapping(target = "authorId", source = "message.author.id")
-    @Mapping(target = "authorName", source = "message.author.displayName")
+    @Mapping(target = "authorName", source = "authorName")
     @Mapping(target = "body", source = "body")
     @Mapping(target = "createdAt", source = "message.createdAt")
     @Mapping(target = "retractedAt", source = "message.retractedAt")
@@ -48,10 +48,12 @@ public interface ChatMapper {
     @Mapping(target = "forwarded", source = "message.forwarded")
     @Mapping(target = "system", source = "message.system")
     @Mapping(target = "poll", source = "poll")
-    ChatDtos.Message toMessage(ChatMessage message, String body, String authorAvatarUrl, boolean retracted,
+    @Mapping(target = "notice", source = "notice")
+    ChatDtos.Message toMessage(ChatMessage message, String body, String authorName, String authorAvatarUrl, boolean retracted,
             List<ChatDtos.Attachment> attachments, List<ChatDtos.Mention> mentions, boolean mentionsMe,
             boolean canRetract, boolean canRestore, ChatDtos.Reply replyTo, List<ChatDtos.Reaction> reactions,
-            ChatDtos.Person contact, boolean starred, ChatDtos.Poll poll, Instant editableUntil);
+            ChatDtos.Person contact, boolean starred, ChatDtos.Poll poll, Instant editableUntil,
+            ChatDtos.Notice notice);
 
     ChatDtos.Attachment toAttachment(ChatAttachmentRepository.Summary summary);
 }

@@ -8,6 +8,7 @@ import { useEffect, useRef } from 'react'
 import { Platform } from 'react-native'
 
 import { api } from './api'
+import { openMatter } from './notices'
 import { REQUEST_QUERY_KEY } from './requests'
 import type { StoreSummary } from './types'
 
@@ -47,12 +48,8 @@ Notifications.setNotificationHandler({
   },
 })
 
-/** MM między sklepami: różnice dla biura i towar do przeliczenia dla magazyniera; oba dotyczą konkretnego sklepu. */
-const TRANSFER_URLS = ['/transfers', '/transfer-count'] as const
-const isTransfer = (url: unknown) => TRANSFER_URLS.some((known) => known === url)
-
 /** Ekrany, które może otworzyć dotknięcie powiadomienia (`data.url` z serwera). */
-const OPENABLE: Href[] = ['/requests', '/delivery-intake', ...TRANSFER_URLS, '/']
+const OPENABLE: Href[] = ['/requests', '/']
 const CHAT_URL = /^\/chat\/[0-9a-f-]{36}$/
 
 function target(url: unknown): Href | null {
@@ -142,11 +139,11 @@ export function usePushNotifications(signedIn: boolean, stores: StoreSummary[], 
     const subscription = Notifications.addNotificationReceivedListener((notification) => {
       const data = notification.request.content.data
       if (data?.url === ASSISTANT_URL) return
-      if (isTransfer(data?.url)) {
-        void queryClient.invalidateQueries({ queryKey: ['stores', data?.storeId, 'transfer-notes'] })
-        return
-      }
       const isChat = data?.conversationId != null
+      if (data?.url === '/transfers' || data?.url === '/transfer-count') {
+        void queryClient.invalidateQueries({ queryKey: ['stores', data.storeId, 'transfer-notes'] })
+        if (!isChat) return
+      }
       void queryClient.invalidateQueries({ queryKey: isChat ? ['chat'] : REQUEST_QUERY_KEY })
     })
     return () => subscription.remove()
@@ -161,7 +158,7 @@ export function usePushNotifications(signedIn: boolean, stores: StoreSummary[], 
       openAssistant(data, stores, selectStore)
       return
     }
-    if (isTransfer(data?.url) && stores.some(({ id }) => id === data?.storeId)) selectStore(String(data?.storeId))
+    if (openMatter({ screen: data?.url, page: data?.page, storeId: data?.storeId }, stores, selectStore)) return
     const href = target(data?.url)
     if (href) router.push(href)
   }, [response, signedIn, stores, selectStore])

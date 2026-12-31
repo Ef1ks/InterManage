@@ -440,7 +440,7 @@ public class ChatService {
         List<ChatConversation> shared = new ArrayList<>();
         Map<UUID, List<AppUser>> peopleOf = new HashMap<>();
         for (ChatConversation conversation : visible(me)) {
-            if (conversation.getKind() == ChatKind.DIRECT) {
+            if (conversation.getKind() == ChatKind.DIRECT || conversation.getKind() == ChatKind.SYSTEM) {
                 continue;
             }
             List<AppUser> people = memberUsers(conversation);
@@ -576,7 +576,7 @@ public class ChatService {
         ChatDtos.Conversation summary = summaries(List.of(conversation), me, storeId(conversation)).getFirst();
         List<ChatDtos.Person> memberList = people.stream().map(user -> mapper.toPerson(user, photos.get(user.getId())))
                 .toList();
-        List<ChatDtos.MentionDepartment> departmentList = conversation.getKind() == ChatKind.DIRECT ? List.of()
+        List<ChatDtos.MentionDepartment> departmentList = isPrivate(conversation) ? List.of()
                 : departments(people).values().stream()
                 .map(department -> new ChatDtos.MentionDepartment(department.id(), department.name(),
                         department.userIds().size()))
@@ -1216,7 +1216,7 @@ public class ChatService {
             case DIRECT -> null;
             case STORE -> conversation.getName() != null ? conversation.getName()
                     : "Cały sklep " + conversation.getStore().getNumber();
-            case GROUP -> conversation.getName();
+            case GROUP, SYSTEM -> conversation.getName();
         };
     }
 
@@ -1336,7 +1336,7 @@ public class ChatService {
      * (tam „wszyscy” i działy nic nie znaczą: oznacza się samą osobę).
      */
     private boolean canMentionAll(ChatConversation conversation, AppUser me) {
-        if (conversation.getKind() == ChatKind.DIRECT) {
+        if (isPrivate(conversation)) {
             return false;
         }
         return conversation.getKind() != ChatKind.STORE || moderates(conversation, me);
@@ -1441,7 +1441,7 @@ public class ChatService {
             case STORE -> hasStore(me, conversation.getStore());
             case GROUP -> (conversation.getStore() == null || hasStore(me, conversation.getStore()))
                     && members.isMember(conversationId, me.getId());
-            case DIRECT -> members.isMember(conversationId, me.getId());
+            case DIRECT, SYSTEM -> members.isMember(conversationId, me.getId());
         };
         if (!sees) {
             throw ApiException.notFound("Nie ma takiej rozmowy");
@@ -1524,21 +1524,28 @@ public class ChatService {
      * sklepu po wyjściu założyciela osoba najdłużej w grupie. Treść cofniętych widzi tylko {@link #moderates}.
      */
     private boolean leads(ChatConversation conversation, AppUser me) {
-        if (conversation.getKind() == ChatKind.DIRECT) {
+        if (isPrivate(conversation)) {
             return false;
         }
         return moderates(conversation, me) || conversation.getStore() == null
                 && members.findLeader(conversation.getId()).filter(me.getId()::equals).isPresent();
     }
 
+    /** Rozmowa dwóch osób i wiadomości od aplikacji: nikt ich nie prowadzi i nie ma w nich działów, nawet dla właściciela. */
+    private static boolean isPrivate(ChatConversation conversation) {
+        return conversation.getKind() == ChatKind.DIRECT || conversation.getKind() == ChatKind.SYSTEM;
+    }
+
     /** W grupie „piszą tylko zarządzający” reszta czyta, reaguje i głosuje w ankietach. */
     boolean canPost(ChatConversation conversation, AppUser me) {
-        return !conversation.isAdminsOnlyPost() || leads(conversation, me);
+        return conversation.getKind() != ChatKind.SYSTEM
+                && (!conversation.isAdminsOnlyPost() || leads(conversation, me));
     }
 
     void requirePosting(ChatConversation conversation, AppUser me) {
         if (!canPost(conversation, me)) {
-            throw ApiException.forbidden("W tej grupie piszą tylko zarządzający czatem");
+            throw ApiException.forbidden(conversation.getKind() == ChatKind.SYSTEM
+                    ? "Tu pisze tylko aplikacja" : "W tej grupie piszą tylko zarządzający czatem");
         }
     }
 
@@ -1587,7 +1594,7 @@ public class ChatService {
      * każdy jej członek z uprawnieniem do czatu w jakimś sklepie.
      */
     boolean moderates(ChatConversation conversation, AppUser me) {
-        if (conversation.getKind() == ChatKind.DIRECT) {
+        if (isPrivate(conversation)) {
             return false;
         }
         if (me.isOwner()) {
@@ -1723,11 +1730,13 @@ public class ChatService {
                     : mapper.toPerson(peerUser, photos.get(peerUser.getId()));
             boolean isLocal = conversation.getKind() == ChatKind.DIRECT
                     ? peerUser != null && (local.contains(peerUser.getId()) || peerUser.isOwner())
-                    : conversation.getStore() != null && conversation.getStore().getId().equals(currentStoreId);
+                    : conversation.getKind() == ChatKind.SYSTEM || conversation.getStore() != null
+                            && conversation.getStore().getId().equals(currentStoreId);
             ChatConversationRepository.LastMessage lastMessage = last.get(conversation.getId());
             return mapper.toConversation(conversation, peer,
                     membersOf.getOrDefault(conversation.getId(), List.of()).size(),
-                    lastMessage(lastMessage, statuses.get(conversation.getId())),
+                    lastMessage(lastMessage, statuses.get(conversation.getId()),
+                            conversation.getKind() == ChatKind.SYSTEM ? conversation.getName() : null),
                     unread.getOrDefault(conversation.getId(), 0L), unreadMentions.getOrDefault(conversation.getId(), 0L),
                     isLocal, canManage(conversation, me), canEdit(conversation, me),
                     logoUrl(conversation.getId(), logoOf.get(conversation.getId())),
@@ -1771,7 +1780,9 @@ public class ChatService {
         return result;
     }
 
-    private ChatDtos.LastMessage lastMessage(ChatConversationRepository.LastMessage last, ChatDtos.Status status) {
+    /** {@code sender}: autor wiadomości bez konta (aplikacja). */
+    private ChatDtos.LastMessage lastMessage(ChatConversationRepository.LastMessage last, ChatDtos.Status status,
+            String sender) {
         if (last == null) {
             return null;
         }
@@ -1783,7 +1794,7 @@ public class ChatService {
         if (body != null && last.getPoll()) {
             body = "Ankieta: " + body;
         }
-        return new ChatDtos.LastMessage(last.getAuthorId(), last.getAuthorName(),
+        return new ChatDtos.LastMessage(last.getAuthorId(), sender != null ? sender : last.getAuthorName(),
                 body == null ? null : shortened(body), retracted ? 0 : last.getAttachmentCount(), retracted,
                 last.getCreatedAt(), retracted ? 0 : last.getImageCount(), retracted ? 0 : last.getGifCount(),
                 retracted ? 0 : last.getVideoCount(), retracted ? null : last.getVoiceMs(),
@@ -1811,6 +1822,7 @@ public class ChatService {
                         .collect(Collectors.groupingBy(ChatAttachmentRepository.Summary::getMessageId));
         Set<UUID> starred = extras.starred(me.getId(), messageIds);
         Map<UUID, ChatDtos.Poll> polls = extras.polls(list, me.getId(), this::avatarUrls);
+        Map<UUID, ChatDtos.Notice> notices = extras.notices(list);
         Map<UUID, List<ChatDtos.Reaction>> reactionsOf = reactionsOf(messageIds, me.getId());
         Map<UUID, String> contactPhotos = avatarUrls(list.stream().map(ChatMessage::getContactUser)
                 .filter(Objects::nonNull).map(AppUser::getId).distinct().toList());
@@ -1819,7 +1831,7 @@ public class ChatService {
             boolean hidden = retracted && !moderator;
             UUID authorId = message.getAuthor() == null ? null : message.getAuthor().getId();
             return mapper.toMessage(message, hidden ? null : crypto.openText(message.getStoredBody()),
-                    authorId == null ? null : photos.get(authorId), retracted,
+                    authorName(message), authorId == null ? null : photos.get(authorId), retracted,
                     hidden ? List.of() : files.getOrDefault(message.getId(), List.of()),
                     hidden ? List.of() : mentionsOf.getOrDefault(message.getId(), List.of()),
                     !retracted && mentioningMe.contains(message.getId()),
@@ -1829,8 +1841,15 @@ public class ChatService {
                     hidden || message.getContactUser() == null ? null : mapper.toPerson(message.getContactUser(),
                             contactPhotos.get(message.getContactUser().getId())),
                     starred.contains(message.getId()), hidden ? null : polls.get(message.getId()),
-                    editableUntil(message, me));
+                    editableUntil(message, me), notices.get(message.getId()));
         }).toList();
+    }
+
+    private static String authorName(ChatMessage message) {
+        if (message.getAuthor() != null) {
+            return message.getAuthor().getDisplayName();
+        }
+        return message.getConversation().getKind() == ChatKind.SYSTEM ? ChatConversation.SYSTEM_NAME : null;
     }
 
     /**

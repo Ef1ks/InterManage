@@ -27,6 +27,7 @@ import { LocalMedia, MessageMedia } from './images'
 import { requestJump } from './jump'
 import { plainText } from './markup'
 import { removeMessage, requestDraft, retryMessage, type OutboxEntry } from './outbox'
+import { NoticeCard } from './NoticeCard'
 import { PollCard } from './poll'
 import { ProfileTrigger } from './profile'
 import { useThreadActions } from './thread-context'
@@ -85,7 +86,7 @@ export const MessageBubble = memo(function MessageBubble(props: Props) {
       className={cn(
         'group/message flex items-start gap-1.5',
         mine ? 'justify-end' : 'justify-start',
-        startsRun && 'mt-2.5',
+        startsRun ? 'mt-2.5' : message.notice && 'mt-2',
       )}
       onDoubleClick={(event) => {
         // Dwuklik obok dymka to odpowiedź (jak w WhatsAppie); w dymku dwuklik zaznacza słowo.
@@ -126,7 +127,7 @@ export const MessageBubble = memo(function MessageBubble(props: Props) {
             </span>
           )}
         </div>
-        {hasMenu && !message.retracted && (
+        {hasMenu && !message.retracted && !message.notice && (
           <button
             type="button"
             aria-label="Zareaguj"
@@ -316,7 +317,9 @@ function Body({
             />
           )}
           <div className={cn('contents', hasMedia && !onPicture && 'block px-1.5 pt-1 pb-0.75')}>
-            {message.poll && !message.retracted ? (
+            {message.notice && !message.retracted ? (
+              <NoticeCard message={message} notice={message.notice} />
+            ) : message.poll && !message.retracted ? (
               <PollCard message={message} poll={message.poll} />
             ) : (
               message.body && (

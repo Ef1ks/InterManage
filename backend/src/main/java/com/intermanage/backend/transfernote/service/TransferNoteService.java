@@ -727,9 +727,6 @@ public class TransferNoteService {
             }
             String from = stores.findById(storeId).map(TransferLedger::label).orElse("Sklep");
             switch (note.getKind()) {
-                case ISSUE -> notices.send(note.getTargetStoreId(), TransferNotices.Audience.COUNTING, id,
-                        "MM do przeliczenia", from + " wysłał towar: " + number(note) + ", pozycji "
-                                + merged(counted(id)).size());
                 case REVERSAL -> {
                     TransferLedger.Movement movement = movement(storeId, note.getSourceNoteId(),
                             note.getSourceDocumentId());
@@ -738,12 +735,13 @@ public class TransferNoteService {
                         return;
                     }
                     boolean withdrawn = movement.summary().status() == TransferMovement.Status.WITHDRAWN;
-                    notices.send(note.getTargetStoreId(), withdrawn ? TransferNotices.Audience.COUNTING
+                    notices.inform(note.getTargetStoreId(), withdrawn ? TransferNotices.Audience.COUNTING
                             : TransferNotices.Audience.OFFICE, id, withdrawn ? "MM wycofana" : "MM poprawiona",
                             from + (withdrawn ? " wycofał " : " wprowadza poprawki do ")
                                     + TransferLedger.named(movement.summary().number()));
                 }
-                case RECEIPT -> notices.changed(note.getTargetStoreId());
+                // O nowej MM i różnicach pisze czat.
+                case ISSUE, RECEIPT -> notices.changed(note.getTargetStoreId());
             }
         });
     }
@@ -912,11 +910,6 @@ public class TransferNoteService {
             note.cancel(users.getReferenceById(userId));
             if (note.isRecount()) {
                 dispute(note, TransferDispute::reopen);
-            }
-            if (note.getKind() == TransferNoteKind.RECEIPT) {
-                notices.send(storeId, TransferNotices.Audience.COUNTING, id, "MM do ponownego przeliczenia",
-                        "Przeliczenie " + TransferLedger.named(note.getSourceNumber()) + " od " + note.getTargetName()
-                                + " zostało odrzucone na komputerze");
             }
             return told ? note.getTargetStoreId() : null;
         });

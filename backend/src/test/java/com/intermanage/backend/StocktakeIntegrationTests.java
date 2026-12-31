@@ -4,15 +4,22 @@ import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.hasItem;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.io.ByteArrayOutputStream;
+import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -24,10 +31,14 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+import com.intermanage.backend.ai.component.GeminiJsonClient;
 import com.intermanage.backend.auth.security.JwtService;
 import com.intermanage.backend.common.component.PdfFonts;
+import com.intermanage.backend.stocktake.component.AnomalyModel;
 import com.jayway.jsonpath.JsonPath;
 import com.lowagie.text.Document;
 import com.lowagie.text.PageSize;
@@ -54,6 +65,9 @@ class StocktakeIntegrationTests {
 
     @Autowired
     PdfFonts fonts;
+
+    @MockitoBean
+    AnomalyModel model;
 
     private Cookie owner;
     private String storeId;
@@ -150,6 +164,102 @@ class StocktakeIntegrationTests {
         mvc.perform(get(path()).cookie(owner)).andExpect(jsonPath("$[*].id", containsInAnyOrder(id)));
     }
 
+    /** Wydruk działu: raport powstaje sam, gdy wiadomo, kiedy była poprzednia inwentaryzacja, i tylko raz z tych danych. */
+    @Test
+    void departmentPrintGetsAnomalyReport() throws Exception {
+        when(model.available()).thenReturn(true);
+        when(model.describe(anyString())).thenReturn(new AnomalyModel.Answer(
+                List.of(new AnomalyModel.Finding("Testowa", true, List.of("J1", "J99"), "POMINIETY_PRZY_LICZENIU",
+                        "Brak J1 przy czterech artykułach.", "Cofnij protokół i popraw stan.")),
+                List.of(), "Zacznij od marki TESTOWA. Wycofaj dokument z systemu."));
+        String[][] rows = new String[4][];
+        for (int i = 0; i < rows.length; i++) {
+            rows[i] = row("000000000003" + i, "590000000003" + i, "ARTYKUL " + (char) ('A' + i) + " - TESTOWA", null,
+                    "0,000", "50,000", "-50,000", "-" + (150 + i) + ",000", null);
+        }
+        String id = upload("dzial.pdf", report(WHOLE_STORE, "22/06/2026 - 10:00:00", "-606,00", "01", rows));
+        String anomalies = "/api/stores/" + storeId + "/stocktake-anomalies/" + id;
+        mvc.perform(get(anomalies).cookie(owner)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.previousDate").isEmpty())
+                .andExpect(jsonPath("$.scopes", hasSize(1)))
+                .andExpect(jsonPath("$.scopes[0].regions").value("01"))
+                .andExpect(jsonPath("$.scopes[0].articleCount").value(4))
+                .andExpect(jsonPath("$.scopes[0].report").isEmpty());
+        send("{\"regions\":\"01\"}", post(anomalies + "/reports")).andExpect(status().isConflict());
+        send("{\"previousDate\":\"2026-06-22\"}", put(anomalies + "/previous-date"))
+                .andExpect(status().isBadRequest());
+        send("{\"previousDate\":\"2026-01-12\"}", put(anomalies + "/previous-date"))
+                .andExpect(status().isNoContent());
+
+        String report = anomalies + "/reports/" + finished(anomalies);
+        mvc.perform(get(report).cookie(owner))
+                .andExpect(jsonPath("$.content.summary").value("Zacznij od marki TESTOWA."))
+                .andExpect(jsonPath("$.content.value").value(-606))
+                .andExpect(jsonPath("$.content.shortBrands", hasSize(1)))
+                .andExpect(jsonPath("$.content.shortBrands[0].name").value("TESTOWA"))
+                .andExpect(jsonPath("$.content.shortBrands[0].type").value("NOT_COUNTED"))
+                .andExpect(jsonPath("$.content.shortBrands[0].what").value("Brak przy czterech artykułach."))
+                .andExpect(jsonPath("$.content.shortBrands[0].check").value(containsString("Policz ponownie")))
+                .andExpect(jsonPath("$.content.shortBrands[0].lines[0].itm8").value("0000000000033"))
+                .andExpect(jsonPath("$.content.shortBrands[0].lines[0].ean").value("5900000000033"));
+
+        // Ten sam wydruk drugi raz i kliknięcie bez zmian: nic nowego do policzenia.
+        upload("dzial.pdf", report(WHOLE_STORE, "22/06/2026 - 10:00:00", "-606,00", "01", rows));
+        send("{\"regions\":\"01\"}", post(anomalies + "/reports")).andExpect(status().isNoContent());
+        verify(model, times(1)).describe(anyString());
+
+        send("{\"key\":\"B:-:TESTOWA\",\"checked\":true}", post(anomalies + "/checks"))
+                .andExpect(status().isNoContent());
+        mvc.perform(get(report).cookie(owner)).andExpect(jsonPath("$.checks[0].key").value("B:-:TESTOWA"))
+                .andExpect(jsonPath("$.checks[0].checkedBy").isNotEmpty());
+        mvc.perform(get(report + "/pdf").cookie(owner)).andExpect(status().isOk());
+        send("{\"key\":\"B:-:TESTOWA\",\"checked\":false}", post(anomalies + "/checks"))
+                .andExpect(status().isNoContent());
+        mvc.perform(get(report).cookie(owner)).andExpect(jsonPath("$.checks", hasSize(0)));
+
+        // Wydruk innego działu z tą samą ramką „ITM8 0-9” nie kasuje różnic pierwszego.
+        rows[0] = row("0000000000041", "5900000000041", "KIELBASA - INNA", null, "1,000", "2,000", "-1,000", "-20,000", null);
+        upload("wedliny.pdf", report(WHOLE_STORE, "22/06/2026 - 12:00:00", "-20,00", "20", rows[0]));
+        mvc.perform(get(path() + "/" + id).cookie(owner)).andExpect(jsonPath("$.lineCount").value(5))
+                .andExpect(jsonPath("$.resolvedCount").value(0));
+        mvc.perform(get(anomalies).cookie(owner)).andExpect(jsonPath("$.scopes", hasSize(2)))
+                .andExpect(jsonPath("$.scopes[0].report.outdated").value(false));
+    }
+
+    @Test
+    void anomalyReportFailureCanBeRepeated() throws Exception {
+        when(model.available()).thenReturn(true);
+        when(model.describe(anyString())).thenThrow(new GeminiJsonClient.Unavailable("Model jest przeciążony"));
+        String id = upload("dzial.pdf", report(WHOLE_STORE, "22/06/2026 - 10:00:00", "-3,00", "01",
+                row("0000000000021", "5900000000021", "SOK 1L - TYMBARK", null, "1,000", "2,000", "-1,000", "-3,000", null)));
+        String anomalies = "/api/stores/" + storeId + "/stocktake-anomalies/" + id;
+        send("{\"previousDate\":\"2026-01-12\"}", put(anomalies + "/previous-date"))
+                .andExpect(status().isNoContent());
+        finished(anomalies);
+        mvc.perform(get(anomalies).cookie(owner)).andExpect(jsonPath("$.scopes[0].report.status").value("FAILED"))
+                .andExpect(jsonPath("$.scopes[0].report.error").value(containsString("przeciążony")));
+        doReturn(new AnomalyModel.Answer(List.of(), List.of(), "")).when(model).describe(anyString());
+        send("{\"regions\":\"01\"}", post(anomalies + "/reports")).andExpect(status().isNoContent());
+        finished(anomalies);
+        mvc.perform(get(anomalies).cookie(owner)).andExpect(jsonPath("$.scopes[0].report.status").value("DONE"));
+    }
+
+    /** Czeka, aż raport pierwszego działu przestanie się liczyć, i podaje jego id. */
+    private String finished(String anomalies) throws Exception {
+        for (int i = 0; i < 100; i++) {
+            String json = mvc.perform(get(anomalies).cookie(owner)).andReturn().getResponse().getContentAsString();
+            if (!"RUNNING".equals(JsonPath.read(json, "$.scopes[0].report.status"))) {
+                return JsonPath.read(json, "$.scopes[0].report.id");
+            }
+            Thread.sleep(100);
+        }
+        throw new AssertionError("Raport nie powstał");
+    }
+
+    private ResultActions send(String json, MockHttpServletRequestBuilder request) throws Exception {
+        return mvc.perform(request.cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(json));
+    }
+
     private String upload(String name, byte[] content) throws Exception {
         String json = send(name, content).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
         return JsonPath.read(json, "$.stocktakeId");
@@ -167,6 +277,12 @@ class StocktakeIntegrationTests {
 
     /** PDF w układzie raportu: każda komórka to osobny napis, na końcu stopka z liczbą linii i wyceny z sumą. */
     private byte[] report(String selection, String generated, String sum, String[]... rows) throws Exception {
+        return report(selection, generated, sum, null, rows);
+    }
+
+    /** {@code region}: rejon w tabeli wyceny na końcu wydruku, jak w wydruku działu. */
+    private byte[] report(String selection, String generated, String sum, String region, String[]... rows)
+            throws Exception {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         Document document = new Document(PageSize.A4);
         PdfWriter writer = PdfWriter.getInstance(document, bytes);
@@ -197,6 +313,10 @@ class StocktakeIntegrationTests {
         text(canvas, font, 20, 817, "mar. " + generated + " Strona: 2 / 2");
         text(canvas, font, 22, 752, "Wycena w cenach zakupu");
         text(canvas, font, 304, 752, "Wycena w cenach sprzedaży");
+        if (region != null) {
+            text(canvas, font, 22, 700, region);
+            text(canvas, font, 40, 700, region + "_DZIAL");
+        }
         text(canvas, font, 22, 690, "SUMA");
         text(canvas, font, 129, 691, sum);
         text(canvas, font, 195, 691, "0,00");

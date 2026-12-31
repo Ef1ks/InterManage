@@ -1,6 +1,8 @@
 package com.intermanage.backend.importguide.service;
 
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -34,18 +36,26 @@ public class ImportCoverageService {
     public ImportCoverage coverage(UUID storeId) {
         List<DateRange> sales = new ArrayList<>();
         for (SalesImportRepository.CoveredPeriod period : salesImports.findCoveredPeriods(storeId)) {
-            // Dnia wygenerowania raportu sprzedaży nie zapisujemy (sklep jeszcze sprzedawał), więc raport obejmuje
-            // dni do poprzedniego (jak SalesImportService.firstIncompleteDay).
-            LocalDate generated = period.getReportGeneratedAt() != null
-                    ? period.getReportGeneratedAt().toLocalDate()
-                    : period.getImportedAt().atZone(StoreTime.ZONE).toLocalDate();
-            LocalDate to = period.getPeriodTo().isBefore(generated) ? period.getPeriodTo() : generated.minusDays(1);
-            sales.add(new DateRange(period.getPeriodFrom(), to));
+            sales.add(completeDays(period.getPeriodFrom(), period.getPeriodTo(), period.getReportGeneratedAt(),
+                    period.getImportedAt()));
         }
         List<DateRange> documents = documentImports.findCoveredPeriods(storeId).stream()
-                .map(period -> new DateRange(period.getPeriodFrom(), period.getPeriodTo()))
+                .map(period -> completeDays(period.getPeriodFrom(), period.getPeriodTo(),
+                        period.getReportGeneratedAt(), period.getImportedAt()))
                 .toList();
         return new ImportCoverage(merge(sales), merge(documents));
+    }
+
+    /**
+     * Dni, które raport objął w całości: najdalej do dnia przed wygenerowaniem. W dniu wydruku sklep jeszcze
+     * sprzedaje i wystawia dokumenty, a raport dokumentów ma okres aż do jutra (23.12.2026 raport z 9:37 z okresem
+     * do 24.12 ukrył popołudniowe dokumenty, bo kolejny powstał dopiero po świętach). Raport tylko z dnia wydruku
+     * daje pusty okres, który {@link #merge} pomija.
+     */
+    public static DateRange completeDays(LocalDate from, LocalDate to, LocalDateTime generatedAt, Instant importedAt) {
+        LocalDate generated = generatedAt != null ? generatedAt.toLocalDate()
+                : importedAt.atZone(StoreTime.ZONE).toLocalDate();
+        return new DateRange(from, to.isBefore(generated) ? to : generated.minusDays(1));
     }
 
     /** Okresy połączone w rozłączne, od najstarszego; stykające się dzień po dniu stają się jednym. */
