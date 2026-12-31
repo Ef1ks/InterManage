@@ -2,7 +2,7 @@ import { router, type Href } from 'expo-router'
 
 import type { StoreSummary } from './types'
 
-/** Ekrany, na których załatwia się sprawy z rozmowy „Intermanage”; każdy pokazuje wybrany sklep. */
+/** Ekrany, na których załatwia się sprawy z rozmowy „Retilo”; każdy pokazuje wybrany sklep. */
 const MATTER_SCREENS = ['/delivery-intake', '/transfers', '/transfer-count'] as const
 /** MM na stronie (`page` sprawy): `mm` = zrobiona w aplikacji, `dokument` = z Mercalys. */
 const TRANSFER_PAGE = /^\/zakupy\/mm\/(mm|dokument)\/([0-9a-f-]{36})$/

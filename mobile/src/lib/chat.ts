@@ -55,7 +55,7 @@ function replaceMessage(queryClient: QueryClient, message: ChatMessage) {
   })
 }
 
-/** „Oznacz jako zrobione” przy sprawie z rozmowy „Intermanage” i cofnięcie. */
+/** „Oznacz jako zrobione” przy sprawie z rozmowy „Retilo” i cofnięcie. */
 export function useFinishNotice() {
   const queryClient = useQueryClient()
   return useMutation({

@@ -96,7 +96,7 @@ public class PeriodSummaryPdf {
                     + (printedBy != null ? " · " + printedBy : "");
             writer.setPageEvent(new PdfPageFooter(font(regular, 7, MUTED), footer));
             document.addTitle("Podsumowanie sprzedaży i strat " + period(summary));
-            document.addCreator("Intermanage");
+            document.addCreator("Retilo");
             document.open();
             for (PdfPTable part : fit(summary, yearAgo)) {
                 document.add(part);

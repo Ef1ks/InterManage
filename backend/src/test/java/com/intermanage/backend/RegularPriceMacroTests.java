@@ -68,6 +68,26 @@ class RegularPriceMacroTests {
                 "WEBKEY|Mercalys|txmZ20_PdvPrixVente_TxtBox|^a8,99{Tab}");
     }
 
+    /** 31.12.2026: Mercalys zapisał cenę bez „Utworzyć zapis ?”, a makro stało na czekaniu na to pytanie. */
+    @Test
+    void goesBackWhenTariffSavedWithoutQuestion() {
+        String macro = RegularPriceMacro.build(List.of(new RegularPriceMacro.Item("2482860000000", "0000099002565",
+                new BigDecimal("18.99"), "6", true)), LocalDate.of(2026, 12, 31));
+
+        assertThat(macro).contains(String.join("\r\n",
+                "IFDIALOG|Les Mousquetaires|Utworzy;zachowa|Oui|BEZ_PYTANIA|0",
+                "WEBIFSEEN|ahk_id 1|brak|TARYFA_ZAPISANA|0",
+                "LABEL|BEZ_PYTANIA",
+                "WEBIFVALUE|Mercalys|txdZ3_DateDebut_TxtBox|^$|PYTANIE_POZNIEJ|3000",
+                "WEBIFSEEN|ahk_id 1|brak|TARYFA_ZAPISANA|0",
+                "LABEL|PYTANIE_POZNIEJ",
+                "WEBWAIT|Les Mousquetaires|Oui|Utworzy;zachowa|30000",
+                "WEBCLICK|Les Mousquetaires|Oui",
+                "LABEL|TARYFA_ZAPISANA",
+                "SLEEP|1500",
+                "WEBCLICK|Mercalys|btnB1_Retour_LnkBouton"));
+    }
+
     @Test
     void markdownSetsPromoPeriodPrintsLabelsAndSendsPricesToTills() {
         String macro = RegularPriceMacro.markdown("5900000000017", "0000011111111", new BigDecimal("3.49"),

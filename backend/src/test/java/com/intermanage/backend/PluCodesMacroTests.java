@@ -33,6 +33,17 @@ class PluCodesMacroTests {
                 .doesNotContain("2400001000005");
     }
 
+    /** 31.12.2026: strona wczytana po kliknięciu menu przeniosła kursor i kod wpadł w pole ITM8. */
+    @Test
+    void waitsForEmptyCardBeforeTypingEan() {
+        String macro = PluCodesMacro.build(List.of(new PluCodesMacro.Item("2405930000000", null)),
+                new PluCodesMacro.Settings("1", "83", "2", null, false));
+
+        assertThat(macro).containsSubsequence("WEBCLICK|Mercalys|mnTv_ARTICLE_ar-e001_FicheArticle\r\nSLEEP|1500",
+                "WEBVALUE|Mercalys|txtZ6_Libelle_TxtBox|^\\s*$|",
+                "WEBKEY|Mercalys|txtZ4_CodeEAN_TxtBox|^a2405930000000{Enter}");
+    }
+
     /** Wyrób na sztuki: typ PLU 1, a jednostki karty i kodu zostają, jak wczytał je plik. */
     @Test
     void pieceArticleKeepsItsUnit() {

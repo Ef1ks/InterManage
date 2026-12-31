@@ -82,7 +82,7 @@ public class TopSalesPdf {
                     + (printedBy != null ? " · " + printedBy : "");
             writer.setPageEvent(new PdfPageFooter(font(regular, 7, MUTED), footer));
             document.addTitle("Topy sprzedażowe");
-            document.addCreator("Intermanage");
+            document.addCreator("Retilo");
             document.open();
             document.add(header(report, ranked, groups, filters));
             for (Group group : groups) {

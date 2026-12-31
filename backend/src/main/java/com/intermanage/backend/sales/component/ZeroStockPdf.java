@@ -86,7 +86,7 @@ public class ZeroStockPdf {
                     + (printedBy != null ? " · " + printedBy : "");
             writer.setPageEvent(new PdfPageFooter(font(regular, 7, MUTED), footer));
             document.addTitle(TITLES.get(orders));
-            document.addCreator("Intermanage");
+            document.addCreator("Retilo");
             document.open();
             for (int i = 0; i < parts.size(); i++) {
                 if (i > 0) {

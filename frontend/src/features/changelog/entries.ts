@@ -35,16 +35,28 @@ export const CHANGELOG: Release[] = [
     title: 'Anomalie inwentaryzacji i sprawy na czacie',
     changes: [
       {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Czat',
+        text: 'Rozmowa ze sprawami do załatwienia i powiadomienia z niej są podpisane „Retilo” zamiast „Intermanage”. Nowa nazwa jest też w pozostałych komunikatach aplikacji.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja mobilna',
+        topic: 'Powiadomienia',
+        text: 'Rozmowa ze sprawami do załatwienia nazywa się teraz „Retilo” zamiast „Intermanage”.',
+      },
+      {
         kind: 'added',
         area: 'Aplikacja',
         topic: 'Czat',
-        text: 'Rozmowa „Intermanage”: aplikacja sama pisze do Ciebie, gdy coś czeka na załatwienie, a „Otwórz” prowadzi od razu do tej sprawy we właściwym sklepie. Pisze o dostawie do wprowadzenia ręcznie i takiej, która stanęła, o zatrzymanym makrze, o każdej nowej MM, różnicy i MM bez sklepu, o nowej gazetce oraz o liście, inwentaryzacji i zamówieniu z kolektora. Gdy ktoś załatwi sprawę, wiadomość pokazuje kto i kiedy. W nocy aplikacja nie pisze, a po dobie przypomina raz.',
+        text: 'Rozmowa „Retilo”: aplikacja sama pisze do Ciebie, gdy coś czeka na załatwienie, a „Otwórz” prowadzi od razu do tej sprawy we właściwym sklepie. Pisze o dostawie do wprowadzenia ręcznie i takiej, która stanęła, o zatrzymanym makrze, o każdej nowej MM, różnicy i MM bez sklepu, o nowej gazetce oraz o liście, inwentaryzacji i zamówieniu z kolektora. Gdy ktoś załatwi sprawę, wiadomość pokazuje kto i kiedy. W nocy aplikacja nie pisze, a po dobie przypomina raz.',
       },
       {
         kind: 'added',
         area: 'Aplikacja mobilna',
         topic: 'Czat',
-        text: 'Rozmowa „Intermanage” ze sprawami do załatwienia. Powiadomienie o nowej MM otwiera od razu jej towar do przeliczenia, a gdy sprawę załatwia się na komputerze, wiadomość to mówi.',
+        text: 'Rozmowa „Retilo” ze sprawami do załatwienia. Powiadomienie o nowej MM otwiera od razu jej towar do przeliczenia, a gdy sprawę załatwia się na komputerze, wiadomość to mówi.',
       },
       {
         kind: 'changed',
@@ -91,8 +103,32 @@ export const CHANGELOG: Release[] = [
       {
         kind: 'fixed',
         area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Przy towarze znalezionym w innym sklepie asystent nie pokazuje już karty przypadkowego naszego artykułu, który ma ten sam lokalny numer ITM8.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Kody PLU',
+        text: 'Makra kodów PLU, kaucji i uzupełniania ITM8 czekają na pustą kartę artykułu, zanim zaczną pisać. Wcześniej kod EAN potrafił trafić w pole ITM8 i makro się zatrzymywało.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Zmiana ceny',
+        text: 'Makro zmiany ceny i przeceny idzie dalej także wtedy, gdy Mercalys zapisze cenę bez pytania „Utworzyć zapis ?”. Wcześniej stało po Zatwierdź, choć cena była już zapisana.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
         topic: 'Ustaw promocje',
         text: 'Gdy artykuł ma już promocję z tego samego dnia w innej operacji, makro samo potwierdza oba pytania Mercalys, o zakup i o sprzedaż, i nowa promocja zastępuje starą. Wcześniej zatrzymywało się na drugim pytaniu.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Ustaw promocje',
+        text: 'Przy wolnym Mercalysie makro promocji czeka po zapisie artykułu, aż ekran się odświeży, i dopiero wtedy wpisuje następny kod. Wcześniej wpis przepadał i makro się zatrzymywało. Dotyczy też promocji z kolektora i asystenta.',
       },
       {
         kind: 'fixed',

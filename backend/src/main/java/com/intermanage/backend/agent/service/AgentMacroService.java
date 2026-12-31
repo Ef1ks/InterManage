@@ -114,7 +114,7 @@ public class AgentMacroService {
     /** Tyle wstecz i tyle makr pokazuje lista ostatnich makr sklepu. */
     private static final Duration RECENT = Duration.ofHours(12);
     private static final int RECENT_LIMIT = 15;
-    private static final String SERVER_REQUEST = "Intermanage, po aktualizacji danych";
+    private static final String SERVER_REQUEST = "Retilo, po aktualizacji danych";
     /** Po „Anuluj” na wszystkich komputerach zlecenie z kolejki wraca do nich dopiero po tym czasie. */
     public static final Duration DECLINED_RETRY = Duration.ofMinutes(10);
     /** Tyle wyniku makra idzie w powiadomieniu na żywo; całość jest przy makrze. */

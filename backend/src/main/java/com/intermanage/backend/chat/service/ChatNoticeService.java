@@ -35,7 +35,7 @@ import com.intermanage.backend.push.service.PushService;
 import com.intermanage.backend.store.entity.Store;
 
 /**
- * Wiadomości od aplikacji w rozmowie „Intermanage”: każdy odbiorca dostaje swoją, z odnośnikami do spraw. Treść jest też
+ * Wiadomości od aplikacji w rozmowie „Retilo”: każdy odbiorca dostaje swoją, z odnośnikami do spraw. Treść jest też
  * zwykłym tekstem, więc widać ją w podglądzie rozmowy, powiadomieniu i starszej aplikacji mobilnej. O czym i kiedy
  * pisać, decyduje {@code notice.service.NoticeService}.
  */
@@ -84,7 +84,7 @@ public class ChatNoticeService {
         }
     }
 
-    /** Osobna wiadomość dla każdego odbiorcy, w jego rozmowie „Intermanage”. */
+    /** Osobna wiadomość dla każdego odbiorcy, w jego rozmowie „Retilo”. */
     @Transactional
     public void send(Store store, ChatNoticeKind kind, Collection<UUID> userIds, String headline, List<Item> items) {
         for (AppUser user : users.findAllById(Set.copyOf(userIds))) {

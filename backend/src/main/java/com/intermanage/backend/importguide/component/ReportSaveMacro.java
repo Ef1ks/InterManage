@@ -146,7 +146,7 @@ public final class ReportSaveMacro {
         String version = playerVersion(ready);
         List<String> lines = new ArrayList<>();
         List<SavedFile> files = new ArrayList<>();
-        lines.add("# Intermanage: zapis raportów z Mercalys do folderów importu (odtwarzacz od wersji " + version + ")");
+        lines.add("# Retilo: zapis raportów z Mercalys do folderów importu (odtwarzacz od wersji " + version + ")");
         int laneCount = Math.max(1, Math.min(MAX_LANES, lanes));
         if (laneCount > 1) {
             lines.add("#LANES|" + laneCount);
@@ -246,7 +246,7 @@ public final class ReportSaveMacro {
         // Wczorajsze wiersze pomija import po nazwie pliku (isTodaySales).
         Period period = new Period(today.minusDays(1), today);
         List<String> lines = new ArrayList<>(List.of(
-                "# Intermanage: sprzedaż za dziś z Mercalys (odtwarzacz od wersji "
+                "# Retilo: sprzedaż za dziś z Mercalys (odtwarzacz od wersji "
                         + playerVersion(List.of(ImportReportKind.SALES)) + ")",
                 OPEN_LINE, "#PART|" + PART_ATTEMPTS + "|Sprzedaż za dziś"));
         lines.addAll(openSteps(ImportReportKind.SALES, settings, period, "pusty-dzis", false, today));

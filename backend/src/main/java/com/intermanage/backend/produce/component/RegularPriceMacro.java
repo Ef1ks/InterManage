@@ -58,6 +58,11 @@ public final class RegularPriceMacro {
     private static final String APPROVE = "btnB4_Valider_LnkBouton";
     /** Tak przy „Utworzyć zapis ?” i przy pytaniu o zachowanie wpisu, gdy taryfa z tą datą już jest. */
     private static final String CONFIRM_TEXT = "Utworzy;zachowa";
+    /** Najdłuższe czekanie na wyczyszczony formularz, gdy Mercalys zapisuje bez pytania. */
+    private static final int SAVED_MS = 3000;
+    private static final String NO_QUESTION = "BEZ_PYTANIA";
+    private static final String LATE_QUESTION = "PYTANIE_POZNIEJ";
+    private static final String SAVED = "TARYFA_ZAPISANA";
     private static final String BACK = "btnB1_Retour_LnkBouton";
     private static final String RESET = "btnB2_RAZ_LnkBouton";
     /** Sprzedaż ze stratą i inna stawka promocyjna tego dnia: oba pytania z Tak, jak w makrze z przeglądarki. */
@@ -188,8 +193,7 @@ public final class RegularPriceMacro {
                 out.add("SLEEP|" + AFTER_VAT_MS);
                 // Drugi raz tylko, gdy strona przeładowała się jeszcze później.
                 out.add(web("WEBIFVALUE", VAT_FIELD, "^0*" + vatCode + "$", VAT_LOST, AFTER_VAT_MS));
-                // Bezwarunkowy przeskok: okna o takim numerze nigdy nie ma.
-                out.add("WEBIFSEEN|ahk_id 1|brak|" + VAT_READY + "|0");
+                out.add(jump(VAT_READY));
                 out.add("LABEL|" + VAT_LOST);
                 out.add(web("WEBKEY", VAT_FIELD, "^a" + vatCode + "{Tab}"));
                 out.add("SLEEP|" + AFTER_VAT_MS);
@@ -214,13 +218,27 @@ public final class RegularPriceMacro {
         out.add(web("WEBCLICK", APPROVE));
         out.add("WEBDIALOG|" + DIALOG + "|" + OPTIONAL_QUESTIONS + "|Oui|" + OPTIONAL_DIALOG_MS);
         out.add("WEBDIALOG|" + DIALOG + "|" + OPTIONAL_QUESTIONS + "|Oui|" + OPTIONAL_DIALOG_MS);
+        // Czasem Mercalys zapisuje taryfę bez „Utworzyć zapis ?” (31.12.2026): wiersz jest na liście, a data początku
+        // pusta. Pytania nie ma i formularz nadal wypełniony = wolny Mercalys, więc zwykłe czekanie na pytanie.
+        out.add("IFDIALOG|" + DIALOG + "|" + CONFIRM_TEXT + "|Oui|" + NO_QUESTION + "|0");
+        out.add(jump(SAVED));
+        out.add("LABEL|" + NO_QUESTION);
+        out.add(web("WEBIFVALUE", DATE_FROM, "^$", LATE_QUESTION, SAVED_MS));
+        out.add(jump(SAVED));
+        out.add("LABEL|" + LATE_QUESTION);
         out.add("WEBWAIT|" + DIALOG + "|Oui|" + CONFIRM_TEXT + "|" + PAGE_TIMEOUT_MS);
         out.add("WEBCLICK|" + DIALOG + "|Oui");
+        out.add("LABEL|" + SAVED);
         out.add("SLEEP|" + AFTER_CONFIRM_MS);
         out.add(web("WEBCLICK", BACK));
         out.add(web("WEBWAIT", RESET, "", PAGE_TIMEOUT_MS));
         out.add(web("WEBCLICK", RESET));
         out.add(web("WEBVALUE", EAN_FIELD, "^$", PAGE_TIMEOUT_MS));
+    }
+
+    /** Bezwarunkowy przeskok: okna o takim numerze nigdy nie ma. */
+    private static String jump(String label) {
+        return "WEBIFSEEN|ahk_id 1|brak|" + label + "|0";
     }
 
     /** Mercalys przyjmuje daty jako DDMMRR. */

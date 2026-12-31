@@ -35,7 +35,7 @@ import com.intermanage.backend.transfernote.repository.TransferReminderRepositor
 
 /**
  * Przypomnienia o MM, które czekają za długo: po dobie osobom, które mają coś zrobić, a po dwóch dobach kierownikom obu
- * sklepów, w rozmowie „Intermanage” na czacie. Każde idzie raz, a kilka MM jednego sklepu łączy się w jedną wiadomość.
+ * sklepów, w rozmowie „Retilo” na czacie. Każde idzie raz, a kilka MM jednego sklepu łączy się w jedną wiadomość.
  * Niczego nie blokują. MM bez pary
  * (przyjęcie bez wydania, dokument bez wskazanego sklepu) przypominają się kierownikom co tydzień, aż ktoś je zamknie.
  */

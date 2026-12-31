@@ -89,7 +89,7 @@ public class SlowMovingPdf {
                     + (printedBy != null ? " · " + printedBy : "");
             writer.setPageEvent(new PdfPageFooter(font(regular, 7, MUTED), footer));
             document.addTitle("Niesprzedające się artykuły");
-            document.addCreator("Intermanage");
+            document.addCreator("Retilo");
             document.open();
             document.add(header(report, filters));
             document.add(report.deliveries().isEmpty() ? articlesTable(report, writer.getDirectContent())

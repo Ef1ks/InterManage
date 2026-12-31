@@ -86,7 +86,7 @@ public class CounterReportPdf {
                     + (printedBy != null ? " · " + printedBy : "");
             writer.setPageEvent(new PdfPageFooter(font(regular, 7, MUTED), footer));
             document.addTitle("Raport lady " + period(report));
-            document.addCreator("Intermanage");
+            document.addCreator("Retilo");
             document.open();
             document.add(locked(header(report, basis)));
             String warning = warning(report);

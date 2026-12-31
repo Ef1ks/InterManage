@@ -1134,6 +1134,33 @@ class AssistantIntegrationTests {
         assertThat(toolResponse(contents, 2, 3).path("error").asString()).contains("Nie ma innego sklepu");
     }
 
+    /** 31.12.2026: numer lokalny łopatki z innego sklepu otworzył u nas kartę świeczki. */
+    @Test
+    void localNumberOfOtherStoreDoesNotOpenOurArticle() throws Exception {
+        String other = createStore();
+        String name = "LOPATKA" + ThreadLocalRandom.current().nextInt(100_000, 999_999);
+        addProduct(other, "0000099000324", "2405930000000", name + " B/K LS");
+        addProduct(storeId, "0000099000324", "5905548949079", "SWIECZKA CYFERKA KONTUR 9");
+        when(model.generate(any())).thenReturn(
+                response("""
+                        {"role":"model","parts":[
+                          {"functionCall":{"name":"find_in_other_stores","args":{"query":"%s"}}},
+                          {"functionCall":{"name":"article_details","args":{"itm8":"0000099000324"}}},
+                          {"functionCall":{"name":"find_articles","args":{"query":"99000324"}}},
+                          {"functionCall":{"name":"article_details","args":{"itm8":"99000324"}}}]}"""
+                        .formatted(name)),
+                response("""
+                        {"role":"model","parts":[{"text":"Nie mamy łopatki."}]}"""));
+        mvc.perform(post(url("/ask")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"załóż łopatkę\"}"))
+                .andExpect(status().isOk());
+
+        JsonNode contents = lastContents();
+        assertThat(toolResponse(contents, 2, 1).path("error").asString()).contains("numer lokalny");
+        // Po znalezieniu w naszej kartotece (z nazwą) numer jest już nasz.
+        assertThat(toolResponse(contents, 2, 3).path("result").path("name").asString()).startsWith("SWIECZKA");
+    }
+
     /**
      * Towaru nie ma wcale: model pokazuje propozycję kartoteki (znany kod i kod wagi odrzuca), formularz wypełnia się
      * z innego sklepu osoby, a założona kartoteka widać przy propozycji po powrocie do rozmowy.

@@ -43,7 +43,7 @@ import com.jayway.jsonpath.JsonPath;
 import jakarta.servlet.http.Cookie;
 
 /**
- * Rozmowa „Intermanage”: aplikacja pisze do osób z uprawnieniem o sprawach do załatwienia, łączy sprawy jednego rodzaju,
+ * Rozmowa „Retilo”: aplikacja pisze do osób z uprawnieniem o sprawach do załatwienia, łączy sprawy jednego rodzaju,
  * nie pisze w nocy, przypomina raz po dobie i sama oznacza to, co ktoś załatwił.
  */
 @SpringBootTest(properties = {
@@ -97,7 +97,7 @@ class ChatNoticeIntegrationTests {
         run(2);
 
         String thread = thread(anna);
-        assertThat((String) JsonPath.read(thread, "$.messages[0].authorName")).isEqualTo("Intermanage");
+        assertThat((String) JsonPath.read(thread, "$.messages[0].authorName")).isEqualTo("Retilo");
         assertThat((String) JsonPath.read(thread, "$.messages[0].notice.title"))
                 .isEqualTo("2 dostawy do wprowadzenia ręcznie");
         assertThat((List<String>) JsonPath.read(thread, "$.messages[0].notice.items[*].label"))
@@ -249,7 +249,7 @@ class ChatNoticeIntegrationTests {
         return jdbc.queryForObject("select id::text from users where username = 'wlasciciel'", String.class);
     }
 
-    /** Wiadomości „Intermanage” o tym sklepie u danej osoby. */
+    /** Wiadomości „Retilo” o tym sklepie u danej osoby. */
     private int received(String userId) {
         return jdbc.queryForObject("""
                 select count(*) from chat_notice_messages n join chat_messages m on m.id = n.message_id

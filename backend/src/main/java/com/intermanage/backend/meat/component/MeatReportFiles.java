@@ -114,7 +114,7 @@ public class MeatReportFiles {
                     + (printedBy != null ? " · " + printedBy : "");
             writer.setPageEvent(new PdfPageFooter(font(regular, 7, MUTED), footer));
             document.addTitle("Zakup mięsa – porównanie cen");
-            document.addCreator("Intermanage");
+            document.addCreator("Retilo");
             document.open();
             Paragraph header = new Paragraph();
             header.setSpacingAfter(6);

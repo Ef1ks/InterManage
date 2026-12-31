@@ -117,7 +117,7 @@ type Incoming = {
   preview: string
   mentioned: boolean
   replyToMe: boolean
-  /** Sprawa z rozmowy „Intermanage”: adres, na którym się ją załatwia. */
+  /** Sprawa z rozmowy „Retilo”: adres, na którym się ją załatwia. */
   url: string | undefined
 }
 

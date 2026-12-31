@@ -95,7 +95,7 @@ internal sealed class DataUpdate
             if (config == null || api == null)
             {
                 Log.Warn("Aktualizacja danych: brak połączenia z serwerem");
-                if (force) ShowInfo("Brak połączenia z serwerem Intermanage.");
+                if (force) ShowInfo("Brak połączenia z serwerem Retilo.");
                 return false;
             }
             var watches = config.Watches

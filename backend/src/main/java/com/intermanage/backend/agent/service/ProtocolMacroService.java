@@ -75,7 +75,7 @@ public class ProtocolMacroService {
             String suffix) {
         ProtocolMacro.File file = ProtocolMacro.file(fileName);
         if (file == null) {
-            throw ApiException.badRequest("To nie jest plik protokołu z Intermanage: " + fileName);
+            throw ApiException.badRequest("To nie jest plik protokołu z Retilo: " + fileName);
         }
         if (copies < 0 || copies > ProtocolMacro.MAX_COPIES) {
             throw ApiException.badRequest("Liczba kopii od 0 do " + ProtocolMacro.MAX_COPIES);

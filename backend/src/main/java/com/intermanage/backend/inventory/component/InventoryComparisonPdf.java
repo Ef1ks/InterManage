@@ -76,7 +76,7 @@ public class InventoryComparisonPdf {
             writer.setPageEvent(new PdfPageFooter(font(regular, 7, MUTED), title + " · sklep " + sheet.store()
                     + " · wydruk " + DATE_TIME.format(ZonedDateTime.now(StoreTime.ZONE)) + " · " + sheet.printedBy()));
             document.addTitle(title);
-            document.addCreator("Intermanage");
+            document.addCreator("Retilo");
             document.open();
             document.add(header(title, sheet));
             document.add(table(sheet, writer.getDirectContent()));

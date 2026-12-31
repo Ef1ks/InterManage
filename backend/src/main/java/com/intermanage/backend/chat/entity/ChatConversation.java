@@ -24,7 +24,7 @@ import jakarta.persistence.Table;
 public class ChatConversation {
 
     /** Nazwa rozmowy {@link ChatKind#SYSTEM} i autor jej wiadomości (nie ma konta). */
-    public static final String SYSTEM_NAME = "Intermanage";
+    public static final String SYSTEM_NAME = "Retilo";
 
     @Id
     @UuidGenerator(style = UuidGenerator.Style.VERSION_7)
@@ -86,7 +86,7 @@ public class ChatConversation {
         return new ChatConversation(ChatKind.DIRECT, null, null, directKey(first, second), createdBy);
     }
 
-    /** Rozmowa „Intermanage” tego konta; członkiem jest tylko ono. */
+    /** Rozmowa „Retilo” tego konta; członkiem jest tylko ono. */
     public static ChatConversation system(UUID userId) {
         return new ChatConversation(ChatKind.SYSTEM, null, SYSTEM_NAME, systemKey(userId), null);
     }

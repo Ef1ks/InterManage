@@ -75,7 +75,7 @@ public class TransferNotePdf {
             writer.setPageEvent(new PdfPageFooter(font(regular, 7.5f), print.number() + " · wydruk "
                     + DATE_TIME.format(ZonedDateTime.now(StoreTime.ZONE))));
             document.addTitle(print.number());
-            document.addCreator("Intermanage");
+            document.addCreator("Retilo");
             document.open();
             Paragraph title = new Paragraph(print.title(), font(bold, 17));
             title.setSpacingAfter(4);

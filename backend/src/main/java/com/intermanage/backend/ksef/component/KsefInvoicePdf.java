@@ -148,7 +148,7 @@ public class KsefInvoicePdf {
                     invoice.kind() + " " + Objects.toString(invoice.number(), "") + " · KSeF " + ksefNumber));
             document.addTitle(invoice.kind() + " " + Objects.toString(invoice.number(), ksefNumber));
             document.addSubject("Faktura z KSeF " + ksefNumber);
-            document.addCreator("Intermanage");
+            document.addCreator("Retilo");
             document.open();
 
             String qr = invoice.issueDate() != null ? verificationUrl(xml, sellerNip, invoice.issueDate()) : null;
