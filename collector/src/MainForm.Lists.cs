@@ -344,7 +344,7 @@ namespace Intermanage.Collector
                 return;
             }
             if (!Dialog.Ask("Promocje", "Wysłać jeszcze raz wszystkie promocje (" + promos.Count + " art.)? "
-                + "Na podstawce zapytam, czy ustawić je w Mercalys.", false))
+                + "Na podstawce zapytam, czy ustawić je w Mercalys, a na Wi-Fi użyj Wykonaj.", false))
             {
                 FocusInput();
                 return;
@@ -409,12 +409,12 @@ namespace Intermanage.Collector
             }
             if (list.Waiting.Length > 0)
             {
-                Dialog.Info("Lista „" + list.Title + "” czeka już na wysłanie. Postaw kolektor na podstawce.", "Listy");
+                Dialog.Info("Lista „" + list.Title + "” czeka już na wysłanie. Pójdzie sama na podstawce albo na Wi-Fi.", "Listy");
                 FocusInput();
                 return;
             }
             if (!Dialog.Ask("Listy", "Wysłać jeszcze raz całą listę „" + list.Title + "” (" + list.Count + " poz.)? "
-                + "Na podstawce zapytam o wysyłkę, a w retilo pojawi się jako nowa lista.", false))
+                + "Na podstawce zapytam o wysyłkę, a na Wi-Fi użyj Wykonaj. W retilo pojawi się jako nowa lista.", false))
             {
                 FocusInput();
                 return;
@@ -553,9 +553,9 @@ namespace Intermanage.Collector
                 RefreshMode();
             }
             bool onCradle = Native.OnCradle;
-            if (!onCradle && wasOnCradle)
+            if (onCradle != wasOnCradle)
             {
-                // Po zdjęciu z podstawki „Nie teraz” przestaje obowiązywać.
+                // Po zdjęciu z podstawki i po postawieniu na niej „Nie teraz” (także z Wi-Fi) przestaje obowiązywać.
                 declinedProtocol = false;
                 declinedPromo = false;
             }
@@ -603,29 +603,138 @@ namespace Intermanage.Collector
             }
             else if (onCradle && !declinedProtocol && unsent.Count > 0)
             {
-                askedLists = unsent;
-                bool resend = unsent.Exists(delegate(ProtocolStore list)
-                {
-                    return list.SentAt != DateTime.MinValue && !list.NothingSent;
-                });
-                ShowAsk(AskFor.SendProtocol, unsent.Count == 1 ? "Wysłać listę „" + unsent[0].Title + "”?"
-                    : "Wysłać listy (" + unsent.Count + ")?", Titles(unsent)
-                    + (resend ? " Z wysłanych wcześniej pójdą same zmiany." : "") + " Listy zostają na kolektorze.",
-                    new string[] { unsent.Count == 1 ? "Wyślij do retilo" : "Wyślij wszystkie (" + unsent.Count + ")",
-                        "Wyślij i zrób…", "Nie teraz" },
-                    new string[] { "każda osobno, resztę zrobisz w retilo",
-                        (resend ? "z samych zmian: " : "") + "protokół, zamówienie, inwentaryzacja",
-                        "zapytam po ponownym włożeniu" });
+                AskSend(unsent);
             }
             else if (onCradle && !declinedPromo && promos.Unsent && promos.Waiting.Length == 0)
             {
-                ShowAsk(AskFor.SendPromo, "Wysłać promocje?", promos.Count + " art., od "
-                    + (promos.Start == DateTime.MinValue ? "dziś" : Theme.Day(promos.Start))
-                    + (promos.SentAt == DateTime.MinValue || promos.NothingSent ? ", cała lista."
-                        : ". Pójdą same zmiany od ostatniej wysyłki."),
-                    new string[] { "Wyślij i ustaw w Mercalys", "Tylko wyślij", "Nie teraz" },
-                    new string[] { "komputer sklepu, potem cenówki", "wstawisz je w Ustaw promocje",
-                        "zapytam po ponownym włożeniu" });
+                AskSendPromo();
+            }
+        }
+
+        /// <summary>Na podstawce pytanie wraca po ponownym włożeniu, a na Wi-Fi zostaje przycisk.</summary>
+        private static string LaterNote
+        {
+            get { return Native.OnCradle ? "zapytam po ponownym włożeniu" : "przycisk Wykonaj zostaje"; }
+        }
+
+        private void AskSend(List<ProtocolStore> unsent)
+        {
+            askedLists = unsent;
+            bool resend = unsent.Exists(delegate(ProtocolStore list)
+            {
+                return list.SentAt != DateTime.MinValue && !list.NothingSent;
+            });
+            ShowAsk(AskFor.SendProtocol, unsent.Count == 1 ? "Wysłać listę „" + unsent[0].Title + "”?"
+                : "Wysłać listy (" + unsent.Count + ")?", Titles(unsent)
+                + (resend ? " Z wysłanych wcześniej pójdą same zmiany." : "") + " Listy zostają na kolektorze.",
+                new string[] { unsent.Count == 1 ? "Wyślij do retilo" : "Wyślij wszystkie (" + unsent.Count + ")",
+                    "Wyślij i zrób…", "Nie teraz" },
+                new string[] { "każda osobno, resztę zrobisz w retilo",
+                    (resend ? "z samych zmian: " : "") + "protokół, zamówienie, inwentaryzacja",
+                    LaterNote });
+        }
+
+        private void AskSendPromo()
+        {
+            ShowAsk(AskFor.SendPromo, "Wysłać promocje?", promos.Count + " art., od "
+                + (promos.Start == DateTime.MinValue ? "dziś" : Theme.Day(promos.Start))
+                + (promos.SentAt == DateTime.MinValue || promos.NothingSent ? ", cała lista."
+                    : ". Pójdą same zmiany od ostatniej wysyłki."),
+                new string[] { "Wyślij i ustaw w Mercalys", "Tylko wyślij", "Nie teraz" },
+                new string[] { "komputer sklepu, potem cenówki", "wstawisz je w Ustaw promocje",
+                    LaterNote });
+        }
+
+        private void AskSendInventory(List<ProtocolStore> unsent)
+        {
+            askedLists = unsent;
+            ShowAsk(AskFor.SendInventory, "Wgrać inwentaryzację?", Titles(unsent)
+                + (Settings.Inventory.Length > 0 ? " Inwentura " + Settings.Inventory + "."
+                    : " W retilo nie ma jeszcze numeru inwentury: bez niego lista tam poczeka."),
+                new string[] { unsent.Count == 1 ? "Wgraj" : "Wgraj wszystkie (" + unsent.Count + ")", "Nie teraz" },
+                new string[] { unsent.Count == 1 ? "potem nic już do niej nie dopiszesz"
+                    : "potem nic już do nich nie dopiszesz", LaterNote });
+        }
+
+        // ---- przycisk „Wykonaj” na Wi-Fi (od 1.24.0) ----
+
+        /// <summary>Listy, których dotyczy „Wykonaj”: otwarta albo w spisie wszystkie niewysłane bieżącego trybu.</summary>
+        private List<ProtocolStore> ActionLists
+        {
+            get
+            {
+                List<ProtocolStore> result = new List<ProtocolStore>();
+                if (mode == Mode.Protocol)
+                {
+                    foreach (ProtocolStore list in protocolLists.All)
+                    {
+                        if ((view == listMenu || list == Protocols) && ProtocolLists.InMode(list) && list.Unsent
+                            && list.Waiting.Length == 0)
+                        {
+                            result.Add(list);
+                        }
+                    }
+                }
+                return result;
+            }
+        }
+
+        /// <summary>
+        /// Napis przycisku albo pusty tekst, gdy go nie ma: bez Wi-Fi, bez niczego do wysłania i na podstawce, gdzie
+        /// kolektor pyta sam.
+        /// </summary>
+        private string ActionLabel
+        {
+            get
+            {
+                if (!Network.Wifi || Native.OnCradle || !Settings.Paired || Entering || view == ask)
+                {
+                    return "";
+                }
+                if (mode == Mode.Promo)
+                {
+                    return promos.Unsent && promos.Waiting.Length == 0 ? "Wykonaj" : "";
+                }
+                int count = ActionLists.Count;
+                return count == 0 ? "" : view == listMenu && count > 1 ? "Wykonaj (" + count + ")" : "Wykonaj";
+            }
+        }
+
+        private void ShowAction()
+        {
+            string label = ActionLabel;
+            bool shown = label.Length > 0;
+            action.Show(label);
+            if (action.Visible != shown)
+            {
+                action.Visible = shown;
+                PlaceView();
+            }
+        }
+
+        /// <summary>„Wykonaj”: to samo pytanie, które na podstawce pokazuje się samo.</summary>
+        private void OnAction(object sender, MouseEventArgs e)
+        {
+            lastInput = Environment.TickCount;
+            // Kolektor mógł właśnie trafić na podstawkę albo pytanie otworzyło się samo.
+            if (ActionLabel.Length == 0)
+            {
+                UpdateBars();
+                FocusInput();
+                return;
+            }
+            List<ProtocolStore> lists = ActionLists;
+            if (mode == Mode.Promo)
+            {
+                AskSendPromo();
+            }
+            else if (Settings.InventoryMode)
+            {
+                AskSendInventory(lists);
+            }
+            else
+            {
+                AskSend(lists);
             }
         }
 
@@ -656,13 +765,7 @@ namespace Intermanage.Collector
             }
             else if (onCradle && !declinedProtocol && unsent.Count > 0)
             {
-                askedLists = unsent;
-                ShowAsk(AskFor.SendInventory, "Wgrać inwentaryzację?", Titles(unsent)
-                    + (Settings.Inventory.Length > 0 ? " Inwentura " + Settings.Inventory + "."
-                        : " W retilo nie ma jeszcze numeru inwentury: bez niego lista tam poczeka."),
-                    new string[] { unsent.Count == 1 ? "Wgraj" : "Wgraj wszystkie (" + unsent.Count + ")", "Nie teraz" },
-                    new string[] { unsent.Count == 1 ? "potem nic już do niej nie dopiszesz"
-                        : "potem nic już do nich nie dopiszesz", "zapytam po ponownym włożeniu" });
+                AskSendInventory(unsent);
             }
         }
 
@@ -888,8 +991,8 @@ namespace Intermanage.Collector
             if (open.Count == 0 || askedStores.Count == 0)
             {
                 Dialog.Info(open.Count == 0 ? "Z tej listy była już MM. Druga wydałaby towar podwójnie."
-                    : "Nie ma sklepu z tym samym NIP-em, na który można zrobić MM. Jeśli to nowy kolektor, poczekaj na "
-                        + "podstawce, aż pobierze dane.", "MM");
+                    : "Nie ma sklepu z tym samym NIP-em, na który można zrobić MM. Jeśli to nowy kolektor, poczekaj, "
+                        + "aż pobierze dane.", "MM");
                 RefreshMode();
                 return;
             }

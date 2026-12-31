@@ -68,7 +68,7 @@ namespace Intermanage.Collector
                 note = count + " poz.";
                 if (list.Waiting.Length > 0)
                 {
-                    note += ", czeka na wysłanie";
+                    note += Network.Online ? ", wysyłam" : ", czeka na Wi-Fi";
                     noteInk = Theme.Warning;
                 }
                 else if (list.Unsent)

@@ -72,8 +72,8 @@ namespace Intermanage.Collector
         public const int SlipType = 28;
         /// <summary>Nazwy radia w kolektorach Motorola i Symbol oraz ogólne.</summary>
         public static readonly string[] WirelessNames = new string[] { "JEDI", "PHOTON", "WLAN", "802.11", "WIRELESS", "WI-FI", "WIFI" };
-        /// <summary>Sieć przez USB albo układ Ethernet w podstawce.</summary>
-        public static readonly string[] CradleNames = new string[] { "RNDIS", "USB", "SMSC", "LAN95", "LAN91", "AX88", "DM96", "PPP" };
+        /// <summary>Sieć z podstawki: na MC3190 karta LANNDS1 (radio to NPME\JEDI10_1), dalej ogólne nazwy USB i Ethernet.</summary>
+        public static readonly string[] CradleNames = new string[] { "LANNDS", "RNDIS", "USB", "SMSC", "LAN95", "LAN91", "AX88", "DM96", "PPP" };
 
         private const int BufferOverflow = 111;
         private const int InfoSize = 640;
@@ -83,6 +83,7 @@ namespace Intermanage.Collector
         private const uint QueryOid = 0x00120804;
         private const uint OidSsid = 0x0D010102;
         private const uint OidInfrastructure = 0x0D010108;
+        private static string radioError = "";
 
         [DllImport("iphlpapi.dll")]
         private static extern int GetAdaptersInfo(IntPtr buffer, ref int size);
@@ -207,6 +208,21 @@ namespace Intermanage.Collector
             return null;
         }
 
+        /// <summary>Radio ma nazwę sieci i adres. Adres 169.254 system nadaje sam, gdy sieć nie odpowiada.</summary>
+        public static bool WifiConnected()
+        {
+            string error;
+            foreach (Adapter adapter in Read(out error))
+            {
+                if (adapter.Wireless && adapter.Ssid.Length > 0 && adapter.Address.Length > 0
+                    && !adapter.Address.StartsWith("169.254."))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         /// <summary>Tylko radio odpowiada na pytanie o tryb sieci i nazwę sieci Wi-Fi.</summary>
         private static void AskRadio(Adapter adapter)
         {
@@ -228,7 +244,12 @@ namespace Intermanage.Collector
             }
             catch (Exception failure)
             {
-                Log.Write("Pytanie karty o Wi-Fi: " + failure.GetType().Name);
+                // Pytanie idzie co kilka sekund, więc ten sam błąd zapisuje się raz.
+                if (radioError != failure.GetType().Name)
+                {
+                    radioError = failure.GetType().Name;
+                    Log.Write("Pytanie karty o Wi-Fi: " + radioError);
+                }
             }
             finally
             {

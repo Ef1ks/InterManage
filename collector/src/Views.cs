@@ -836,6 +836,29 @@ namespace Intermanage.Collector
         }
     }
 
+    /// <summary>Duży przycisk nad dolnym paskiem (od 1.24.0): „Wykonaj” na Wi-Fi.</summary>
+    internal class ActionButton : Surface
+    {
+        private string label = "";
+
+        public void Show(string text)
+        {
+            if (label != text)
+            {
+                label = text;
+                Invalidate();
+            }
+        }
+
+        protected override void Draw(Graphics g, int width, int height)
+        {
+            Fill(g, Theme.Good, 0, 0, width, height);
+            string text = Cut(g, label, Theme.Title, width - 12);
+            Write(g, text, Theme.Title, Color.White, (width - TextWidth(g, text, Theme.Title)) / 2,
+                (height - LineHeight(g, Theme.Title)) / 2);
+        }
+    }
+
     /// <summary>Pasek: tekst po lewej i po prawej, opcjonalnie postęp i mała ikona z lewej.</summary>
     internal class Bar : Surface
     {
@@ -854,6 +877,8 @@ namespace Intermanage.Collector
         private int percent = -1;
         private Icon icon = Icon.None;
         private bool logo;
+        public const int RefreshWidth = 44;
+        private bool refresh;
 
         /// <summary>Logo retilo (res\logo.bmp, biały napis na kolorze paska), wczytane raz; null = brak, wtedy sam tekst.</summary>
         private static Bitmap logoImage;
@@ -907,6 +932,16 @@ namespace Intermanage.Collector
             Invalidate();
         }
 
+        /// <summary>Ikona odświeżania z prawej strony (od 1.24.0): dotknięcie paska pobiera dane.</summary>
+        public void ShowRefresh(bool on)
+        {
+            if (refresh != on)
+            {
+                refresh = on;
+                Invalidate();
+            }
+        }
+
         /// <summary>Przełącznik w lewym rogu paska (pusty tekst = bez niego); włączony jest niebieski.</summary>
         public void ShowToggle(string text, bool on)
         {
@@ -957,6 +992,11 @@ namespace Intermanage.Collector
         protected override void Draw(Graphics g, int width, int height)
         {
             Fill(g, back, 0, 0, width, height);
+            if (refresh)
+            {
+                width -= RefreshWidth;
+                DrawRefresh(g, width, height);
+            }
             if (percent >= 0)
             {
                 Fill(g, Theme.GoodBack, 0, 0, width * percent / 100, height);
@@ -998,6 +1038,37 @@ namespace Intermanage.Collector
             int rightWidth = TextWidth(g, right, Theme.Bold);
             Write(g, Cut(g, left, Theme.Bold, width - rightWidth - start - 11), Theme.Bold, ink, start, y);
             Write(g, right, Theme.Bold, ink, width - rightWidth - 5, y);
+        }
+
+        /// <summary>Strzałka po okręgu; Compact Framework nie rysuje łuków, więc łuk jest z krótkich kresek.</summary>
+        private static void DrawRefresh(Graphics g, int left, int height)
+        {
+            Fill(g, Theme.Ink, left, 0, RefreshWidth, height);
+            int x = left + RefreshWidth / 2;
+            int y = height / 2;
+            const int radius = 9;
+            using (Pen pen = new Pen(Color.White, 3))
+            {
+                Point from = OnCircle(x, y, radius, -20);
+                for (int angle = 10; angle <= 280; angle += 30)
+                {
+                    Point to = OnCircle(x, y, radius, angle);
+                    g.DrawLine(pen, from.X, from.Y, to.X, to.Y);
+                    from = to;
+                }
+            }
+            using (SolidBrush brush = new SolidBrush(Color.White))
+            {
+                g.FillPolygon(brush, new Point[] { new Point(x + 1, y - radius - 6), new Point(x + 1, y - radius + 6),
+                    new Point(x + 9, y - radius) });
+            }
+        }
+
+        /// <summary>Punkt okręgu; kąt w stopniach od prawej strony zgodnie z zegarem.</summary>
+        private static Point OnCircle(int x, int y, int radius, int angle)
+        {
+            double radians = angle * Math.PI / 180;
+            return new Point(x + (int)Math.Round(radius * Math.Cos(radians)), y + (int)Math.Round(radius * Math.Sin(radians)));
         }
 
         /// <summary>
