@@ -1,9 +1,10 @@
-import { AtSignIcon, MessageCircleIcon, ReplyIcon } from 'lucide-react'
+import { AtSignIcon, ListTodoIcon, MessageCircleIcon, ReplyIcon } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 
 import { useCurrentUser } from '@/features/auth/api'
+import { inStore } from '@/features/stores/current-store'
 import { onLiveMessage, type LiveMessage } from '@/lib/live-events'
 import type { ChatSettings } from '@/lib/types'
 
@@ -116,6 +117,8 @@ type Incoming = {
   preview: string
   mentioned: boolean
   replyToMe: boolean
+  /** Sprawa z rozmowy „Intermanage”: adres, na którym się ją załatwia. */
+  url: string | undefined
 }
 
 function incoming(message: LiveMessage, meId: string): Incoming | null {
@@ -128,6 +131,7 @@ function incoming(message: LiveMessage, meId: string): Incoming | null {
     preview: text(message.preview) ?? '',
     mentioned: Array.isArray(message.mentioned) && message.mentioned.includes(meId),
     replyToMe: message.replyToAuthorId === meId,
+    url: text(message.url) && text(message.storeId) ? inStore(String(message.url), String(message.storeId)) : undefined,
   }
 }
 
@@ -179,7 +183,14 @@ export function useChatNotifications() {
       if (silenced(event, String(message.authorId), settingsRef.current)) return
       const strong = event.mentioned || event.replyToMe
       // Na szerokim ekranie poza stroną czatu rozmowa otwiera się w okienku w rogu, bez opuszczania strony.
+      const single = !unread.has(event.conversationId)
       const open = () => {
+        // Kilka spraw naraz: z rozmowy widać wszystkie, a adres jest tylko ostatniej.
+        if (event.url && single) {
+          window.focus()
+          navigateRef.current(event.url)
+          return
+        }
         if (window.matchMedia(DOCK_MEDIA).matches && window.location.pathname !== CHAT_PATH) {
           window.focus()
           openChatDock(event.conversationId)
@@ -219,6 +230,7 @@ function flashText(event: Incoming): string {
 
 function heading(event: Incoming): { title: string; body: string } {
   const what = event.mentioned ? ' oznaczył(a) Cię' : event.replyToMe ? ' odpowiada Ci' : ''
+  if (event.url && event.title) return { title: event.title, body: event.preview }
   if (!event.title) return { title: event.author + what, body: event.preview }
   return { title: event.title, body: `${firstName(event.author)}${what}: ${event.preview}` }
 }
@@ -229,7 +241,7 @@ function showToast(event: Incoming, strong: boolean, open: () => void) {
   pending.set(id, count)
   const { title, body } = heading(event)
   // Wiadomość to nie ostrzeżenie: neutralny toast z ikoną czatu, a oznaczenie i odpowiedź tylko dłużej zostają.
-  const Icon = event.mentioned ? AtSignIcon : event.replyToMe ? ReplyIcon : MessageCircleIcon
+  const Icon = event.url ? ListTodoIcon : event.mentioned ? AtSignIcon : event.replyToMe ? ReplyIcon : MessageCircleIcon
   toast(title + newMessagesLabel(count), {
     id,
     icon: <Icon className="size-4 text-sky-600 dark:text-sky-400" />,

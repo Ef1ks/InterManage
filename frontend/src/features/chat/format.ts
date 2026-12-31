@@ -52,13 +52,20 @@ export function lastSeen(iso: string | null, online: boolean): string {
   return dayMonth.format(new Date(iso))
 }
 
+/** „10:42”, a z innego dnia „3 sty, 10:42”. */
+export function doneAtLabel(iso: string): string {
+  const date = new Date(iso)
+  const today = date.toDateString() === new Date().toDateString()
+  return today ? messageTime(iso) : `${dayMonth.format(date)}, ${messageTime(iso)}`
+}
+
 export function conversationTitle(conversation: ChatConversation): string {
   if (conversation.kind === 'DIRECT') {
     const name = conversation.peer?.name ?? 'Rozmowa'
     return conversation.self ? `${name} (Ty)` : name
   }
   if (conversation.kind === 'STORE') return conversation.name ?? defaultStoreChatName(conversation)
-  return conversation.name ?? 'Grupa'
+  return conversation.name ?? (conversation.kind === 'SYSTEM' ? 'Intermanage' : 'Grupa')
 }
 
 /** Nazwa czatu sklepu bez własnej nazwy (zarządzający czatem może nadać inną). */

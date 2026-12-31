@@ -69,6 +69,7 @@ services:
       CASH_CLOSING_ENABLED: "true"
       # Przypomnienia o czekających MM między sklepami wysyła tylko ten backend.
       TRANSFER_REMINDERS_ENABLED: "true"
+      CHAT_NOTICES_ENABLED: "true"
       # Formularze MEA i bony dostaw z bazy z portalu pobiera w tle tylko ten backend.
       MEA_SYNC_ENABLED: "true"
       # Pewne pary faktura KSeF - przyjęcie PZ przypina w tle tylko ten backend.

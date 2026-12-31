@@ -67,6 +67,10 @@ namespace Intermanage.Collector
         private const int IdleLimit = 60000;
         private const int ConnectLimit = 15000;
         private Socket socket;
+
+        /// <summary>Własny adres ostatniego udanego połączenia: po nim widać, czy poszło przez Wi-Fi, czy z podstawki.</summary>
+        public static IPAddress LocalAddress;
+
         private readonly Timer watchdog;
         private volatile int lastActivity = Environment.TickCount;
         private volatile int limit = ConnectLimit;
@@ -112,6 +116,8 @@ namespace Intermanage.Collector
                 try
                 {
                     socket.Connect(new IPEndPoint(address, port));
+                    IPEndPoint local = socket.LocalEndPoint as IPEndPoint;
+                    LocalAddress = local == null ? null : local.Address;
                     lastActivity = Environment.TickCount;
                     return address;
                 }

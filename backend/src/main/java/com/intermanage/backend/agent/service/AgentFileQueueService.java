@@ -1,5 +1,6 @@
 package com.intermanage.backend.agent.service;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -13,6 +14,7 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.web.context.request.async.DeferredResult;
 
+import com.intermanage.backend.agent.component.AgentHours;
 import com.intermanage.backend.agent.dto.AgentApi;
 import com.intermanage.backend.agent.entity.AgentFeature;
 import com.intermanage.backend.store.entity.StoreFileQueueItem;
@@ -39,9 +41,11 @@ public class AgentFileQueueService {
     private final StoreFileQueueService queue;
     private final StoreAgentService agents;
     private final StoreAgentFeatureService features;
+    private final AgentHours hours;
 
     public AgentFileQueueService(StoreFileQueueService queue, StoreAgentService agents,
-            StoreAgentFeatureService features) {
+            StoreAgentFeatureService features, AgentHours hours) {
+        this.hours = hours;
         this.features = features;
         this.queue = queue;
         this.agents = agents;
@@ -111,7 +115,8 @@ public class AgentFileQueueService {
     private List<StoreFileQueueItem> claimItems(StoreAgentService.AgentContext agent) {
         // Sklep pracuje z folderami przez przeglądarkę: agent tylko utrzymuje kontakt, plików nie bierze.
         // Tak samo komputer wyłączony na jakiś czas (sprawdzany tutaj, bo czekanie mogło zacząć się przed wyłączeniem).
-        if (agents.paused(agent.agentId()) || !agents.enabled(agent.storeId())
+        // Po godzinach pracy agentów pliki czekają w kolejce do rana.
+        if (!hours.open(Instant.now()) || agents.paused(agent.agentId()) || !agents.enabled(agent.storeId())
                 || !features.isOn(agent.storeId(), AgentFeature.FILE_SAVING)) {
             return List.of();
         }

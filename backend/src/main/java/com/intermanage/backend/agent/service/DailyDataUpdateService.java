@@ -19,6 +19,7 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.intermanage.backend.agent.component.AgentHours;
 import com.intermanage.backend.agent.entity.AgentFeature;
 import com.intermanage.backend.agent.entity.AgentMacroJob;
 import com.intermanage.backend.agent.entity.AgentMacroKind;
@@ -50,6 +51,7 @@ public class DailyDataUpdateService {
     /** Najwięcej zleceń dziennie (także niepodjętych i anulowanych przy komputerze). */
     static final int MAX_JOBS = 6;
 
+    private final AgentHours hours;
     private final AgentDataUpdateService updates;
     private final AgentDataFreshnessService freshness;
     private final AgentMacroService macros;
@@ -62,11 +64,12 @@ public class DailyDataUpdateService {
     /** Nie {@code final}: testy włączają automat tylko na swój czas. */
     private volatile boolean enabled;
 
-    public DailyDataUpdateService(AgentDataUpdateService updates, AgentDataFreshnessService freshness,
+    public DailyDataUpdateService(AgentHours hours, AgentDataUpdateService updates, AgentDataFreshnessService freshness,
             AgentMacroService macros, AgentMacroJobRepository jobs, StoreAgentRepository agents,
             StoreAgentFeatureService features, TransactionTemplate transaction,
             @Value("${app.agent.daily-data-update.enabled:true}") boolean enabled,
             @Value("${app.agent.daily-data-update.from:06:15}") LocalTime from) {
+        this.hours = hours;
         this.updates = updates;
         this.freshness = freshness;
         this.macros = macros;
@@ -147,7 +150,8 @@ public class DailyDataUpdateService {
         ZonedDateTime local = now.atZone(StoreTime.ZONE);
         LocalDate today = local.toLocalDate();
         Instant midnight = today.atStartOfDay(StoreTime.ZONE).toInstant();
-        if (!enabled || local.toLocalTime().isBefore(from) || !features.isOn(storeId, AgentFeature.DATA_UPDATE)
+        if (!enabled || !hours.allows(AgentMacroKind.DATA_UPDATE, now) || local.toLocalTime().isBefore(from)
+                || !features.isOn(storeId, AgentFeature.DATA_UPDATE)
                 || agents.updateStartedSince(storeId, midnight) || !hasComputer(storeId)
                 || !attemptsLeft(storeId, midnight, now)) {
             return List.of();

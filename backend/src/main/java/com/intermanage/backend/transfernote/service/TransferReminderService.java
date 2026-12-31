@@ -6,20 +6,22 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
-import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.intermanage.backend.chat.entity.ChatNoticeKind;
 import com.intermanage.backend.common.component.StoreTime;
 import com.intermanage.backend.document.entity.Document;
+import com.intermanage.backend.notice.component.Matter;
+import com.intermanage.backend.notice.service.NoticeService;
+import com.intermanage.backend.notice.service.NoticeService.Reminded;
 import com.intermanage.backend.store.entity.Store;
 import com.intermanage.backend.store.repository.StoreRepository;
 import com.intermanage.backend.transfernote.component.TransferLedger;
@@ -33,7 +35,8 @@ import com.intermanage.backend.transfernote.repository.TransferReminderRepositor
 
 /**
  * Przypomnienia o MM, które czekają za długo: po dobie osobom, które mają coś zrobić, a po dwóch dobach kierownikom obu
- * sklepów. Każde idzie raz, a kilka MM jednego sklepu łączy się w jedno powiadomienie. Niczego nie blokują. MM bez pary
+ * sklepów, w rozmowie „Intermanage” na czacie. Każde idzie raz, a kilka MM jednego sklepu łączy się w jedną wiadomość.
+ * Niczego nie blokują. MM bez pary
  * (przyjęcie bez wydania, dokument bez wskazanego sklepu) przypominają się kierownikom co tydzień, aż ktoś je zamknie.
  */
 @Service
@@ -45,22 +48,25 @@ public class TransferReminderService {
     private static final int OLDEST_DAYS = 14;
 
     private static final int WEEK_HOURS = 7 * 24;
-    /** Tyle numerów mieści się w powiadomieniu. */
-    private static final int LISTED = 3;
 
     private static final Logger log = LoggerFactory.getLogger(TransferReminderService.class);
 
     private final TransferLedger ledger;
     private final TransferUnassignedService unassigned;
-    private final TransferNotices notices;
+    private final TransferMatters matters;
+    private final TransferNotices audiences;
+    private final NoticeService notices;
     private final TransferReminderRepository reminders;
     private final StoreRepository stores;
     private final TransactionTemplate transaction;
 
-    public TransferReminderService(TransferLedger ledger, TransferUnassignedService unassigned,
-            TransferNotices notices, TransferReminderRepository reminders, StoreRepository stores, TransactionTemplate transaction) {
+    public TransferReminderService(TransferLedger ledger, TransferUnassignedService unassigned, TransferMatters matters,
+            TransferNotices audiences, NoticeService notices, TransferReminderRepository reminders,
+            StoreRepository stores, TransactionTemplate transaction) {
         this.ledger = ledger;
         this.unassigned = unassigned;
+        this.matters = matters;
+        this.audiences = audiences;
         this.notices = notices;
         this.reminders = reminders;
         this.stores = stores;
@@ -75,9 +81,19 @@ public class TransferReminderService {
         }
     }
 
+    /** Co idzie do kierowników sklepów: jedna MM raz, choć zgłasza ją kilka stron. */
+    private static final class Managers {
+
+        private final Map<UUID, Map<Matter, Reminded>> byStore = new HashMap<>();
+
+        private void add(UUID storeId, Matter matter, String note) {
+            byStore.computeIfAbsent(storeId, id -> new LinkedHashMap<>()).put(matter, new Reminded(matter, note));
+        }
+    }
+
     public void remind(Instant now) {
         List<UUID> ids = stores.findActiveOrdered().stream().map(Store::getId).toList();
-        Map<UUID, Set<String>> managers = new HashMap<>();
+        Managers managers = new Managers();
         for (UUID storeId : ids) {
             try {
                 transaction.executeWithoutResult(status -> {
@@ -89,82 +105,82 @@ public class TransferReminderService {
                 log.warn("Przypomnienia o MM sklepu {}", storeId, e);
             }
         }
-        managers.forEach((storeId, texts) -> transaction.executeWithoutResult(status -> notices.push(storeId,
-                Audience.MANAGERS, "MM czekają ponad dwie doby", String.join(". ", texts), List.of())));
+        managers.byStore.forEach((storeId, list) -> transaction.executeWithoutResult(status -> tell(storeId,
+                Audience.MANAGERS, "MM czekają ponad dwie doby", List.copyOf(list.values()))));
     }
 
-    private void remind(UUID storeId, Instant now, Map<UUID, Set<String>> managers) {
-        Map<Stage, List<TransferMovement>> first = new EnumMap<>(Stage.class);
+    private void tell(UUID storeId, Audience audience, String headline, List<Reminded> list) {
+        notices.remind(storeId, audiences.recipients(storeId, audience), headline, list);
+    }
+
+    private void remind(UUID storeId, Instant now, Managers managers) {
+        Map<Stage, List<Reminded>> first = new EnumMap<>(Stage.class);
         for (Late late : late(storeId, now)) {
             TransferMovement movement = late.movement();
+            Matter matter = late.stage() == Stage.COUNT ? matters.toCount(storeId, movement)
+                    : TransferMatters.matter(storeId, late.stage() == Stage.ENTER ? ChatNoticeKind.TRANSFER_ENTER
+                            : ChatNoticeKind.TRANSFER_DIFFERENCE, movement);
             if (once(late, FIRST_HOURS)) {
-                first.computeIfAbsent(late.stage(), stage -> new ArrayList<>()).add(movement);
+                first.computeIfAbsent(late.stage(), stage -> new ArrayList<>()).add(new Reminded(matter, null));
             }
             if (hours(movement, now) >= SECOND_HOURS && once(late, SECOND_HOURS)) {
                 String text = text(late.stage(), movement);
-                managers.computeIfAbsent(movement.fromStoreId(), id -> new LinkedHashSet<>()).add(text);
-                managers.computeIfAbsent(movement.toStoreId(), id -> new LinkedHashSet<>()).add(text);
+                managers.add(movement.fromStoreId(), matter, text);
+                managers.add(movement.toStoreId(), matter, text);
             }
         }
-        first.forEach((stage, movements) -> notices.push(storeId, stage == Stage.COUNT ? Audience.COUNTING
-                : Audience.OFFICE, title(stage), movements.stream().map(movement -> movement.number() + " ("
-                        + (stage == Stage.DIFFERENCE ? movement.toStore() : movement.fromStore()) + ")")
-                .collect(Collectors.joining(", ")), List.of()));
+        first.forEach((stage, list) -> tell(storeId, stage == Stage.COUNT ? Audience.COUNTING : Audience.OFFICE,
+                title(stage), list));
     }
 
     /** Przyjęcia bez wydania: po dobie obu sklepom, potem kierownikom obu. */
-    private void remindOfPairs(UUID storeId, Instant now, Map<UUID, Set<String>> managers) {
-        Map<UUID, List<String>> first = new HashMap<>();
+    private void remindOfPairs(UUID storeId, Instant now, Managers managers) {
+        Map<UUID, List<Reminded>> first = new HashMap<>();
         ledger.unpaired(storeId).stream().map(TransferLedger.Movement::summary)
                 .filter(movement -> storeId.equals(movement.toStoreId()) && TransferBoardService.toPair(movement))
                 .forEach(movement -> {
                     long hours = hours(movement.since(), now);
-                    String text = movement.number() + ": " + movement.toStore() + " przyjął towar od "
-                            + movement.fromStore() + ", a nie ma wydania";
-                    List<UUID> both = List.of(movement.fromStoreId(), movement.toStoreId());
-                    if (hours >= FIRST_HOURS && once(movement.receiptId(), Stage.PAIR, movement.since(), FIRST_HOURS)) {
-                        both.forEach(id -> first.computeIfAbsent(id, key -> new ArrayList<>()).add(text));
-                    }
-                    if (hours >= SECOND_HOURS
-                            && once(movement.receiptId(), Stage.PAIR, movement.since(), week(hours))) {
-                        both.forEach(id -> managers.computeIfAbsent(id, key -> new LinkedHashSet<>()).add(text));
+                    String text = movement.toStore() + " przyjął towar od " + movement.fromStore()
+                            + ", a nie ma wydania";
+                    boolean day = hours >= FIRST_HOURS
+                            && once(movement.receiptId(), Stage.PAIR, movement.since(), FIRST_HOURS);
+                    boolean later = hours >= SECOND_HOURS
+                            && once(movement.receiptId(), Stage.PAIR, movement.since(), week(hours));
+                    for (UUID id : List.of(movement.fromStoreId(), movement.toStoreId())) {
+                        Matter matter = TransferMatters.matter(id, ChatNoticeKind.TRANSFER_PAIR, movement);
+                        if (day) {
+                            first.computeIfAbsent(id, key -> new ArrayList<>()).add(new Reminded(matter, text));
+                        }
+                        if (later) {
+                            managers.add(id, matter, text);
+                        }
                     }
                 });
-        first.forEach((id, texts) -> notices.push(id, Audience.OFFICE, "Przyjęcie bez wydania", listed(texts, ". "),
-                List.of()));
+        first.forEach((id, list) -> tell(id, Audience.OFFICE, title(Stage.PAIR), list));
     }
 
     /** MM z Mercalys, przy których nikt nie wskazał sklepu. */
-    private void remindOfStores(UUID storeId, Instant now, Map<UUID, Set<String>> managers) {
-        List<String> first = new ArrayList<>();
-        List<String> later = new ArrayList<>();
+    private void remindOfStores(UUID storeId, Instant now, Managers managers) {
+        List<Reminded> first = new ArrayList<>();
         for (Document document : unassigned.open(storeId)) {
             Instant since = document.getDocumentDate().atZone(StoreTime.ZONE).toInstant();
             long hours = hours(since, now);
+            Matter matter = TransferMatters.withoutStore(storeId, document);
             if (hours >= FIRST_HOURS && once(document.getId(), Stage.STORE, since, FIRST_HOURS)) {
-                first.add(document.getNumber());
+                first.add(new Reminded(matter, null));
             }
             if (hours >= SECOND_HOURS && once(document.getId(), Stage.STORE, since, week(hours))) {
-                later.add(document.getNumber());
+                managers.add(storeId, matter, "z Mercalys, bez wskazanego sklepu");
             }
         }
         if (!first.isEmpty()) {
-            notices.push(storeId, Audience.OFFICE, "Wskaż sklep przy MM z Mercalys", listed(first, ", "), List.of());
-        }
-        if (!later.isEmpty()) {
-            managers.computeIfAbsent(storeId, id -> new LinkedHashSet<>()).add("MM z Mercalys bez wskazanego sklepu: "
-                    + listed(later, ", "));
+            tell(storeId, Audience.OFFICE, title(Stage.STORE), first);
         }
     }
 
     /** Ostatnie przypomnienie, na które przyszła pora: po dwóch dobach i potem co tydzień. */
     private static int week(long hours) {
         return (int) (SECOND_HOURS + (hours - SECOND_HOURS) / WEEK_HOURS * WEEK_HOURS);
-    }
-
-    private static String listed(List<String> texts, String separator) {
-        return texts.stream().limit(LISTED).collect(Collectors.joining(separator))
-                + (texts.size() > LISTED ? separator + "i jeszcze " + (texts.size() - LISTED) : "");
     }
 
     private List<Late> late(UUID storeId, Instant now) {
@@ -217,7 +233,7 @@ public class TransferReminderService {
     }
 
     private static String text(Stage stage, TransferMovement movement) {
-        return movement.number() + ": " + switch (stage) {
+        return switch (stage) {
             case COUNT -> movement.toStore() + " nie przeliczył towaru";
             case ENTER -> movement.toStore() + " nie przyjął jej na komputerze";
             case DIFFERENCE -> movement.fromStore() + " nie wprowadził poprawek";

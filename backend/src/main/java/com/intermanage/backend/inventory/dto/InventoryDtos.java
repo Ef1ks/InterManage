@@ -62,7 +62,10 @@ public final class InventoryDtos {
             BigDecimal netValue) {
     }
 
-    /** Ile artykułów ze stanem innym niż 0 policzono; {@code groups}: rejony, w nich rodziny i podrodziny. */
+    /**
+     * Ile artykułów ze stanem innym niż 0 policzono, bez działów produkcji (24, 36, 46); {@code groups}: rejony, w nich
+     * rodziny i podrodziny.
+     */
     public record Progress(ProgressPart all, ProgressQuantity quantity, List<ProgressGroup> groups) {
     }
 
@@ -73,8 +76,12 @@ public final class InventoryDtos {
     public record ProgressPart(int counted, int total) {
     }
 
-    /** {@code code} puste: artykuły bez nomenklatury. */
-    public record ProgressGroup(String code, String name, ProgressPart part, List<ProgressGroup> groups) {
+    /**
+     * {@code code} puste: artykuły bez nomenklatury. {@code production}: mięso, drób i garmaż, które nie wchodzą do
+     * wyniku całego sklepu.
+     */
+    public record ProgressGroup(String code, String name, ProgressPart part, boolean production,
+            List<ProgressGroup> groups) {
     }
 
     /** Marki i ostatni dostawcy artykułów tej inwentury; {@code value} „-”: bez marki albo bez dostawcy. */

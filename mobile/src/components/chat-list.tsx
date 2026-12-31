@@ -337,7 +337,9 @@ function Preview({
             ? counted(conversation.memberCount, 'osoba', 'osoby', 'osób')
             : conversation.kind === 'STORE'
               ? 'Wszyscy z tego sklepu'
-              : 'Napisz pierwszą wiadomość'}
+              : conversation.kind === 'SYSTEM'
+                ? 'Sprawy do załatwienia'
+                : 'Napisz pierwszą wiadomość'}
       </Text>
     )
   }
@@ -347,7 +349,7 @@ function Preview({
       {mine && !last.retracted && last.status && !conversation.self ? (
         <ChatTicks status={last.status} colors={c} size={16} />
       ) : null}
-      {conversation.kind !== 'DIRECT' ? (
+      {conversation.kind === 'STORE' || conversation.kind === 'GROUP' ? (
         <Text style={{ color, fontSize: 14 }}>{mine ? 'Ty' : (last.authorName ?? 'Ktoś').split(' ')[0]}:</Text>
       ) : null}
       <PreviewIcon last={last} color={color} />

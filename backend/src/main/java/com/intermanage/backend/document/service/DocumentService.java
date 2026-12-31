@@ -519,24 +519,32 @@ public class DocumentService {
                 boolean isNew = document == null;
                 boolean changed = false;
                 boolean newerReport = false;
+                boolean olderReport = false;
                 if (isNew) {
                     document = new Document(store, lines.getFirst(), documentImport);
                 } else {
                     newerReport = isNotOlder(report.generatedAt(), document.lastReportGeneratedAt());
+                    olderReport = document.isOlderReport(report.generatedAt());
                     changed = document.applyHeader(lines.getFirst(), documentImport);
                 }
                 Map<String, DocumentLine> byKey = new HashMap<>();
                 document.getLines().forEach(line -> byKey.put(line.lineKey(), line));
                 // Przyjęcie i korekta: znany artykuł zostaje taki, jak w pierwszym raporcie, także pod starym numerem.
                 boolean permanent = !isNew && document.getType().isPermanent();
+                // Starszy raport niczego nie cofa: znany artykuł i ten zdjęty nowszym raportem pomija.
+                boolean onlyNewArticles = permanent || olderReport;
                 Set<String> knownArticles = document.getLines().stream().map(DocumentLine::getItm8)
                         .collect(Collectors.toSet());
+                if (olderReport && !permanent
+                        && lines.stream().anyMatch(line -> !knownArticles.contains(line.itm8()))) {
+                    knownArticles.addAll(documents.findReplacedArticles(document.getId()));
+                }
                 Set<String> keysInFile = new HashSet<>();
                 Set<String> articlesInFile = new HashSet<>();
                 for (DocumentLineRow line : lines) {
                     keysInFile.add(line.lineKey());
                     articlesInFile.add(line.itm8());
-                    if (permanent && knownArticles.contains(line.itm8())) {
+                    if (onlyNewArticles && knownArticles.contains(line.itm8())) {
                         continue;
                     }
                     changed |= document.applyLine(line, byKey.get(line.lineKey()));

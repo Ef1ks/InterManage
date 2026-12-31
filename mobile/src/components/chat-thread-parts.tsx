@@ -279,7 +279,12 @@ export function ThreadMenu({
   const [muting, setMuting] = useState(false)
   const options: SheetOption[] = [
     {
-      label: conversation.kind === 'DIRECT' ? 'Informacje o kontakcie' : 'Informacje o grupie',
+      label:
+        conversation.kind === 'DIRECT'
+          ? 'Informacje o kontakcie'
+          : conversation.kind === 'SYSTEM'
+            ? 'Informacje o rozmowie'
+            : 'Informacje o grupie',
       icon: (color) => <InfoIcon color={color} size={20} />,
       onPress: onInfo,
     },

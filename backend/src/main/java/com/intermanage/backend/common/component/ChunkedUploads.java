@@ -53,7 +53,7 @@ public class ChunkedUploads {
     }
 
     /** Tyle wysyłek naraz może mieć jedna osoba w sklepie; kolejna wypycha najstarszą. */
-    private static final int MAX_PER_OWNER = 5;
+    public static final int MAX_PER_OWNER = 20;
 
     /** Właściciel wysyłki: kawałki i import muszą przyjść od tej samej osoby w tym samym sklepie. */
     public static String owner(UUID storeId, UUID userId) {

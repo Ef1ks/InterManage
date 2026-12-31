@@ -21,6 +21,7 @@ import { useDeleteStocktake, useRestoreStocktake, useStocktake } from '@/feature
 import { stocktakePath } from '@/features/stocktake/paths'
 import { REASON_ORDER, REASONS } from '@/features/stocktake/reasons'
 import { StocktakeUpload } from '@/features/stocktake/StocktakeUpload'
+import { AnomaliesTab } from '@/features/stocktake-anomalies/AnomaliesTab'
 import { formatLongDate } from '@/lib/dates'
 import type {
   Stocktake,
@@ -39,12 +40,13 @@ const PAGE_SIZE = 100
 const ALL = 'wszystkie'
 const NO_NOMENCLATURE_FILTER: string[] = []
 
-type View = 'recount' | 'pairs' | 'system' | 'production'
+type View = 'recount' | 'pairs' | 'system' | 'production' | 'anomalies'
 const VIEW_PARAMS: Record<View, string> = {
   recount: 'przeliczenie',
   pairs: 'plus-minus',
   system: 'stan-w-systemie',
   production: 'produkcja',
+  anomalies: 'anomalie',
 }
 const VIEW_BUCKETS: Partial<Record<View, StocktakeBucket>> = {
   recount: 'RECOUNT',
@@ -131,11 +133,12 @@ function Loaded({ store, stocktake }: { store: StoreSummary; stocktake: Stocktak
   const shownItm8 = useMemo(() => new Set(shown.map((line) => line.itm8)), [shown])
   const pairs = stocktake.pairs.filter((pair) => shownItm8.has(pair.plusItm8) || shownItm8.has(pair.minusItm8))
 
-  const tabs: { view: View; label: string; count: number }[] = [
+  const tabs: { view: View; label: string; count?: number }[] = [
     { view: 'recount', label: 'Do przeliczenia', count: bucket('RECOUNT')?.lineCount ?? 0 },
     { view: 'pairs', label: 'Plus / minus', count: stocktake.pairs.length },
     { view: 'system', label: 'Błędny stan w systemie', count: bucket('SYSTEM_STOCK')?.lineCount ?? 0 },
     { view: 'production', label: 'Produkcja', count: bucket('PRODUCTION')?.lineCount ?? 0 },
+    { view: 'anomalies', label: 'Anomalie' },
   ]
   const onlyDepartments = !stocktake.imports.some((item) => item.wholeStore)
   const openChart = (line: StocktakeLine) =>
@@ -157,38 +160,42 @@ function Loaded({ store, stocktake }: { store: StoreSummary; stocktake: Stocktak
         actions={canEdit ? <DeleteButton store={store} stocktake={stocktake} /> : undefined}
       />
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatTile
-          tone="strong"
-          label="Do przeliczenia"
-          value={numberFormat.format(bucket('RECOUNT')?.lineCount ?? 0)}
-          detail={money(bucket('RECOUNT')?.absoluteValue ?? 0)}
-        />
-        <StatTile
-          label="Różnice razem bez znaku"
-          value={money(stocktake.absoluteValue)}
-          detail={`netto ${money(stocktake.netValue)}`}
-        />
-        <StatTile
-          label="Pary plus / minus"
-          value={numberFormat.format(stocktake.pairs.length)}
-          detail={`w tym mocne: ${stocktake.pairs.filter((pair) => pair.strength === 'SWAP_STRONG').length}`}
-        />
-        <StatTile
-          tone={stocktake.absoluteValue < stocktake.firstAbsoluteValue ? 'good' : undefined}
-          label="Efekt przeliczeń"
-          value={money(stocktake.absoluteValue - stocktake.firstAbsoluteValue)}
-          detail={`już bez różnicy: ${numberFormat.format(stocktake.resolvedCount)}`}
-        />
-      </div>
+      {view !== 'anomalies' && (
+        <>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <StatTile
+              tone="strong"
+              label="Do przeliczenia"
+              value={numberFormat.format(bucket('RECOUNT')?.lineCount ?? 0)}
+              detail={money(bucket('RECOUNT')?.absoluteValue ?? 0)}
+            />
+            <StatTile
+              label="Różnice razem bez znaku"
+              value={money(stocktake.absoluteValue)}
+              detail={`netto ${money(stocktake.netValue)}`}
+            />
+            <StatTile
+              label="Pary plus / minus"
+              value={numberFormat.format(stocktake.pairs.length)}
+              detail={`w tym mocne: ${stocktake.pairs.filter((pair) => pair.strength === 'SWAP_STRONG').length}`}
+            />
+            <StatTile
+              tone={stocktake.absoluteValue < stocktake.firstAbsoluteValue ? 'good' : undefined}
+              label="Efekt przeliczeń"
+              value={money(stocktake.absoluteValue - stocktake.firstAbsoluteValue)}
+              detail={`już bez różnicy: ${numberFormat.format(stocktake.resolvedCount)}`}
+            />
+          </div>
 
-      {onlyDepartments && (
-        <Alert>
-          <AlertDescription>
-            Wgrane są wydruki działów. Artykuł, którego różnica zniknęła, dalej jest na liście, bo z wydruku działu nie
-            wiadomo, co obejmował. Zniknie po wgraniu raportu całego sklepu.
-          </AlertDescription>
-        </Alert>
+          {onlyDepartments && (
+            <Alert>
+              <AlertDescription>
+                Wgrane są wydruki działów. Artykuł, którego różnica zniknęła, dalej jest na liście, bo z wydruku działu
+                nie wiadomo, co obejmował. Zniknie po wgraniu raportu całego sklepu.
+              </AlertDescription>
+            </Alert>
+          )}
+        </>
       )}
 
       <div className="flex gap-1 overflow-x-auto border-b">
@@ -204,39 +211,44 @@ function Loaded({ store, stocktake }: { store: StoreSummary; stocktake: Stocktak
                 : 'border-transparent text-muted-foreground hover:text-foreground',
             )}
           >
-            {tab.label} <span className="tabular-nums opacity-70">{numberFormat.format(tab.count)}</span>
+            {tab.label}
+            {tab.count !== undefined && (
+              <span className="ml-1 tabular-nums opacity-70">{numberFormat.format(tab.count)}</span>
+            )}
           </button>
         ))}
       </div>
 
-      <div className="flex flex-wrap items-center gap-3">
-        <SearchInput
-          value={text}
-          onChange={setText}
-          placeholder="Szukaj artykułu, marki, EAN-u, ITM8"
-          className="min-w-64 flex-1"
-        />
-        <Select
-          value={region}
-          onValueChange={(value) => setParam('rejon', value === ALL ? null : (value as string))}
-          items={[
-            { value: ALL, label: 'Wszystkie działy' },
-            ...regions.map(([code, name]) => ({ value: code, label: `${code} ${name}` })),
-          ]}
-        >
-          <SelectTrigger className="w-64">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL}>Wszystkie działy</SelectItem>
-            {regions.map(([code, name]) => (
-              <SelectItem key={code} value={code}>
-                {code} {name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
+      {view !== 'anomalies' && (
+        <div className="flex flex-wrap items-center gap-3">
+          <SearchInput
+            value={text}
+            onChange={setText}
+            placeholder="Szukaj artykułu, marki, EAN-u, ITM8"
+            className="min-w-64 flex-1"
+          />
+          <Select
+            value={region}
+            onValueChange={(value) => setParam('rejon', value === ALL ? null : (value as string))}
+            items={[
+              { value: ALL, label: 'Wszystkie działy' },
+              ...regions.map(([code, name]) => ({ value: code, label: `${code} ${name}` })),
+            ]}
+          >
+            <SelectTrigger className="w-64">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL}>Wszystkie działy</SelectItem>
+              {regions.map(([code, name]) => (
+                <SelectItem key={code} value={code}>
+                  {code} {name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
 
       {view === 'recount' && (
         <div className="flex flex-wrap gap-2">
@@ -259,7 +271,9 @@ function Loaded({ store, stocktake }: { store: StoreSummary; stocktake: Stocktak
         </div>
       )}
 
-      {view === 'pairs' ? (
+      {view === 'anomalies' ? (
+        <AnomaliesTab storeId={store.id} sourceId={stocktake.id} automatic={onlyDepartments} />
+      ) : view === 'pairs' ? (
         <PairList key={filterKey} pairs={pairs} byItm8={byItm8} onChart={chartOf} />
       ) : (
         <>

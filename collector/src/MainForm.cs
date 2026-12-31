@@ -69,6 +69,7 @@ namespace Intermanage.Collector
         private int lastEnter = Environment.TickCount - EnterGap;
         private string pairProblem = "";
         private string networkReport = "";
+        private bool networkAnswered;
 
         // Wpisywanie ilości: nowa pozycja albo poprawiana (wtedy editedLine).
         private ProtocolLine pending;
@@ -1838,14 +1839,17 @@ namespace Intermanage.Collector
 
         private void CheckNetwork()
         {
-            networkReport = Network.Report(new Uri(Settings.Server));
+            networkReport = Network.Report(new Uri(Settings.Server), out networkAnswered);
             Log.Write("Stan sieci:\r\n" + networkReport);
             OnUi(new EventHandler(OnNetworkReport));
         }
 
         private void OnNetworkReport(object sender, EventArgs e)
         {
-            message.Show("Stan sieci", networkReport, false);
+            // Człowiek mógł w tym czasie zeskanować artykuł: wtedy nie przerywamy mu pytaniem.
+            bool waiting = view == message && message.Title == "Stan sieci";
+            message.Show("Stan sieci", networkReport + (networkAnswered || !Settings.Paired ? ""
+                : "\n\nOpis jest w dzienniku. Wyślesz go, gdy wróci sieć: Ustawienia, 0 Wyślij dziennik."), false);
             if (mode == Mode.Pair)
             {
                 pairInfo.Text = networkReport.Replace("\n", "\r\n");
@@ -1853,6 +1857,26 @@ namespace Intermanage.Collector
             else if (view == message)
             {
                 ShowView(message);
+                if (waiting && networkAnswered && Settings.Paired && !Dialog.Open)
+                {
+                    AskSendNetwork();
+                }
+            }
+        }
+
+        /// <summary>
+        /// Stan sieci do logów w retilo (od 1.23.0): opis jest już w dzienniku, więc idzie cały dziennik, jak w Ustawieniach.
+        /// </summary>
+        private void AskSendNetwork()
+        {
+            string first = networkReport.Split('\n')[0];
+            if (Dialog.Ask("Stan sieci", first + "\r\n\r\nWysłać ten opis do logów w retilo?", "Wyślij", "Nie teraz", true))
+            {
+                OnSendLog(this, EventArgs.Empty);
+            }
+            else
+            {
+                FocusInput();
             }
         }
 
@@ -1956,7 +1980,7 @@ namespace Intermanage.Collector
                 FocusInput();
                 return;
             }
-            message.Show("Wysyłam dziennik", "Kolektor musi stać na podstawce.", false);
+            message.Show("Wysyłam dziennik", "Potrzebna sieć: z podstawki albo Wi-Fi.", false);
             if (mode == Mode.Home)
             {
                 mode = Mode.Scan;

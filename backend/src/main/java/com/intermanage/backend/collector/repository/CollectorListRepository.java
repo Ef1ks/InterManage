@@ -40,6 +40,14 @@ public interface CollectorListRepository extends JpaRepository<CollectorList, UU
                 select 1 from CollectorListProtocol p where p.listId = l.id and p.undoneAt is null)""")
     long countWaiting(UUID storeId, Instant since);
 
+    /** Listy, z których nic jeszcze nie powstało (jak {@link #countWaiting}, z kolektorem). */
+    @Query("""
+            select l from CollectorList l join fetch l.collector
+            where l.storeId = :storeId and l.deletedAt is null and l.receivedAt >= :since and not exists (
+                select 1 from CollectorListProtocol p where p.listId = l.id and p.undoneAt is null)
+            order by l.receivedAt, l.id""")
+    List<CollectorList> findWithoutOutput(UUID storeId, Instant since);
+
     /** Ile nieusuniętych inwentaryzacji powstało z listy. */
     @Query(value = """
             select count(*) from collector_files f join collector_file_sources s on s.file_id = f.id

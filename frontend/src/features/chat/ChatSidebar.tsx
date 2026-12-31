@@ -110,7 +110,7 @@ export function ChatSidebar({ storeId, selected, typing, onSelect, headerActions
       (filter === 'all' ||
         (filter === 'unread'
           ? conversation.unread > 0 || conversation.markedUnread || conversation.id === selected
-          : conversation.kind !== 'DIRECT')),
+          : conversation.kind === 'STORE' || conversation.kind === 'GROUP')),
   )
   const archivedUnread = archived.filter((item) => item.unread > 0 || item.markedUnread).length
 

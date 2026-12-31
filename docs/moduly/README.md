@@ -21,7 +21,7 @@
 - Dokumenty: `docs/moduly/dokumenty.md`
 - MM między sklepami (panel w Zakupach, liczenie w telefonie, różnice, spory): `docs/moduly/mm-miedzy-sklepami.md`
 - Raporty sprzedaży: `docs/moduly/raporty-sprzedazy.md`
-- Magazyn i inwentura (Magazyn i produkty, Weryfikacja inwentury): `docs/moduly/magazyn.md`
+- Magazyn i inwentura (Magazyn i produkty, Weryfikacja inwentury, Anomalie inwentaryzacji): `docs/moduly/magazyn.md`
 - Inwentaryzacja (trwająca inwentura, tryb kolektora, wczytywanie list do Mercalys): `docs/moduly/inwentaryzacja.md`
 - Zakup mięsa: `docs/moduly/zakup-miesa.md`
 - Zamówienie warzyw (propozycja ilości, kalendarz sezonowości z AI, liczenie strat): `docs/moduly/zamowienie-warzyw.md`
@@ -41,7 +41,7 @@
 - Gazetka i promocje (Opracowanie gazetki, Ustawianie promocji): `docs/moduly/promocje.md`
 - Pliki PROTO i pliki dla programu sklepu: `docs/moduly/pliki-proto.md`
 - Karta PLU ze zdjęcia etykiety (i PLU na kodach priorytetowych): `docs/moduly/karta-plu.md`
-- Czat: `docs/moduly/czat.md`
+- Czat (i rozmowa „Intermanage” ze sprawami do załatwienia): `docs/moduly/czat.md`
 - Zgłoszenia poprawek: `docs/moduly/zgloszenia.md`
 - Zużycie AI: `docs/moduly/zuzycie-ai.md`
 - Asystent AI (czat z pytaniami o sprzedaż, zakupy i marżę przez narzędzia aplikacji): `docs/moduly/asystent-ai.md`

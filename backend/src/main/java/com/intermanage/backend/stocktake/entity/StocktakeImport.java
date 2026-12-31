@@ -3,6 +3,7 @@ package com.intermanage.backend.stocktake.entity;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
 
 import org.hibernate.annotations.UuidGenerator;
@@ -40,6 +41,10 @@ public class StocktakeImport {
     @Column(name = "whole_store", nullable = false, updatable = false)
     private boolean wholeStore;
 
+    /** Rejony z tabeli wyceny ("20,21"); puste w wydrukach sprzed V345 i bez tej tabeli. */
+    @Column(name = "regions", length = 400, updatable = false)
+    private String regions;
+
     @Column(name = "report_generated_at", nullable = false, updatable = false)
     private LocalDateTime reportGeneratedAt;
 
@@ -72,12 +77,13 @@ public class StocktakeImport {
     }
 
     public StocktakeImport(Stocktake stocktake, String fileName, String selection, boolean wholeStore,
-            LocalDateTime reportGeneratedAt, int pageCount, int lineCount, BigDecimal differenceValue,
+            List<String> regions, LocalDateTime reportGeneratedAt, int pageCount, int lineCount, BigDecimal differenceValue,
             AppUser importedBy) {
         this.stocktake = stocktake;
         this.fileName = fileName;
         this.selection = selection;
         this.wholeStore = wholeStore;
+        this.regions = regions.isEmpty() ? null : String.join(",", regions);
         this.reportGeneratedAt = reportGeneratedAt;
         this.pageCount = pageCount;
         this.lineCount = lineCount;
@@ -114,6 +120,10 @@ public class StocktakeImport {
 
     public boolean isWholeStore() {
         return wholeStore;
+    }
+
+    public List<String> getRegions() {
+        return regions == null ? List.of() : List.of(regions.split(","));
     }
 
     public LocalDateTime getReportGeneratedAt() {

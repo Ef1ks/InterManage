@@ -23,6 +23,15 @@ export function ConversationIcon({
   if (conversation.kind === 'DIRECT') {
     return <Avatar name={conversation.peer?.name ?? title} size={size} url={conversation.peer?.avatarUrl} />
   }
+  if (conversation.kind === 'SYSTEM') {
+    return (
+      <Image
+        source={require('../../assets/icon.png')}
+        accessibilityIgnoresInvertColors
+        style={{ width: size, height: size, borderRadius: size / 2 }}
+      />
+    )
+  }
   const logo = conversation.logoUrl
   if (logo && failed !== logo) {
     return (

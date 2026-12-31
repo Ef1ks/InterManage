@@ -30,6 +30,10 @@ public class AiModels {
     private static final Set<AiFeature> LIGHT = Set.of(AiFeature.DATA_ENTRY_SUGGESTIONS, AiFeature.DATA_ENTRY_NAMES,
             AiFeature.DELIVERY_DOCUMENT_SCAN, AiFeature.OFFER_NOMENCLATURE);
 
+    /** Sprawdzone tylko na Hydrogen i bez małego modelu w zapasie. */
+    private static final Set<AiFeature> HYDROGEN_ONLY = Set.of(AiFeature.DATA_ENTRY_BRANDS,
+            AiFeature.STOCKTAKE_ANOMALIES);
+
     private final String strong;
     private final String light;
     private final Map<AiFeature, String> features;
@@ -51,7 +55,7 @@ public class AiModels {
         if (own != null) {
             return own;
         }
-        if (feature == AiFeature.DATA_ENTRY_BRANDS) {
+        if (HYDROGEN_ONLY.contains(feature)) {
             return STRONG;
         }
         if (LIGHT.contains(feature)) {
@@ -62,10 +66,10 @@ public class AiModels {
 
     /**
      * Model na czas, gdy wybrany jest przeciążony albo nie odpowiada; pusty = bez zapasu. Nazwy i marki go nie mają, bo
-     * mały model podaje je już w zapytaniu o podrodzinę.
+     * mały model podaje je już w zapytaniu o podrodzinę, ani raport anomalii, bo mały model gubi w nim marki.
      */
     public String fallback(AiFeature feature) {
-        return feature == AiFeature.DATA_ENTRY_BRANDS ? "" : light;
+        return HYDROGEN_ONLY.contains(feature) ? "" : light;
     }
 
     /** Literówka w ustawieniu zatrzymuje start backendu, zamiast po cichu zostawić inny model. */

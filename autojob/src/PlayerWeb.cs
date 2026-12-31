@@ -186,7 +186,19 @@ sealed partial class Player
         if (WebWait(title, element, "", 500) == "")
             return "";
         var problem = WebClick(title, button, 10000);
-        return problem != "" ? problem : WebWait(title, element, "", 30000);
+        if (problem != "")
+            return problem;
+        // Wolny Mercalys potrafi zgubić klik w zakładkę, a drugi klik tylko pokazuje jej menu jeszcze raz.
+        // Innych przycisków (np. Szczegóły) nie ponawiamy.
+        for (var i = 0; i < 3 && button.StartsWith("mnTp_", StringComparison.Ordinal); i++)
+        {
+            if (WebWait(title, element, "", 8000) == "")
+                return "";
+            // Zakładka może na chwilę zniknąć przy przeładowaniu strony: to jeszcze nie błąd, czekamy dalej na element.
+            if (WebClick(title, button, 2000) == "")
+                UiTrace.Add("Ponowny klik w zakładkę " + button);
+        }
+        return WebWait(title, element, "", 30000);
     }
 
     string WebOpen(string title, string expander, string target, string expected)

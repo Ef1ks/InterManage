@@ -283,7 +283,9 @@ function Preview({ conversation, meId }: { conversation: ChatConversation; meId:
             ? counted(conversation.memberCount, 'osoba', 'osoby', 'osób')
             : conversation.kind === 'STORE'
               ? 'Wszyscy z tego sklepu'
-              : 'Napisz pierwszą wiadomość'}
+              : conversation.kind === 'SYSTEM'
+                ? 'Sprawy do załatwienia'
+                : 'Napisz pierwszą wiadomość'}
       </span>
     )
   }
@@ -291,7 +293,7 @@ function Preview({ conversation, meId }: { conversation: ChatConversation; meId:
   return (
     <>
       {mine && !last.retracted && last.status && !conversation.self && <Ticks status={last.status} />}
-      {conversation.kind !== 'DIRECT' && (
+      {(conversation.kind === 'STORE' || conversation.kind === 'GROUP') && (
         <span className="shrink-0">{mine ? 'Ty' : (last.authorName ?? 'Ktoś').split(' ')[0]}:</span>
       )}
       <PreviewIcon last={last} />

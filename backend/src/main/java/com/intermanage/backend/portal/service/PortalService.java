@@ -36,6 +36,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
+import com.intermanage.backend.agent.component.AgentHours;
 import com.intermanage.backend.agent.entity.AgentMacroKind;
 import com.intermanage.backend.agent.entity.AgentMacroStatus;
 import com.intermanage.backend.agent.entity.StoreAgent;
@@ -110,6 +111,7 @@ public class PortalService {
     private static final Pattern LOYALTY_FILE = Pattern.compile("(?i)^(\\d+)_\\d{6}_\\d{6}_.*Wiernosc\\.xls$");
 
     /** Pliki zaproponowane agentowi w trwającym sprawdzeniu: klucz pliku → nazwa (inne plik odrzucamy). */
+    private final AgentHours hours;
     private final Map<UUID, Map<String, String>> offered = new ConcurrentHashMap<>();
 
     private final PortalAccountRepository accounts;
@@ -129,12 +131,14 @@ public class PortalService {
     private final TransactionTemplate transaction;
     private final boolean scheduleEnabled;
 
-    public PortalService(PortalAccountRepository accounts, PortalTaskRepository tasks, PortalFileRepository files,
+    public PortalService(AgentHours hours, PortalAccountRepository accounts, PortalTaskRepository tasks,
+            PortalFileRepository files,
             StoreRepository stores, StoreAgentRepository agents, AppUserRepository users, SecretCipher cipher,
             PortalPages pages, PortalMapper mapper, AgentStreamService stream, IncidentService incidents,
             LoyaltyService loyalty, LeafletService leaflets, ProduceLeafletService produceLeaflets,
             TransactionTemplate transaction,
             @Value("${app.portal.schedule-enabled}") boolean scheduleEnabled) {
+        this.hours = hours;
         this.accounts = accounts;
         this.tasks = tasks;
         this.files = files;
@@ -394,7 +398,7 @@ public class PortalService {
     /** Następne sprawdzenie dla głównego agenta sklepu; jedno naraz w sklepie. */
     @Transactional
     public PortalApi.Next next(StoreAgentService.AgentContext agent) {
-        if (!agent.leader()) {
+        if (!agent.leader() || !hours.open(Instant.now())) {
             return new PortalApi.Next(null);
         }
         tasks.lock("portal:" + agent.storeId());

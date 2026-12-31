@@ -43,6 +43,10 @@ public class StoreInventory {
     @Column(name = "stock_date", nullable = false)
     private LocalDate stockDate;
 
+    /** Dzień poprzedniej inwentaryzacji: początek okresu w raporcie anomalii. */
+    @Column(name = "previous_date")
+    private LocalDate previousDate;
+
     /** Zatrzymane stany; puste, dopóki nie ma raportu kartoteki z tego dnia. */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "snapshot_id")
@@ -105,6 +109,14 @@ public class StoreInventory {
 
     public LocalDate getStockDate() {
         return stockDate;
+    }
+
+    public LocalDate getPreviousDate() {
+        return previousDate;
+    }
+
+    public void setPreviousDate(LocalDate previousDate) {
+        this.previousDate = previousDate;
     }
 
     public InventorySnapshot getSnapshot() {

@@ -1,7 +1,6 @@
 package com.intermanage.backend.transfernote.service;
 
 import java.util.List;
-import java.util.Objects;
 import java.util.UUID;
 
 import org.slf4j.Logger;
@@ -22,12 +21,11 @@ import com.intermanage.backend.document.service.DocumentTransferService;
 import com.intermanage.backend.transfernote.component.TransferLedger;
 import com.intermanage.backend.transfernote.component.TransferNoteStates;
 import com.intermanage.backend.transfernote.component.TransferNotices;
-import com.intermanage.backend.transfernote.dto.TransferMovement;
 import com.intermanage.backend.transfernote.entity.TransferNote;
 import com.intermanage.backend.transfernote.entity.TransferNoteKind;
 import com.intermanage.backend.transfernote.repository.TransferNoteRepository;
 
-/** Co się dzieje, gdy MM weszła do Mercalys: wpis w Dokumentach przyjmującego i powiadomienia o różnicach. */
+/** Co się dzieje, gdy MM weszła do Mercalys: wpis w Dokumentach przyjmującego i chwila, w której wyszła różnica. */
 @Service
 public class TransferReceiptService {
 
@@ -83,8 +81,8 @@ public class TransferReceiptService {
     }
 
     /**
-     * MM zmieniła stan: odświeża drugi sklep, a gdy jest już w Mercalys, uzupełnia Dokumenty i zgłasza różnicę.
-     * {@code again}: różnica z raportu dokumentów jest nowa, choć o wcześniejszej już pisaliśmy.
+     * MM zmieniła stan: odświeża drugi sklep, a gdy jest już w Mercalys, uzupełnia Dokumenty i zapisuje, kiedy
+     * wyszła różnica (pisze o niej czat). {@code again}: różnica z raportu dokumentów jest nowa, choć jedna już była.
      */
     void settle(UUID id, boolean done, boolean again) {
         UUID other = transaction.execute(status -> notes.findById(id).map(TransferNote::getTargetStoreId).orElse(null));
@@ -115,7 +113,7 @@ public class TransferReceiptService {
             if (movement != null && movement.summary().unresolved()
                     && (again || note.getDifferenceNotifiedAt() == null)) {
                 note.differenceNotified();
-                notify(movement);
+                notices.changed(movement.summary().fromStoreId());
             }
         });
         // Osobno: przypięcie w Dokumentach nie może cofnąć powiadomienia.
@@ -152,22 +150,5 @@ public class TransferReceiptService {
                 log.info("Przyjęcie MM {} niepodpięte w Dokumentach: {}", id, e.getMessage());
             }
         }
-    }
-
-    /** Różnicę wprowadza u siebie sklep wydający, więc powiadomienie jest dla niego (i dla autora MM). */
-    private void notify(TransferLedger.Movement movement) {
-        TransferMovement summary = movement.summary();
-        boolean unissued = summary.status() == TransferMovement.Status.UNISSUED;
-        long wrong = summary.lines().stream().filter(line -> line.difference().signum() != 0).count();
-        UUID subject = summary.noteId() != null ? summary.noteId()
-                : summary.documentId() != null ? summary.documentId() : summary.receiptId();
-        notices.send(summary.fromStoreId(), TransferNotices.Audience.OFFICE, subject,
-                unissued ? "Przyjęta MM bez wydania" : "Różnica na " + TransferLedger.named(summary.number()),
-                unissued ? summary.toStore() + " przyjął towar bez wydania. Wskaż swoją MM albo ją utwórz"
-                        : summary.toStore() + " przyjął inną ilość, pozycji: " + wrong
-                                + ". Wprowadź poprawki albo poproś o ponowne przeliczenie",
-                movement.note() == null || unissued ? List.of()
-                        : java.util.stream.Stream.of(movement.note().getApprovedById()).filter(Objects::nonNull)
-                                .toList());
     }
 }

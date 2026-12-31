@@ -90,11 +90,15 @@ namespace Intermanage.Collector
             return socket != null ? "błąd " + socket.ErrorCode : error.GetType().Name;
         }
 
-        /// <summary>Opis do „Stan sieci”: wystarczy zrzut, żeby wiedzieć, co nie działa.</summary>
-        public static string Report(Uri server)
+        /// <summary>
+        /// Opis do „Stan sieci”: wystarczy zrzut, żeby wiedzieć, co nie działa. „Połączenie” (od 1.23.0) mówi, którą kartą
+        /// idzie ruch do serwera, a „Karty” pokazują wszystkie nazwy z systemu.
+        /// </summary>
+        public static string Report(Uri server, out bool answered)
         {
+            answered = false;
             StringBuilder text = new StringBuilder();
-            text.Append("Podstawka: ").Append(Native.OnCradle ? "tak" : "nie (zasilanie z baterii)");
+            text.Append("\nZasilanie z podstawki: ").Append(Native.OnCradle ? "tak" : "nie (bateria)");
             string own = OwnAddress();
             text.Append("\nAdres kolektora: ").Append(own.Length > 0 ? own : "brak");
             int from = Environment.TickCount;
@@ -103,18 +107,40 @@ namespace Intermanage.Collector
             text.Append(" (").Append(Environment.TickCount - from).Append(" ms)");
             text.Append("\nZapamiętane: ").Append(Settings.Addresses.Length > 0 ? Settings.Addresses : "brak");
             from = Environment.TickCount;
+            Http.LocalAddress = null;
             try
             {
                 Http.Text("GET", "/api/auth/csrf", null);
+                answered = true;
                 text.Append("\nSerwer: odpowiada");
             }
             catch (HttpException error)
             {
+                answered = error.Status > 0;
                 text.Append("\nSerwer: ").Append(error.Status > 0 ? "odpowiada " + error.Status : error.Message);
             }
             text.Append(" (").Append(Environment.TickCount - from).Append(" ms)");
             text.Append("\nZegar: ").Append(DateTime.Now.ToString("dd.MM.yyyy HH:mm"));
-            return text.ToString();
+            string problem;
+            List<Adapter> adapters = Adapters.Read(out problem);
+            text.Append("\nKarty: ").Append(problem.Length > 0 ? problem : adapters.Count == 0 ? "brak" : adapters.Count.ToString());
+            foreach (Adapter adapter in adapters)
+            {
+                text.Append("\n- ").Append(adapter.Line());
+            }
+            return Connection(adapters, Http.LocalAddress, found.Count > 0 ? found[0] : null, answered) + text;
+        }
+
+        /// <summary>Pierwszy wiersz opisu: Wi-Fi albo podstawka i nazwa karty.</summary>
+        private static string Connection(List<Adapter> adapters, IPAddress local, IPAddress server, bool answered)
+        {
+            Adapter used = Adapters.Used(adapters, local, server);
+            if (used == null)
+            {
+                return "Połączenie: " + (answered ? "jest, karta nieznana" : "brak");
+            }
+            return "Połączenie: " + used.Kind + (used.Ssid.Length > 0 ? " " + used.Ssid : "") + ", karta " + used.Name
+                + (answered ? "" : ", bez serwera");
         }
 
         /// <summary>Adresy nazwy (pusta = ten kolektor) z limitem czasu, bo DNS na Windows CE potrafi zawisnąć.</summary>

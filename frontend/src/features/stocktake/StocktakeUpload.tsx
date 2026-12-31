@@ -24,7 +24,13 @@ export function StocktakeUpload({ storeId, title }: { storeId: string; title: st
             ? `Nowe: ${result.createdCount}, zmienione: ${result.updatedCount}, już bez różnicy: ${result.resolvedCount}.`
             : `Nowe: ${result.createdCount}, zmienione: ${result.updatedCount}.`,
         })
-        navigate(`${stocktakePath}/${result.stocktakeId}`)
+        // Wydruk działu ma od razu raport anomalii; raport całego sklepu zaczyna od listy do przeliczenia.
+        navigate(
+          `${stocktakePath}/${result.stocktakeId}` +
+            (!result.wholeStore && result.regions.length > 0
+              ? `?widok=anomalie&dzial=${result.regions.join(',')}`
+              : ''),
+        )
       },
       onSettled: () => setPendingFile(undefined),
     })

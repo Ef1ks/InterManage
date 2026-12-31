@@ -207,11 +207,7 @@ public class TransferDifferenceService {
                     ? summary.documentId() : null, storeId, description.strip(), users.getReferenceById(userId)));
             return ledger.find(storeId, noteId, documentId, null).summary();
         });
-        UUID subject = result.noteId() != null ? result.noteId() : result.documentId();
-        transaction.executeWithoutResult(status -> notices.send(result.toStoreId(),
-                TransferNotices.Audience.COUNTING, subject, "MM do ponownego przeliczenia",
-                result.number() + " od " + result.fromStore() + ": " + description.strip()));
-        notices.changed(result.fromStoreId());
+        notices.changed(result.toStoreId(), result.fromStoreId());
         return result;
     }
 }

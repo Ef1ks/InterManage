@@ -1,6 +1,7 @@
 package com.intermanage.backend;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.math.BigDecimal;
 import java.nio.file.Files;
@@ -9,6 +10,8 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import com.intermanage.backend.stocktake.component.StocktakeAnalyzer;
 import com.intermanage.backend.stocktake.component.StocktakeReportParser;
@@ -22,6 +25,18 @@ class StocktakeRealFileTests {
 
     static boolean fileExists() {
         return Files.exists(FILE);
+    }
+
+    /** Wydruki działów mają ramkę całego sklepu, a obejmują tylko rejony z tabeli wyceny. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {"1 v1.pdf | 01", "20-21 v1.pdf | 20,21", "66-67 v1.pdf | 66,67"})
+    void departmentPrintIsNotTheWholeStore(String file, String regions) throws Exception {
+        Path path = Path.of("../pliki", file);
+        assumeTrue(Files.exists(path));
+        ParsedStocktakeReport report = new StocktakeReportParser().parse(path);
+        assertThat(report.regions()).containsExactly(regions.split(","));
+        assertThat(report.wholeStore()).isFalse();
+        assertThat(report.rows()).isNotEmpty();
     }
 
     @Test

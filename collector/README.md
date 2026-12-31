@@ -78,6 +78,8 @@ pulpicie i w `\Application\Startup` (start z systemem). Ponowne uruchomienie nap
   nowy, sprawdza SHA-256 i dopiero wtedy podmienia.
 - **Sieć** (`Network.cs`, Menu → Stan sieci): DNS z limitem czasu, a gdy nie działa (bywa po powrocie na podstawkę),
   zapamiętane adresy serwera; tożsamość i tak sprawdza certyfikat. Próba bez postępu przez 3 minuty zaczyna się od nowa.
+- **Wi-Fi czy podstawka** (`Adapters.cs`): „Stan sieci” podaje, którą kartą idzie ruch do serwera, wypisuje karty z systemu
+  i proponuje wysłanie opisu do logów w retilo.
 - **Aktualizacje** (`Updater.cs`, `shared/Versions.cs`): `status` mówi, jaka wersja jest na serwerze; nowsza pobiera się
   przed danymi (SHA-256, plik bez zmian jest kopiowany z bieżącej wersji) i uruchamia po minucie bez pracy na podstawce
   albo z Menu. Jest na próbie do pierwszego połączenia z serwerem: gdy nie da się jej uruchomić, 3 starty nie wystarczą

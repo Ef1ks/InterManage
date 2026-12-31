@@ -242,6 +242,10 @@ public interface StoreFileQueueRepository extends JpaRepository<StoreFileQueueIt
             for update""")
     List<MacroFile> findMacroFiles(UUID jobId);
 
+    /** Czy makro ma dalej swoje pliki (ponowione oddaje je nowemu zleceniu). */
+    @Query(value = "select exists(select 1 from store_file_queue where macro_job_id = :jobId)", nativeQuery = true)
+    boolean hasMacroFiles(UUID jobId);
+
     Optional<StoreFileQueueItem> findFirstByStoreIdAndFolderKeyAndFileNameOrderByCreatedAtDesc(UUID storeId,
             String folderKey, String fileName);
 

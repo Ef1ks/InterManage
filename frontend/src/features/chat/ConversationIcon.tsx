@@ -26,6 +26,9 @@ export function ConversationIcon({
       />
     )
   }
+  if (conversation.kind === 'SYSTEM') {
+    return <img src="/favicon.svg" alt="" className={cn('shrink-0 rounded-full object-cover', className)} />
+  }
   if (conversation.logoUrl) {
     return (
       <img src={conversation.logoUrl} alt="" className={cn('shrink-0 rounded-full bg-muted object-cover', className)} />

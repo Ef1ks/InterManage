@@ -25,7 +25,8 @@ Strona `/inwentaryzacja` (menu Magazyn i dane, od 2026-12-27, V329): trwająca i
 
 - **Koło „Artykuły” nad zakładkami:** ile artykułów ze stanem na plusie albo na minusie jest policzonych, z liczby artykułów (nie z wartości). Jedna wspólna liczba, bez podziału na stan na plusie i na minusie (ustalone 2026-12-30). Artykuł ze stanem 0 nie wchodzi, także policzony. Zawsze cały sklep, bez filtrów. Procent zaokrągla się w dół, więc 100% znaczy „wszystko”.
 - **Koło „Suma ilości”** (2026-12-30): suma policzonych ilości z sumy stanów, w której stany na minusie są odjęte (20 000 − 5 000 = 15 000). Wchodzą ilości wszystkich policzonych artykułów, także ze stanem 0, więc może wyjść ponad 100%. Sztuki i kilogramy są dodane razem.
-- **Paski nomenklatur pod kołami**, od najmniej policzonej: klik w rejon pokazuje jego rodziny, w rodzinę podrodziny, a w podrodzinę niepoliczone artykuły w Różnicach. Poziom jest w adresie (`dzial`).
+- **Rejony 24, 36 i 46** (`StocktakeAnalyzer.PRODUCTION_REGIONS`) nie wchodzą do kół całego sklepu ani do „do policzenia” (stany z nierozliczonej produkcji); ich pasek zostaje z dopiskiem (`ProgressGroup.production`).
+- **Paski nomenklatur pod kołami**, po numerze od 1 do 99: klik w rejon pokazuje jego rodziny, w rodzinę podrodziny, a w podrodzinę niepoliczone artykuły w Różnicach. Poziom jest w adresie (`dzial`).
 - **Ołówek w Różnicach** zmienia policzoną ilość, w dwóch krokach: wpisanie i „Na pewno zmienić ilość?”. Tylko w aplikacji, w Mercalys poprawia ją człowiek (plikiem się nie da). Wymaga `INVENTORY:EDIT` i trwającej inwentury.
 - **Zapisana jest zmiana, nie ilość końcowa:** 10 poprawione na 12 to +2, więc lista z 3 sztukami wgrana później daje 15, jak w Mercalys. Gdy w trakcie wpisywania doszła lista, serwer odrzuca zmianę (409).
 - Niepoliczony po wpisaniu ilości, także 0, jest policzony. Przy artykule widać kto, kiedy i z ilu na ile; „Cofnij” cofa ostatnią zmianę.
@@ -65,5 +66,6 @@ Ten sam tryb ma kolektor na Androidzie, tylko bez pytania na podstawce (tam zaws
 
 ## Strona
 
+- **Zakładka Anomalie** (`?widok=anomalie&dzial=67`): marki i artykuły ze wspólną przyczyną różnic, przycisk „Znajdź anomalie” przy dziale policzonym co najmniej w 80%, niepoliczone wchodzą jako 0 z dopiskiem. Opis: Anomalie inwentaryzacji w `magazyn`.
 - Front `features/store-inventory` (`features/inventory` to starsza Lista towarów). Zakładka Listy: skąd, kto, kiedy, ile artykułów, stan makra. Zakładka Różnice: stan, policzono, różnica w ilości i w zł zakupu, na których listach jest artykuł; filtry Policzone / Niepoliczone / Wszystkie, Niezgodne / Brakuje / Nadwyżka / Zgodne, „Różnica co najmniej” w zł albo w ilości (w obie strony), nomenklatura, ostatni dostawca, marka. Filtry są w adresie, wydruk ma dokładnie to, co wybrane. Zakładka Nomenklatury: rejony i rodziny z liczbą policzonych i niepoliczonych, brakiem, nadwyżką i wynikiem z policzonych; klik pokazuje artykuły.
 - Okno wydruku `LoadInventoryDialog` jest wspólne z Kolektory → Inwentaryzacje i z „Zrób teraz” we Wprowadzaniu danych i Danych z kolektorów (`InventoryDialog`). „Na przyszłość” odkłada plik, „Tylko plik” zapisuje go bez makra.

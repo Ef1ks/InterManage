@@ -13,7 +13,7 @@ Moduł `market` (V326, 27.12.2026), wymaga RetiloDo 1.49 i ARetilo 1.22.0. Kompu
 - **Minuta sklepu** (`agent/component/StoreMinutes`): 1-15 po pełnej godzinie, według kolejności założenia sklepów, ta sama co w oczekujących etykietach. Przy najwyżej 15 sklepach każdy ma inną.
 - **Poprzednie dni** od 6:20 do 23:00: gdy aktualizacja danych nie jest już należna i nie trwa, nic nie czeka w kolejce, od 3 minut nie działało żadne makro i nie jest pora sprzedaży godzinowej. Automat pilnuje 28 dni wstecz (bez świąt), paczkami po 8 raportów, od najnowszego dnia. Dzień pobrany w trakcie (`complete = false`) pobiera się jeszcze raz po północy.
 - **Starsze dni** zleca osoba w Imporcie danych (`MarketDaysCard`, `POST .../market/days`, IMPORTS:EDIT, najwyżej rok naraz).
-- Dzień ma 3 próby (`MarketReportDay.MAX_ATTEMPTS`); makro, którego nikt nie podjął, nie liczy się jako próba. Po 3 makrach z rzędu bez żadnego raportu automat czeka do jutra i wysyła push (`MacroFailureNotifier`); wstrzymanie zdejmuje zapis logowania albo udane „Pobierz teraz”.
+- Dzień ma 3 próby (`MarketReportDay.MAX_ATTEMPTS`); makro, którego nikt nie podjął, nie liczy się jako próba. Po 3 makrach z rzędu bez żadnego raportu automat czeka do jutra i pisze na czacie (`MacroFailureNotifier`, czat.md); wstrzymanie zdejmuje zapis logowania albo udane „Pobierz teraz”.
 - Dzień bez danych (sklep zamknięty) makro zgłasza kodem `521-RRRR-MM-DD=EMPTY` i zapisuje się jako pobrany, pusty.
 
 ## Logowanie

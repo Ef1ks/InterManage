@@ -24,6 +24,8 @@ Po każdej zmianie w `frontend/`, przed zgłoszeniem, że gotowe:
 5. Znalezione błędy naprawiamy i sprawdzamy jeszcze raz. Na końcu zamykamy sesję i zatrzymujemy tylko serwery, które sami uruchomiliśmy.
 6. W odpowiedzi piszemy, co zostało sprawdzone. Jeśli czegoś nie dało się sprawdzić, mówimy to wprost.
 
+Pilnują tego hooki z `.claude/settings.json`: `require-skills.mjs` blokuje zmianę `.tsx`/`.css` (i całego `mobile/`) bez załadowanych skilli z `CLAUDE.md`, a `verify-frontend.mjs` nie pozwala zakończyć odpowiedzi, gdy po ostatniej zmianie wyglądu nie było zrzutu ekranu z `agent-browser` (o tę samą zmianę upomina raz).
+
 ## Wspólne zachowania
 
 - **Statystyki przy każdym artykule:** wiersz z artykułem (nazwa, ITM8) dostaje `features/sales/ArticleStatsButton`: ikonka otwiera okno `SalesChartDialog` w bieżącym sklepie (kartoteka, wykres, dostawy, protokoły), z własnym stanem, bez podpinania okna na stronie, i zagnieżdża się w oknie, z którego ją otwarto. Widzi ją `SALES:VIEW`, `INVENTORY:VIEW` albo `DATA_ENTRY:VIEW` (`useCanSeeArticleStats`, w API `Access.ARTICLE_STATS`). `foreign`: artykuł z innego sklepu (MM, formularz dostawcy), wtedy lokalny ITM8 `99…` nie ma przycisku, bo u nas to inny towar. `skipTab`: wiersz z polem ilości, Tab ma chodzić po polach. Krótki ITM8 (plik bazy) jest dopełniany do 13 cyfr, ale gdy wiersz ma artykuł z kartoteki, podajemy jego ITM8.

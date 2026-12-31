@@ -201,26 +201,10 @@ public class TransferCountService {
                     .filter(line -> line.getCountedQuantity().signum() == 0).count());
         });
         if (!saved.repeated()) {
-            transaction.executeWithoutResult(status -> tell(saved.movement(), saved.result(),
-                    principal.getId(), saved.missing()));
+            // Co dalej z MM (przyjęcie albo poprawki), pisze czat: TransferMatters.
+            notices.changed(saved.movement().toStoreId(), saved.movement().fromStoreId());
         }
         return saved.result();
-    }
-
-    private void tell(TransferMovement movement, TransferCount.Result result, UUID userId, int missing) {
-        UUID subject = movement.noteId() != null ? movement.noteId() : movement.documentId();
-        String by = users.findById(userId).map(AppUser::getDisplayName).orElse("Magazynier");
-        if (result.confirmed()) {
-            notices.send(movement.fromStoreId(), TransferNotices.Audience.OFFICE, subject,
-                    "Przeliczenie potwierdzone", movement.toStore() + ": po ponownym przeliczeniu "
-                            + TransferLedger.named(movement.number()) + " ilości są te same. Wprowadź poprawki");
-            notices.changed(movement.toStoreId());
-            return;
-        }
-        notices.send(movement.toStoreId(), TransferNotices.Audience.OFFICE, subject, "MM do przyjęcia na komputerze",
-                TransferLedger.named(movement.number()) + " od " + movement.fromStore() + ". Przeliczenie: " + by
-                        + (missing == 0 ? "" : ", pozycji bez towaru: " + missing));
-        notices.changed(movement.fromStoreId());
     }
 
     /** Osoba, która wydała towar, nie może potwierdzić jego przyjęcia w drugim sklepie. */

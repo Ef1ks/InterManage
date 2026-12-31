@@ -790,6 +790,11 @@ namespace Intermanage.Collector
         private string text = "";
         private bool error;
 
+        public string Title
+        {
+            get { return title; }
+        }
+
         public void Show(string newTitle, string newText, bool isError)
         {
             title = newTitle;

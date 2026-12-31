@@ -107,6 +107,7 @@ const unreadLabel = (count: number) =>
 function subtitle(conversation: ChatConversation, members: ChatPerson[], meId: string): string {
   if (conversation.self) return 'Wiadomości do siebie'
   if (conversation.kind === 'DIRECT') return conversation.storeName ?? ''
+  if (conversation.kind === 'SYSTEM') return 'Sprawy do załatwienia'
   const names = members.filter((member) => member.id !== meId).map((member) => member.name.split(' ')[0])
   return `${counted(members.length, 'osoba', 'osoby', 'osób')} · ${[...names.slice(0, 12), 'Ty'].join(', ')}`
 }
@@ -396,7 +397,7 @@ function ChatThread({ id }: { id: string }) {
     [first, meId],
   )
 
-  const group = first?.conversation.kind !== 'DIRECT'
+  const group = first?.conversation.kind === 'STORE' || first?.conversation.kind === 'GROUP'
   const canPost = first?.conversation.canPost ?? false
   const renderItem = useCallback(
     ({ item }: { item: MessageRowData }) => (
@@ -651,7 +652,9 @@ function ChatThread({ id }: { id: string }) {
             { backgroundColor: t.card, color: t.mutedText, paddingBottom: Math.max(bottom, 14) },
           ]}
         >
-          W tej grupie piszą tylko osoby, które nią zarządzają.
+          {conversation.kind === 'SYSTEM'
+            ? 'Tu pisze tylko aplikacja, gdy coś czeka na Ciebie w sklepie.'
+            : 'W tej grupie piszą tylko osoby, które nią zarządzają.'}
         </Text>
       )}
       <MediaViewer items={gallery} openId={mediaId} onClose={() => setMediaId(null)} />

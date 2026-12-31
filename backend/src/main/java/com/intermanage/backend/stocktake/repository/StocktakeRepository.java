@@ -118,6 +118,8 @@ public interface StocktakeRepository extends JpaRepository<Stocktake, UUID> {
         BigDecimal getSoldAfter();
 
         boolean getResolved();
+
+        UUID getLastImportId();
     }
 
     /** Wszystkie artykuły inwentury z rejonem z kartoteki i sprzedażą z okresu po inwenturze. */
@@ -133,7 +135,7 @@ public interface StocktakeRepository extends JpaRepository<Stocktake, UUID> {
                    l.difference_quantity as differenceQuantity, l.difference_value as differenceValue,
                    l.first_difference_value as firstDifferenceValue, l.article_kind as articleKind,
                    p.region_code as regionCode, n.name as regionName, coalesce(s.quantity, 0) as soldAfter,
-                   l.resolved_import_id is not null as resolved
+                   l.resolved_import_id is not null as resolved, l.last_import_id as lastImportId
             from stocktake_lines l
             left join products p on p.store_id = :storeId and p.itm8 = l.itm8
             left join nomenclatures n on n.store_id = :storeId and n.code = p.region_code

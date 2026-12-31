@@ -37,5 +37,7 @@ public enum AiFeature {
     /** Działy na tle sklepu: dlaczego dział rośnie wyraźnie szybciej albo wolniej niż cały sklep. */
     DEPARTMENT_GROWTH,
     /** Oferty hurtowni: podrodzina towaru, którego nie ma w kartotece żadnego sklepu. */
-    OFFER_NOMENCLATURE
+    OFFER_NOMENCLATURE,
+    /** Raport anomalii inwentaryzacji: marki i artykuły z różnicami, co się stało i co sprawdzić. */
+    STOCKTAKE_ANOMALIES
 }

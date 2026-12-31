@@ -101,7 +101,9 @@ export function ConversationInfo({
               ? 'Informacje o kontakcie'
               : info?.conversation.kind === 'STORE'
                 ? 'Informacje o czacie sklepu'
-                : 'Informacje o grupie'
+                : info?.conversation.kind === 'SYSTEM'
+                  ? 'Informacje o rozmowie'
+                  : 'Informacje o grupie'
 
   const jumpTo = (messageId: string) => {
     requestJump(conversationId, messageId)
@@ -213,6 +215,10 @@ function MainView({
               {lastSeen(peer.lastSeenAt, peer.online)}
             </p>
           </>
+        ) : conversation.kind === 'SYSTEM' ? (
+          <p className="max-w-xs text-center text-sm text-balance text-muted-foreground">
+            Aplikacja pisze tu o sprawach, które ktoś w sklepie musi załatwić. Widzisz je tylko Ty.
+          </p>
         ) : (
           <p className="text-sm text-muted-foreground">
             {conversation.kind === 'STORE' ? 'Czat sklepu' : 'Grupa'} ·{' '}
@@ -244,18 +250,16 @@ function MainView({
         </div>
       </section>
 
-      {peer ? (
-        peer.about && (
-          <Section>
-            <p className="text-xs font-medium text-muted-foreground">Informacje</p>
-            <p className="mt-1 text-sm whitespace-pre-wrap">{peer.about}</p>
-          </Section>
-        )
-      ) : (
-        <Description info={info} />
-      )}
+      {peer
+        ? peer.about && (
+            <Section>
+              <p className="text-xs font-medium text-muted-foreground">Informacje</p>
+              <p className="mt-1 text-sm whitespace-pre-wrap">{peer.about}</p>
+            </Section>
+          )
+        : conversation.kind !== 'SYSTEM' && <Description info={info} />}
 
-      <MediaRow info={info} onOpen={onMedia} />
+      {conversation.kind !== 'SYSTEM' && <MediaRow info={info} onOpen={onMedia} />}
 
       <Section className="px-0 py-2">
         <button
@@ -286,7 +290,7 @@ function MainView({
 
       {conversation.kind !== 'DIRECT' && conversation.canManage && <PostingRow conversation={conversation} />}
 
-      {conversation.kind !== 'DIRECT' && <Members info={info} />}
+      {(conversation.kind === 'STORE' || conversation.kind === 'GROUP') && <Members info={info} />}
 
       {peer && info.commonGroups.length > 0 && (
         <Section className="px-0">

@@ -21,6 +21,7 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.intermanage.backend.agent.component.AgentHours;
 import com.intermanage.backend.agent.component.StoreMinutes;
 import com.intermanage.backend.agent.dto.AgentMacroApi;
 import com.intermanage.backend.agent.entity.AgentFeature;
@@ -71,6 +72,7 @@ public class MarketReportService {
     private static final Set<AgentMacroStatus> NOT_TAKEN = Set.of(AgentMacroStatus.NO_COMPUTER,
             AgentMacroStatus.CANCELLED);
 
+    private final AgentHours hours;
     private final AgentMacroService macros;
     private final AgentMacroJobRepository jobs;
     private final StoreAgentRepository agents;
@@ -89,7 +91,8 @@ public class MarketReportService {
     private final LocalTime hourlyTo;
     private final LocalTime daysFrom;
 
-    public MarketReportService(AgentMacroService macros, AgentMacroJobRepository jobs, StoreAgentRepository agents,
+    public MarketReportService(AgentHours hours, AgentMacroService macros, AgentMacroJobRepository jobs,
+            StoreAgentRepository agents,
             StoreAgentFeatureRepository features, StoreAgentFeatureService featureSwitches,
             DailyDataUpdateService dailyUpdates, MarketAccountRepository accounts, MarketReportDayRepository days,
             MarketImportService imports, StoreMinutes minutes, MacroFailureNotifier notifier, AppUserRepository users,
@@ -98,6 +101,7 @@ public class MarketReportService {
             @Value("${app.agent.market-reports.hourly-from:07:00}") LocalTime hourlyFrom,
             @Value("${app.agent.market-reports.hourly-to:23:00}") LocalTime hourlyTo,
             @Value("${app.agent.market-reports.days-from:06:20}") LocalTime daysFrom) {
+        this.hours = hours;
         this.macros = macros;
         this.jobs = jobs;
         this.agents = agents;
@@ -188,7 +192,8 @@ public class MarketReportService {
 
     /** Po wszystkich: aktualizacja danych zrobiona i od chwili nie ma w sklepie żadnego makra. */
     private boolean quiet(UUID storeId, Instant now) {
-        return !agents.isUpdating(storeId) && !dailyUpdates.due(storeId) && jobs.findPending(storeId).isEmpty()
+        return !agents.isUpdating(storeId) && !dailyUpdates.due(storeId) && jobs.findPending(storeId).stream()
+                .allMatch(job -> hours.waitsForMorning(job.getKind(), job.getStatus(), now))
                 && !jobs.anyRunningSince(storeId, now.minus(QUIET));
     }
 
@@ -248,7 +253,7 @@ public class MarketReportService {
         if (job.getStatus() == AgentMacroStatus.FAILED && account != null && job.getStartedAt() != null
                 && (account.getLastImportAt() == null || account.getLastImportAt().isBefore(job.getStartedAt()))
                 && account.failed(LocalDate.now(StoreTime.ZONE))) {
-            notifier.notify(job.getStore(), "Raporty z Marketu się nie pobierają", job.getResultMessage(),
+            notifier.notify(job.getStore(), job.getKind(), "Raporty z Marketu się nie pobierają", job.getResultMessage(),
                     "Automat czeka do jutra. Po poprawieniu zapisz logowanie do Marketu jeszcze raz albo kliknij "
                             + "„Pobierz teraz”.");
         }

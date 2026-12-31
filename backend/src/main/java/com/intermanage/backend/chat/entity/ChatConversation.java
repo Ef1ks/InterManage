@@ -18,10 +18,13 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
-/** Rozmowa czatu: czat sklepu, grupa albo rozmowa dwóch osób ({@link ChatKind}). */
+/** Rozmowa czatu: czat sklepu, grupa, rozmowa dwóch osób albo wiadomości od aplikacji ({@link ChatKind}). */
 @Entity
 @Table(name = "chat_conversations")
 public class ChatConversation {
+
+    /** Nazwa rozmowy {@link ChatKind#SYSTEM} i autor jej wiadomości (nie ma konta). */
+    public static final String SYSTEM_NAME = "Intermanage";
 
     @Id
     @UuidGenerator(style = UuidGenerator.Style.VERSION_7)
@@ -81,6 +84,15 @@ public class ChatConversation {
 
     public static ChatConversation direct(UUID first, UUID second, AppUser createdBy) {
         return new ChatConversation(ChatKind.DIRECT, null, null, directKey(first, second), createdBy);
+    }
+
+    /** Rozmowa „Intermanage” tego konta; członkiem jest tylko ono. */
+    public static ChatConversation system(UUID userId) {
+        return new ChatConversation(ChatKind.SYSTEM, null, SYSTEM_NAME, systemKey(userId), null);
+    }
+
+    public static String systemKey(UUID userId) {
+        return userId + ":system";
     }
 
     /** Klucz pary kont, ten sam bez względu na to, kto zaczął rozmowę. */
@@ -148,7 +160,7 @@ public class ChatConversation {
 
     /** Rozmowa z samym sobą (notatki, „Ty”): para z tym samym kontem po obu stronach. */
     public boolean isSelf() {
-        return directKey != null && directKey.substring(0, directKey.indexOf(':'))
+        return kind == ChatKind.DIRECT && directKey.substring(0, directKey.indexOf(':'))
                 .equals(directKey.substring(directKey.indexOf(':') + 1));
     }
 

@@ -7,6 +7,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -22,9 +23,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import com.intermanage.backend.auth.entity.AppUser;
-import com.intermanage.backend.auth.repository.AppUserRepository;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
+import com.intermanage.backend.chat.entity.ChatNoticeKind;
 import com.intermanage.backend.common.component.Nip;
 import com.intermanage.backend.common.component.StoreTime;
 import com.intermanage.backend.common.exception.ApiException;
@@ -46,9 +46,7 @@ import com.intermanage.backend.ksef.repository.KsefInvoiceRepository;
 import com.intermanage.backend.ksef.repository.KsefInvoiceSearch;
 import com.intermanage.backend.ksef.repository.KsefInvoiceXmlRepository;
 import com.intermanage.backend.ksef.service.KsefInvoiceService;
-import com.intermanage.backend.push.service.PushService;
-import com.intermanage.backend.store.entity.Store;
-import com.intermanage.backend.store.repository.StoreRepository;
+import com.intermanage.backend.notice.service.NoticeService;
 import com.intermanage.backend.supplier.entity.Supplier;
 import com.intermanage.backend.supplier.repository.SupplierRepository;
 
@@ -78,6 +76,8 @@ public class DeliveryInvoiceService {
     /** Okno ręcznego przypięcia: tyle faktur bez szukania i tyle wyników wyszukiwarki. */
     private static final int MANUAL_LIST = 60;
     private static final int MANUAL_SEARCH = 100;
+    private static final Set<EntryState> STOPPED = EnumSet.of(EntryState.PREVIEW, EntryState.FAILED,
+            EntryState.MANUAL);
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("d.MM HH:mm");
     private static final Pattern DIGITS = Pattern.compile("\\d+");
     private static final Pattern DATE_SUFFIX =
@@ -95,10 +95,8 @@ public class DeliveryInvoiceService {
     private final KsefInvoiceReader reader;
     private final DeliveryProgressService progress;
     private final IntakeStoreSettingsRepository storeSettings;
-    private final StoreRepository stores;
     private final SupplierRepository suppliers;
-    private final AppUserRepository users;
-    private final PushService push;
+    private final NoticeService notices;
     private final DeliveryMapper mapper;
     private final TransactionTemplate transaction;
 
@@ -106,7 +104,8 @@ public class DeliveryInvoiceService {
             KsefConnectionRepository connections, KsefBaseSupplierCodeRepository baseSupplierCodes,
             KsefInvoiceService ksefInvoices, KsefInvoiceXmlRepository xmlFiles, KsefInvoiceReader reader,
             DeliveryProgressService progress, IntakeStoreSettingsRepository storeSettings,
-            StoreRepository stores, SupplierRepository suppliers, AppUserRepository users, PushService push, DeliveryMapper mapper, TransactionTemplate transaction) {
+            SupplierRepository suppliers, NoticeService notices,
+            DeliveryMapper mapper, TransactionTemplate transaction) {
         this.deliveries = deliveries;
         this.invoices = invoices;
         this.connections = connections;
@@ -116,10 +115,8 @@ public class DeliveryInvoiceService {
         this.reader = reader;
         this.progress = progress;
         this.storeSettings = storeSettings;
-        this.stores = stores;
         this.suppliers = suppliers;
-        this.users = users;
-        this.push = push;
+        this.notices = notices;
         this.mapper = mapper;
         this.transaction = transaction;
     }
@@ -418,8 +415,8 @@ public class DeliveryInvoiceService {
     }
 
     /**
-     * SLA: dostawy niewprowadzone po {@code sla_hours} od zgłoszenia, każda raz. Powiadomienie dostają konta z
-     * {@code DELIVERY_INTAKE:EDIT} w sklepie (kilka dostaw sklepu w jednym powiadomieniu).
+     * SLA: dostawy niewprowadzone po {@code sla_hours} od zgłoszenia, każda raz, jako sprawa na czacie. O tej, która
+     * stanęła (błąd, ręcznie, podgląd), osoby już wiedzą z {@link DeliveryMatters}.
      */
     @Transactional
     public int notifyOverdue() {
@@ -427,45 +424,27 @@ public class DeliveryInvoiceService {
         List<Delivery> overdue = deliveries.findOverdue(now.minus(LOOKBACK), now.minus(Duration.ofHours(1)));
         Map<UUID, List<Delivery>> byStore = overdue.stream()
                 .collect(Collectors.groupingBy(Delivery::getStoreId, LinkedHashMap::new, Collectors.toList()));
-        int sent = 0;
+        int reported = 0;
         for (Map.Entry<UUID, List<Delivery>> entry : byStore.entrySet()) {
             int hours = storeSettings.findById(entry.getKey()).map(IntakeStoreSettings::getSlaHours)
                     .orElse(IntakeStoreSettings.DEFAULT_SLA_HOURS);
             Instant limit = now.minus(Duration.ofHours(hours));
             // Dostawa z WZ na fakturze innej dostawy nie czeka na nic swojego: pilnuje się tamtej.
             Set<UUID> shared = progress.sharedInvoices(entry.getKey(), entry.getValue()).keySet();
-            List<Delivery> late = entry.getValue().stream().filter(d -> d.getCreatedAt().isBefore(limit))
-                    .filter(d -> !shared.contains(d.getId())).toList();
-            if (late.isEmpty()) {
-                continue;
-            }
-            List<UUID> recipients = editors(entry.getKey());
-            Store store = stores.findById(entry.getKey()).orElseThrow();
-            List<String> lines = new ArrayList<>();
-            for (Delivery delivery : late) {
+            for (Delivery delivery : entry.getValue()) {
+                if (!delivery.getCreatedAt().isBefore(limit) || shared.contains(delivery.getId())) {
+                    continue;
+                }
                 delivery.slaNotified();
-                lines.add(name(delivery) + " (" + delivery.getCreatedAt().atZone(StoreTime.ZONE).format(TIME) + ")");
-            }
-            if (!recipients.isEmpty()) {
-                push.notify(recipients, "Dostawy czekają ponad " + hours + " h · sklep " + store.getNumber(),
-                        "Niewprowadzone: " + String.join(", ", lines.subList(0, Math.min(lines.size(), 5)))
-                                + (lines.size() > 5 ? " i " + (lines.size() - 5) + " więcej" : ""),
-                        Map.of("url", "/delivery-intake"));
-                sent++;
+                if (delivery.getEntryState() == null || !STOPPED.contains(delivery.getEntryState())) {
+                    notices.report(DeliveryMatters.matter(ChatNoticeKind.DELIVERY_OVERDUE, delivery,
+                            "niewprowadzona ponad " + hours + " h, zgłoszona "
+                                    + delivery.getCreatedAt().atZone(StoreTime.ZONE).format(TIME), now));
+                    reported++;
+                }
             }
         }
-        return sent;
-    }
-
-    /** Konta z {@code DELIVERY_INTAKE:EDIT} w sklepie (ranga w sklepie, właściciele). */
-    public List<UUID> editors(UUID storeId) {
-        List<UUID> result = new ArrayList<>();
-        for (AppUser user : users.findActiveWithStoreAccess(storeId)) {
-            if (AppUserPrincipal.from(user).forStore(storeId).has("DELIVERY_INTAKE:EDIT")) {
-                result.add(user.getId());
-            }
-        }
-        return result;
+        return reported;
     }
 
     static String name(Delivery delivery) {

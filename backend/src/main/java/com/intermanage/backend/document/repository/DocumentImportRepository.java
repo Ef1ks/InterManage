@@ -38,9 +38,14 @@ public interface DocumentImportRepository extends JpaRepository<DocumentImport, 
         LocalDate getPeriodFrom();
 
         LocalDate getPeriodTo();
+
+        LocalDateTime getReportGeneratedAt();
+
+        Instant getImportedAt();
     }
 
-    @Query("select i.periodFrom as periodFrom, i.periodTo as periodTo from DocumentImport i "
+    @Query("select i.periodFrom as periodFrom, i.periodTo as periodTo, "
+            + "i.reportGeneratedAt as reportGeneratedAt, i.importedAt as importedAt from DocumentImport i "
             + "where i.store.id = :storeId and i.periodFrom is not null and i.periodTo is not null")
     List<CoveredPeriod> findCoveredPeriods(UUID storeId);
 }

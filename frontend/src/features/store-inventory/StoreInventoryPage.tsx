@@ -14,6 +14,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useCan } from '@/features/auth/api'
 import { countFormat } from '@/features/documents/format'
+import { AnomaliesTab } from '@/features/stocktake-anomalies/AnomaliesTab'
 import { storeLabel, useCurrentStore } from '@/features/stores/current-store'
 import { ApiError } from '@/lib/api'
 import type { CollectorFile, StoreInventory, StoreSummary } from '@/lib/types'
@@ -145,11 +146,12 @@ function Closed({ store }: { store: StoreSummary }) {
   )
 }
 
-type View = 'pliki' | 'artykuly' | 'nomenklatury'
+type View = 'pliki' | 'artykuly' | 'nomenklatury' | 'anomalie'
 const VIEWS: { view: View; label: string }[] = [
   { view: 'pliki', label: 'Listy' },
   { view: 'artykuly', label: 'Różnice' },
   { view: 'nomenklatury', label: 'Nomenklatury' },
+  { view: 'anomalie', label: 'Anomalie' },
 ]
 
 function InventoryView({ storeId, inventory }: { storeId: string; inventory: StoreInventory }) {
@@ -279,6 +281,8 @@ function InventoryView({ storeId, inventory }: { storeId: string; inventory: Sto
             <StockStatus storeId={storeId} details={details.data} />
             {view === 'artykuly' ? (
               <InventoryDifferences storeId={storeId} inventory={inventory} files={files} />
+            ) : view === 'anomalie' ? (
+              <AnomaliesTab storeId={storeId} sourceId={inventory.id} />
             ) : (
               <InventoryNomenclatures storeId={storeId} inventoryId={inventory.id} />
             )}

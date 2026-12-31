@@ -4204,6 +4204,7 @@ export type AiFeature =
   | 'PRODUCE_LEAFLET'
   | 'PRICE_OPPORTUNITIES'
   | 'DEPARTMENT_GROWTH'
+  | 'STOCKTAKE_ANOMALIES'
   | 'OFFER_NOMENCLATURE'
 
 export type AiUsageFigures = {
@@ -5573,6 +5574,8 @@ export type StocktakeImport = {
   fileName: string
   selection: string | null
   wholeStore: boolean
+  /** Rejony wydruku działu, np. "20" i "21"; w raporcie całego sklepu puste. */
+  regions: string[]
   reportGeneratedAt: string
   lineCount: number
   differenceValue: number
@@ -5581,6 +5584,91 @@ export type StocktakeImport = {
   resolvedCount: number
   importedBy: string | null
   importedAt: string
+}
+
+/** Co stało się z marką albo artykułem w raporcie anomalii. */
+export type AnomalyType =
+  | 'SENT_WITHOUT_RECEIPT'
+  | 'SET_SOLD_AS_PIECES'
+  | 'CODE_SWAP'
+  | 'DELIVERY_TWICE'
+  | 'DELIVERY_MISSING'
+  | 'NOT_COUNTED'
+  | 'WRONG_CODE_IN_PROTOCOL'
+  | 'GRATIS_WITHOUT_GOODS'
+  | 'NO_RECEIPT'
+  | 'LOSS'
+  | 'UNEXPLAINED'
+
+export type AnomalyReportStatus = 'RUNNING' | 'DONE' | 'FAILED'
+
+export type AnomalyScope = {
+  /** Rejony po przecinku, np. "20,21". */
+  regions: string
+  name: string
+  articleCount: number
+  value: number
+  /** Tylko w trwającej inwentaryzacji: artykuły ze stanem innym niż 0. */
+  counted: number | null
+  total: number | null
+  blocked: 'PRODUCTION' | 'NOT_COUNTED' | 'NOT_FROZEN' | null
+  report: {
+    id: string
+    status: AnomalyReportStatus
+    error: string | null
+    createdAt: string
+    createdBy: string | null
+    finishedAt: string | null
+    previousDate: string
+    /** Różnice albo data zmieniły się od powstania raportu. */
+    outdated: boolean
+  } | null
+}
+
+export type AnomalyOverview = {
+  /** Czy na serwerze działa analiza AI. */
+  available: boolean
+  day: string
+  previousDate: string | null
+  suggestedDate: string | null
+  scopes: AnomalyScope[]
+}
+
+export type AnomalyLine = {
+  itm8: string
+  ean: string | null
+  name: string
+  quantity: number
+  value: number
+  scanned: boolean
+}
+
+export type AnomalyEntry = { key: string; type: AnomalyType; what: string; check: string; lines: AnomalyLine[] }
+
+/** Marka z różnicami w jedną stronę: `count` z `total` jej artykułów. */
+export type AnomalyBrand = AnomalyEntry & { name: string; value: number; count: number; total: number }
+
+export type AnomalyReport = {
+  summary: string
+  articleCount: number
+  value: number
+  shortBrands: AnomalyBrand[]
+  overBrands: AnomalyBrand[]
+  articles: AnomalyEntry[]
+  undescribed: AnomalyEntry[]
+  lookAlikes: AnomalyEntry[]
+  neverReceived: { key: string; line: AnomalyLine; sold: number }[]
+}
+
+export type AnomalyCheck = { key: string; checkedBy: string | null; checkedAt: string }
+
+export type AnomalyDetails = {
+  id: string
+  regions: string
+  status: AnomalyReportStatus
+  error: string | null
+  content: AnomalyReport | null
+  checks: AnomalyCheck[]
 }
 
 export type Stocktake = {
@@ -6516,6 +6604,8 @@ export type InventoryProgressGroup = {
   code: string | null
   name: string
   part: InventoryProgressPart
+  /** Mięso, drób i garmaż: nie wchodzą do wyniku całego sklepu. */
+  production: boolean
   groups: InventoryProgressGroup[]
 }
 
@@ -6913,7 +7003,8 @@ export type FeedbackCounts = { fresh: number; inProgress: number; done: number; 
 
 // ---------------------------------------------------------------- czat
 
-export type ChatKind = 'STORE' | 'GROUP' | 'DIRECT'
+/** `SYSTEM`: rozmowa „Intermanage”, w której aplikacja pisze o sprawach do załatwienia. */
+export type ChatKind = 'STORE' | 'GROUP' | 'DIRECT' | 'SYSTEM'
 
 export type ChatPerson = { id: string; name: string; avatarUrl: string | null }
 
@@ -7026,6 +7117,35 @@ export type ChatMessage = {
   poll?: ChatPoll | null
   /** Do kiedy mogę zmienić treść; `null` = nie mogę. */
   editableUntil?: string | null
+  /** Sprawy do załatwienia (rozmowa „Intermanage”); treść wiadomości mówi to samo zwykłym tekstem. */
+  notice?: ChatNotice | null
+}
+
+/** `canFinish`: sprawę można oznaczyć ręcznie jako zrobioną, `canReopen`: cofnąć to oznaczenie. */
+export type ChatNotice = {
+  kind: string
+  storeId: string
+  storeNumber: string
+  title: string
+  /** Strona z listą takich spraw. */
+  url: string
+  /** Załatwia się ją na komputerze. */
+  computerOnly: boolean
+  items: ChatNoticeItem[]
+  /** Kiedy załatwiono ostatnią ze spraw; `null` = jakaś czeka. */
+  doneAt: string | null
+  doneBy: string | null
+  canFinish: boolean
+  canReopen: boolean
+}
+
+export type ChatNoticeItem = {
+  id: string
+  label: string
+  detail: string | null
+  url: string
+  doneAt: string | null
+  doneBy: string | null
 }
 
 /** Ankieta: pytanie jest treścią wiadomości, `voters` = ile osób zagłosowało. */

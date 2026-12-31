@@ -2,6 +2,7 @@ import { Popover } from '@base-ui/react/popover'
 import { CircleCheckIcon, CircleSlashIcon, MonitorPlayIcon, TriangleAlertIcon } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
+import { useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
@@ -52,6 +53,9 @@ const LABELS: Record<AgentMacroJob['status'], string> = {
   CANCELLED: 'anulowane',
 }
 
+/** `?makra=tak`: wejście z wiadomości o makrze, które stanęło, od razu z otwartą listą („Spróbuj ponownie”). */
+const MACROS_PARAM = 'makra'
+
 const failed = (job: AgentMacroJob) => job.status === 'FAILED' || job.status === 'NO_COMPUTER'
 
 /**
@@ -63,6 +67,9 @@ export function AgentActivity() {
   const canView = useCan('DATA_ENTRY', 'VIEW')
   const canEdit = useCan('DATA_ENTRY', 'EDIT')
   const { data } = useAgentActivity(store?.id, canView)
+  const [params, setParams] = useSearchParams()
+  const linked = params.get(MACROS_PARAM) === 'tak'
+  const [opened, setOpened] = useState(false)
   if (!store || !canView || !data) return null
   if (data.jobs.length === 0 && !data.update && !data.waitingFiles && !data.supplierOrigin) return null
 
@@ -79,7 +86,16 @@ export function AgentActivity() {
   const text = held ? `Makra wstrzymane: dostawca ${held.suppliers.join(', ')}` : status
   const problem = !!held || (!text && data.jobs[0]?.fresh && failed(data.jobs[0]))
   return (
-    <Popover.Root>
+    <Popover.Root
+      open={opened || linked}
+      onOpenChange={(next) => {
+        setOpened(next)
+        if (linked && !next) {
+          params.delete(MACROS_PARAM)
+          setParams(params, { replace: true })
+        }
+      }}
+    >
       <Popover.Trigger
         aria-label={text ? `Komputer sklepu: ${text}` : 'Ostatnie makra na komputerach sklepu'}
         title={text ?? 'Ostatnie makra na komputerach sklepu'}
