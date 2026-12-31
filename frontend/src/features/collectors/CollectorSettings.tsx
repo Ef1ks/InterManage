@@ -13,6 +13,7 @@ import { toast } from 'sonner'
 import { Code128 } from '@/components/Code128'
 import { Form, FormActions, TextField } from '@/components/form'
 import { LoadingPanel } from '@/components/LoadingPanel'
+import { SearchInput } from '@/components/SearchInput'
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -60,6 +61,7 @@ export function CollectorSettings({ storeId }: { storeId: string }) {
   const remove = useRemoveCollector(storeId)
   const restore = useRestoreCollector(storeId)
   const [name, setName] = useState('')
+  const [search, setSearch] = useState('')
   const [logsOf, setLogsOf] = useState<StoreCollector | null>(null)
 
   if (collectors.isPending) return <LoadingPanel className="h-72 rounded-xl" />
@@ -72,6 +74,8 @@ export function CollectorSettings({ storeId }: { storeId: string }) {
   }
   const active = collectors.data.filter((collector) => !collector.deletedAt)
   const removed = collectors.data.filter((collector) => collector.deletedAt)
+  const query = search.trim().toLocaleLowerCase('pl')
+  const found = active.filter((collector) => collector.name.toLocaleLowerCase('pl').includes(query))
   const pairing = shown && active.find((collector) => collector.id === shown.id)
   const justPaired = !!pairing && pairing.pairedAt !== shown?.pairedBefore
 
@@ -93,6 +97,8 @@ export function CollectorSettings({ storeId }: { storeId: string }) {
       onSuccess: (result) => {
         showCode(result, collectors.data)
         setName('')
+        // Nowy kolektor ma być widoczny, nawet gdy nie pasuje do wpisanego szukania.
+        setSearch('')
       },
       onError: (error) => toast.error(errorMessage(error, 'Nie udało się dodać kolektora.')),
     })
@@ -157,7 +163,7 @@ export function CollectorSettings({ storeId }: { storeId: string }) {
               Na kolektorze otwórz przeglądarkę, wpisz adres{' '}
               <span className="font-mono font-medium text-foreground">http://intermanage.pl/k</span> i uruchom pobrany
               plik. Bez sieci na kolektorze: pobierz instalator na komputerze i skopiuj go na kolektor. Kolejne wersje
-              kolektor pobiera sam na podstawce.
+              kolektor pobiera sam na podstawce albo przez Wi-Fi.
             </p>
             <p className="text-sm text-muted-foreground">
               Z włączonym DataWedge adresu nie trzeba wpisywać: otwórz przeglądarkę na kolektorze, stuknij w pasek
@@ -213,69 +219,80 @@ export function CollectorSettings({ storeId }: { storeId: string }) {
             Brak kolektorów. Dodaj pierwszy, a dostaniesz kod do wpisania na nim.
           </p>
         ) : (
-          <ul className="grid gap-2">
-            {active.map((collector) => (
-              <li key={collector.id} className="flex items-start gap-3 rounded-xl border px-3 py-2.5 text-sm">
-                <ScanBarcodeIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-                <div className="grid min-w-0 flex-1 gap-1">
-                  <p className="flex flex-wrap items-center gap-2 font-medium">
-                    <span className="break-words">{collector.name}</span>
-                    <CollectorState collector={collector} />
-                    {collector.newVersion && (
-                      <Badge
-                        className="bg-sky-200 text-sky-950 dark:bg-sky-900/70 dark:text-sky-100"
-                        title={
-                          isAndroid(collector)
-                            ? 'Kolektor pobierze ją sam przez Wi-Fi, potem trzeba dotknąć „Zainstaluj”'
-                            : 'Kolektor pobierze ją sam, gdy stanie na podstawce'
-                        }
-                      >
-                        czeka na wersję {collector.newVersion}
-                      </Badge>
-                    )}
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    {collector.catalogSyncedAt
-                      ? `Dane pobrane ${dateTime.format(new Date(collector.catalogSyncedAt))}`
-                      : 'Jeszcze nie pobrał danych'}
-                    {collector.lastSeenAt &&
-                      `, ostatnio ${isAndroid(collector) ? 'w sieci' : 'na podstawce'} ${dateTime.format(new Date(collector.lastSeenAt))}`}
-                    {collector.lastVersion &&
-                      `, ${isAndroid(collector) ? 'Android, ' : ''}wersja ${collector.lastVersion.replace(ANDROID, '')}`}
-                  </p>
-                </div>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={`Dziennik ${collector.name}`}
-                  title="Dzienniki wysłane z kolektora"
-                  onClick={() => setLogsOf(collector)}
-                >
-                  <FileTextIcon aria-hidden />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={`Nowy kod dla ${collector.name}`}
-                  title="Nowy kod (po wyczyszczeniu kolektora)"
-                  onClick={() => requestCode(collector)}
-                  disabled={newCode.isPending}
-                >
-                  <KeyRoundIcon aria-hidden />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={`Usuń ${collector.name}`}
-                  title="Usuń kolektor (przestaje pobierać dane)"
-                  onClick={() => removeCollector(collector)}
-                  disabled={remove.isPending}
-                >
-                  <Trash2Icon aria-hidden />
-                </Button>
-              </li>
-            ))}
-          </ul>
+          <>
+            <SearchInput value={search} onChange={setSearch} placeholder="Szukaj po nazwie kolektora" />
+            {found.length === 0 ? (
+              <p className="text-sm text-muted-foreground">Żaden kolektor nie ma w nazwie „{search.trim()}”.</p>
+            ) : (
+              <ul
+                tabIndex={0}
+                aria-label="Kolektory sklepu"
+                className="grid max-h-96 gap-2 overflow-y-auto overscroll-contain rounded-xl outline-none focus-visible:ring-3 focus-visible:ring-ring/30"
+              >
+                {found.map((collector) => (
+                  <li key={collector.id} className="flex items-start gap-3 rounded-xl border px-3 py-2.5 text-sm">
+                    <ScanBarcodeIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                    <div className="grid min-w-0 flex-1 gap-1">
+                      <p className="flex flex-wrap items-center gap-2 font-medium">
+                        <span className="break-words">{collector.name}</span>
+                        <CollectorState collector={collector} />
+                        {collector.newVersion && (
+                          <Badge
+                            className="bg-sky-200 text-sky-950 dark:bg-sky-900/70 dark:text-sky-100"
+                            title={
+                              isAndroid(collector)
+                                ? 'Kolektor pobierze ją sam przez Wi-Fi, potem trzeba dotknąć „Zainstaluj”'
+                                : 'Kolektor pobierze ją sam na podstawce albo przez Wi-Fi'
+                            }
+                          >
+                            czeka na wersję {collector.newVersion}
+                          </Badge>
+                        )}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {collector.catalogSyncedAt
+                          ? `Dane pobrane ${dateTime.format(new Date(collector.catalogSyncedAt))}`
+                          : 'Jeszcze nie pobrał danych'}
+                        {collector.lastSeenAt &&
+                          `, ostatnio w sieci ${dateTime.format(new Date(collector.lastSeenAt))}`}
+                        {collector.lastVersion &&
+                          `, ${isAndroid(collector) ? 'Android, ' : ''}wersja ${collector.lastVersion.replace(ANDROID, '')}`}
+                      </p>
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={`Dziennik ${collector.name}`}
+                      title="Dzienniki wysłane z kolektora"
+                      onClick={() => setLogsOf(collector)}
+                    >
+                      <FileTextIcon aria-hidden />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={`Nowy kod dla ${collector.name}`}
+                      title="Nowy kod (po wyczyszczeniu kolektora)"
+                      onClick={() => requestCode(collector)}
+                      disabled={newCode.isPending}
+                    >
+                      <KeyRoundIcon aria-hidden />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={`Usuń ${collector.name}`}
+                      title="Usuń kolektor (przestaje pobierać dane)"
+                      onClick={() => removeCollector(collector)}
+                      disabled={remove.isPending}
+                    >
+                      <Trash2Icon aria-hidden />
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
         )}
         <Form
           onSubmit={(event) => {

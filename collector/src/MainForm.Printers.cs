@@ -72,7 +72,7 @@ namespace Intermanage.Collector
             if (shownPrinters.Count == 0)
             {
                 message.Show("Brak drukarek", "Dodaj drukarki w retilo: Kolektory, Urządzenia, Drukarki Bluetooth. "
-                    + "Kolektor dostanie listę na podstawce.\n\nMożesz też zeskanować kod z adresem z wydruku "
+                    + "Kolektor pobierze listę, gdy będzie miał sieć.\n\nMożesz też zeskanować kod z adresem z wydruku "
                     + "konfiguracji drukarki.", false);
                 ShowView(message);
                 return;
@@ -361,7 +361,7 @@ namespace Intermanage.Collector
             Printer printer = quickStickers ? Printers.StickerChosen : Printers.Chosen;
             if (catalog == null)
             {
-                message.Show("Brak danych na kolektorze", "Zostaw kolektor na podstawce. Dane sklepu "
+                message.Show("Brak danych na kolektorze", "Postaw kolektor na podstawce albo podejdź do Wi-Fi. Dane sklepu "
                     + Settings.StoreNumber + " pobiorą się same.", true);
             }
             else if (printer == null)

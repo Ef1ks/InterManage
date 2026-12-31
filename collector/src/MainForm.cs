@@ -18,12 +18,13 @@ namespace Intermanage.Collector
 
         private const int HeaderHeight = 38;
         private const int FooterHeight = 34;
+        private const int ActionHeight = 44;
         private const int ScrollWidth = 26;
         /// <summary>Skaner wpisujący jak klawiatura daje cały kod naraz: przerwa po nim kończy kod bez Enter.</summary>
         private const int ScanPause = 350;
         private const int ScanMillisPerKey = 45;
         private const int MinScanLength = 8;
-        /// <summary>Nowa wersja uruchamia się sama na podstawce po takiej przerwie w pracy.</summary>
+        /// <summary>Nowa wersja uruchamia się sama na podstawce i na Wi-Fi po takiej przerwie w pracy.</summary>
         private const int IdleBeforeUpdate = 60000;
         private static readonly decimal MaxQuantity = 99999;
         /// <summary>Jedno naciśnięcie Enter potrafi przyjść dwa razy (okno i pole): drugie jest pomijane.</summary>
@@ -31,6 +32,7 @@ namespace Intermanage.Collector
 
         private readonly Bar header = new Bar();
         private readonly Bar footer = new Bar();
+        private readonly ActionButton action = new ActionButton();
         private readonly TextBox input = new TextBox();
         private readonly VScrollBar scroll = new VScrollBar();
         private readonly HomeMenu home = new HomeMenu();
@@ -119,6 +121,8 @@ namespace Intermanage.Collector
             listMenu.Chosen += new EventHandler(OnListChosen);
             header.MouseDown += new MouseEventHandler(OnHeader);
             footer.MouseDown += new MouseEventHandler(OnFooter);
+            action.MouseDown += new MouseEventHandler(OnAction);
+            action.Visible = false;
             scroll.ValueChanged += new EventHandler(OnScroll);
             views = new Control[] { home, unit, list, card, protocol, listMenu, nameView, message, quantity, promoList, price, calendar, ask, printerList };
             foreach (Control item in views)
@@ -156,6 +160,7 @@ namespace Intermanage.Collector
                 Controls.Add(item);
             }
             Controls.Add(pairing);
+            Controls.Add(action);
             Controls.Add(footer);
 
             clock.Interval = 5000;
@@ -274,7 +279,8 @@ namespace Intermanage.Collector
             get
             {
                 int top = HeaderHeight + (InputShown ? input.Height + 6 : 0);
-                return new Rectangle(0, top, ClientSize.Width, Math.Max(0, ClientSize.Height - FooterHeight - top));
+                return new Rectangle(0, top, ClientSize.Width, Math.Max(0, ClientSize.Height - FooterHeight
+                    - (ActionLabel.Length > 0 ? Theme.S(ActionHeight) : 0) - top));
             }
         }
 
@@ -293,6 +299,8 @@ namespace Intermanage.Collector
             int height = ClientSize.Height;
             header.Bounds = new Rectangle(0, 0, width, HeaderHeight);
             footer.Bounds = new Rectangle(0, height - FooterHeight, width, FooterHeight);
+            int actionHeight = Theme.S(ActionHeight);
+            action.Bounds = new Rectangle(0, height - FooterHeight - actionHeight, width, actionHeight);
             input.Bounds = new Rectangle(3, HeaderHeight + 3, width - 6, input.Height);
             pairing.Bounds = new Rectangle(0, HeaderHeight, width, Math.Max(0, height - FooterHeight - HeaderHeight));
             pairInfo.Bounds = new Rectangle(8, 8, width - 16, 108);
@@ -442,7 +450,7 @@ namespace Intermanage.Collector
         {
             List<string> titles = new List<string>(new string[] { "Skanowanie", "Listy", "Ustaw promocje" });
             List<string> notes = new List<string>(new string[] {
-                catalog == null ? "Brak danych, zostaw na podstawce" : "Sprawdź informacje o produkcie",
+                catalog == null ? "Brak danych, potrzebna sieć" : "Sprawdź informacje o produkcie",
                 ListsNote(), "Cena promocji i koniec, potem Mercalys",
                 "Skan od razu drukuje cenówkę" });
             titles.Add("Druk cenówek");
@@ -527,7 +535,7 @@ namespace Intermanage.Collector
             openedFromList = false;
             if (catalog == null)
             {
-                message.Show("Brak danych na kolektorze", "Zostaw kolektor na podstawce. Dane sklepu "
+                message.Show("Brak danych na kolektorze", "Postaw kolektor na podstawce albo podejdź do Wi-Fi. Dane sklepu "
                     + Settings.StoreNumber + " pobiorą się same.", false);
             }
             else
@@ -552,10 +560,10 @@ namespace Intermanage.Collector
                 return;
             }
             message.Show("Lista " + Protocols.Number + " jest pusta", Protocols.Inventory
-                ? "Zeskanuj artykuł i wpisz policzoną ilość, może być 0. Na podstawce kolektor zapyta, czy wgrać "
-                    + "inwentaryzację."
-                : "Zeskanuj artykuł, wpisz ilość i naciśnij Enter. Na podstawce kolektor zapyta, czy wysłać listy do "
-                    + "retilo.", false);
+                ? "Zeskanuj artykuł i wpisz policzoną ilość, może być 0. Wgrasz inwentaryzację na podstawce "
+                    + "albo przyciskiem Wykonaj na Wi-Fi."
+                : "Zeskanuj artykuł, wpisz ilość i naciśnij Enter. Wyślesz listę na podstawce albo "
+                    + "przyciskiem Wykonaj na Wi-Fi.", false);
             ShowView(message);
         }
 
@@ -647,7 +655,7 @@ namespace Intermanage.Collector
             if (!protocolLists.CanCreate)
             {
                 Native.ErrorBeep();
-                message.Show("Najwyżej " + ProtocolLists.Max + " list naraz", "Wyślij listy na podstawce albo usuń "
+                message.Show("Najwyżej " + ProtocolLists.Max + " list naraz", "Wyślij listy albo usuń "
                     + "którąś koszem w lewym dolnym rogu.", true);
                 ShowView(message);
                 return false;
@@ -1615,7 +1623,7 @@ namespace Intermanage.Collector
             }
             else if (view == ask)
             {
-                title = Settings.InventoryMode ? "INWENTARYZACJA" : "Na podstawce";
+                title = Settings.InventoryMode ? "INWENTARYZACJA" : Native.OnCradle ? "Na podstawce" : "Wysyłka";
             }
             else if (view == calendar)
             {
@@ -1684,13 +1692,17 @@ namespace Intermanage.Collector
             footer.ShowToggle2(mode == Mode.QuickPrint ? "Drukarka"
                 : mode == Mode.Scan && view == card ? "Naklejka"
                 : InList && view != ask && !Settings.InventoryMode ? "1/skan" : "", InList && OnePerScan);
+            // Na podstawce dane odświeżają się same, a bez sieci dotknięcie nic nie da.
+            footer.ShowRefresh(Network.Wifi && !Native.OnCradle && Settings.Paired && sync.Percent < 0);
+            ShowAction();
             if (sync.Percent >= 0)
             {
                 footer.Show(icon, sync.Status, sync.Percent + "%", Theme.Panel, Theme.Ink, sync.Percent);
             }
-            else if (sync.Status.Length > 0 && Native.OnCradle)
+            else if (sync.Status.Length > 0 && Network.Online)
             {
-                footer.Show(icon, sync.Status, DataTime(), Theme.BadBack, Theme.Bad, -1);
+                footer.Show(icon, sync.Status, DataTime(), sync.Failed ? Theme.BadBack : Theme.Panel,
+                    sync.Failed ? Theme.Bad : Theme.Ink, -1);
             }
             else if (catalog == null)
             {
@@ -1702,7 +1714,8 @@ namespace Intermanage.Collector
             }
             else if (catalog.ReportAt.Date < DateTime.Today)
             {
-                footer.Show(icon, inside ? "Nieaktualne" : Native.OnCradle ? "Sklep ma stary raport" : "Nieaktualne, na podstawkę", DataTime(),
+                footer.Show(icon, inside ? "Nieaktualne" : Native.OnCradle || (Network.Wifi && sync.Fresh)
+                    ? "Sklep ma stary raport" : Network.Wifi ? "Nieaktualne, odśwież" : "Nieaktualne, brak sieci", DataTime(),
                     Theme.WarningBack, Theme.Warning, -1);
             }
             else
@@ -2327,7 +2340,8 @@ namespace Intermanage.Collector
             sync.RestartWhenStuck();
             WarnBattery();
             CheckLists();
-            if (sync.ReadyVersion.Length > 0 && sync.Percent < 0 && Native.OnCradle && !Entering && view != ask
+            if (sync.ReadyVersion.Length > 0 && sync.Percent < 0 && Network.Online && !LowBattery(Native.Battery)
+                && !Entering && view != ask && !settingsOpen && !expiryOpen && !stickerOpen && !Dialog.Open
                 && Environment.TickCount - lastInput > IdleBeforeUpdate)
             {
                 OnInstallVersion(sender, e);

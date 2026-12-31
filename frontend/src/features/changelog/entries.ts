@@ -112,6 +112,18 @@ export const CHANGELOG: Release[] = [
         topic: 'Stan sieci',
         text: 'Kolektor MC3190 pokazuje, czy łączy się przez Wi-Fi, czy przez podstawkę, i może od razu wysłać ten opis do logów w retilo.',
       },
+      {
+        kind: 'added',
+        area: 'Kolektor',
+        topic: 'Wi-Fi',
+        text: 'Kolektor MC3190 działa przez Wi-Fi bez odkładania na podstawkę: sam pobiera nowe dane co 15 minut, a listy, promocje i inwentaryzacje wysyłasz zielonym przyciskiem „Wykonaj”. Strzałka na dolnym pasku odświeża dane od razu. Na podstawce wszystko dzieje się samo, jak dotąd.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Kolektory: urządzenia',
+        text: 'Lista kolektorów sklepu ma wyszukiwarkę po nazwie i własne przewijanie, więc długa lista nie rozciąga strony.',
+      },
     ],
   },
   {

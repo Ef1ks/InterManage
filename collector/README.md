@@ -74,7 +74,7 @@ pulpicie i w `\Application\Startup` (start z systemem). Ponowne uruchomienie nap
   programu, a zegar ustawia się z odpowiedzi serwera.
 - **Dane** (`Catalog.cs`): układ pliku opisuje `CollectorCatalogFile` w backendzie; zmiana układu = zmiana w obu i nowy
   `MAGIC`. Kolektor nie wczytuje pliku do pamięci, tylko czyta go przez indeksy.
-- **Pobieranie** (`Sync.cs`): po postawieniu na podstawce i co 5 minut pyta o wersję danych; plik (zlib) pobiera tylko
+- **Pobieranie** (`Sync.cs`): po postawieniu na podstawce i co 5 minut, a na samym Wi-Fi co 15 minut pyta o wersję danych; plik (zlib) pobiera tylko
   nowy, sprawdza SHA-256 i dopiero wtedy podmienia.
 - **Sieć** (`Network.cs`, Menu → Stan sieci): DNS z limitem czasu, a gdy nie działa (bywa po powrocie na podstawkę),
   zapamiętane adresy serwera; tożsamość i tak sprawdza certyfikat. Próba bez postępu przez 3 minuty zaczyna się od nowa.

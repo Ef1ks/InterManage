@@ -20,6 +20,18 @@ namespace Intermanage.Collector
 
         private static string dnsError = "";
 
+        /// <summary>
+        /// Kolektor zdjęty z podstawki ma Wi-Fi (od 1.24.0, np. w biurze): widać wtedy „Wykonaj” i odświeżanie. Sprawdza to
+        /// wątek <see cref="Sync"/>, na podstawce zawsze fałsz, bo tam wszystko dzieje się samo.
+        /// </summary>
+        public static volatile bool Wifi;
+
+        /// <summary>Wysyłka i pobieranie mają czym pójść: podstawka albo Wi-Fi.</summary>
+        public static bool Online
+        {
+            get { return Wifi || Native.OnCradle; }
+        }
+
         /// <summary>Adresy do wypróbowania po kolei: z DNS, potem zapamiętane, na końcu domyślne.</summary>
         public static List<IPAddress> Addresses(string host)
         {
@@ -110,7 +122,8 @@ namespace Intermanage.Collector
             Http.LocalAddress = null;
             try
             {
-                Http.Text("GET", "/api/auth/csrf", null);
+                // Do 1.23.0 zawsze csrf, a z kluczem kolektora serwer odpowiada na nie błędem 500.
+                Http.Text("GET", Settings.Paired ? "/api/collector/status" : "/api/auth/csrf", null);
                 answered = true;
                 text.Append("\nSerwer: odpowiada");
             }

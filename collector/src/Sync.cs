@@ -9,8 +9,8 @@ using Org.BouncyCastle.Utilities.Zlib;
 namespace Intermanage.Collector
 {
     /// <summary>
-    /// Pobieranie danych w tle: kolektor ma sieć tylko na podstawce, więc program sprawdza serwer po postawieniu na niej
-    /// i co kilka minut, a plik pobiera tylko w nowej wersji. Nowy plik zastępuje poprzedni dopiero po sprawdzeniu
+    /// Pobieranie danych w tle: program sprawdza serwer po postawieniu na podstawce i co kilka minut, a na samym Wi-Fi
+    /// (od 1.24.0) po wejściu w zasięg i co 15 minut. Plik pobiera tylko w nowej wersji. Nowy plik zastępuje poprzedni dopiero po sprawdzeniu
     /// skrótu, więc zdjęcie z podstawki w trakcie niczego nie psuje. Od 22:00 do 5:00 sam się nie łączy (od 1.15.0):
     /// działa tylko to, co zleci człowiek (Pobierz dane teraz, wysłanie listy), chyba że sklep włączył w Urządzeniach
     /// łączenie na tę noc (<see cref="Settings.NightSync"/>).
@@ -30,6 +30,9 @@ namespace Intermanage.Collector
         /// <summary>Próba bez żadnego postępu: zawieszona (np. po uśpieniu kolektora).</summary>
         private const int StuckAfter = 3 * 60 * 1000;
         private const int Step = 2000;
+        /// <summary>Na baterii z Wi-Fi: co tyle minut od ostatniego udanego sprawdzenia, a po nieudanym co 2 minuty.</summary>
+        private const int WifiCheckMinutes = 15;
+        private const int WifiRetryEvery = 2 * 60 * 1000;
         /// <summary>Tyle na podstawce bez połączenia i wersja na próbie wraca do poprzedniej.</summary>
         private const int TrialLimit = 15 * 60 * 1000;
         private const int NightFrom = 22;
@@ -67,6 +70,23 @@ namespace Intermanage.Collector
         private volatile int worker;
         private volatile int busySince;
         private volatile bool busy;
+        private volatile bool failed;
+        /// <summary>Zegar, a nie TickCount: ten stoi, gdy kolektor jest uśpiony.</summary>
+        private DateTime succeededAt = DateTime.MinValue;
+
+        /// <summary><see cref="Status"/> to błąd, a nie opis trwającej pracy.</summary>
+        public bool Failed { get { return failed; } }
+
+        /// <summary>Kolektor niedawno pytał serwer, więc starszych danych nie poprawi odświeżenie.</summary>
+        public bool Fresh
+        {
+            get { return !WifiDue; }
+        }
+
+        private bool WifiDue
+        {
+            get { return Math.Abs((DateTime.UtcNow - succeededAt).TotalMinutes) >= WifiCheckMinutes; }
+        }
 
         /// <summary>Opis trwającej pracy albo ostatniego błędu; pusty, gdy wszystko jest w porządku.</summary>
         public string Status { get { return status; } }
@@ -177,6 +197,7 @@ namespace Intermanage.Collector
             int me = worker;
             int nextAt = Environment.TickCount;
             int checkedAt = Environment.TickCount - RetryEvery;
+            int failedAt = 0;
             bool wasOnCradle = false;
             while (!stopping && me == worker)
             {
@@ -189,8 +210,16 @@ namespace Intermanage.Collector
                     cradleSince = Environment.TickCount;
                 }
                 bool due = !quiet && onCradle && (!wasOnCradle || Environment.TickCount - nextAt >= 0);
+                bool wifi = !onCradle && Settings.Paired && Adapters.WifiConnected();
+                if (wifi != Network.Wifi)
+                {
+                    Network.Wifi = wifi;
+                    Raise(Changed);
+                }
+                due = due || (!quiet && wifi && WifiDue
+                    && (failedAt == 0 || Environment.TickCount - failedAt >= WifiRetryEvery));
                 // Niewysłana lista to praca człowieka, więc ponawia się także w nocy.
-                due = due || (onCradle && Environment.TickCount - checkedAt > RetryEvery && Outgoing);
+                due = due || ((onCradle || wifi) && Environment.TickCount - checkedAt > RetryEvery && Outgoing);
                 wasOnCradle = onCradle;
                 if (Settings.Paired && (requested || due))
                 {
@@ -205,6 +234,11 @@ namespace Intermanage.Collector
                         return;
                     }
                     busy = false;
+                    if (done)
+                    {
+                        succeededAt = DateTime.UtcNow;
+                    }
+                    failedAt = done ? 0 : Environment.TickCount | 1;
                     bool early = Environment.TickCount - cradleSince < FirstRetries;
                     // Niewysłana lista ponawia się częściej.
                     bool lists = Outgoing;
@@ -223,6 +257,7 @@ namespace Intermanage.Collector
 
         private bool Check(bool manual)
         {
+            failed = false;
             try
             {
                 if (manual)
@@ -276,12 +311,14 @@ namespace Intermanage.Collector
                     Raise(Unpaired);
                     return false;
                 }
+                failed = true;
                 Set(error.Message, -1);
                 return false;
             }
             catch (Exception error)
             {
                 Log.Write("Pobieranie: " + error);
+                failed = true;
                 Set(error is IOException ? "Nie udało się zapisać danych" : "Błąd pobierania: " + error.Message, -1);
                 return false;
             }
@@ -343,7 +380,6 @@ namespace Intermanage.Collector
             Http.Text("POST", "/api/collector/synced", "version=" + downloaded);
         }
 
-        /// <summary>Na podstawce: zamyka bieżącą listę i wysyła wszystkie zamknięte.</summary>
         /// <summary>Pracownik zatwierdził wysyłkę, a ona jeszcze nie doszła.</summary>
         private bool Outgoing
         {
