@@ -163,7 +163,7 @@ function categoryLabel(category: MissingAssortmentCategory) {
 export function MissingAssortmentReport({ storeId }: { storeId: string }) {
   const overview = useSalesReportsOverview(storeId)
   const nomenclatures = useSalesNomenclatures(storeId)
-  const canEdit = useCan('SALES', 'EDIT')
+  const canEdit = useCan('REPORT_MISSING_ASSORTMENT', 'EDIT')
   const { params, update } = useReportParams()
 
   const silentField = useSearchParamText('cisza')

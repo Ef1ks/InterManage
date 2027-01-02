@@ -158,7 +158,7 @@ public class GratisReportService {
         checkPeriod(from, to);
         AppUser user = users.findById(principal.getId()).orElseThrow(() -> ApiException.forbidden("Brak dostępu"));
         List<StoreSummary> visible = storeService.accessibleStores(user).stream()
-                .filter(store -> principal.forStore(store.id()).has("SALES:VIEW")).toList();
+                .filter(store -> principal.forStore(store.id()).has("REPORT_GRATIS:VIEW")).toList();
         if (visible.isEmpty()) {
             return new GratisStoresResponse(from, to, List.of(), storeFigures(Sums.ZERO));
         }

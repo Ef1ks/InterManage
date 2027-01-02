@@ -37,9 +37,9 @@ import jakarta.validation.Valid;
 public class NomenclatureMarginController {
 
     private static final String VIEW =
-            "hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)";
+            "hasAuthority('REPORT_RECEIPTS:VIEW') and @storeAccess.canAccess(authentication, #storeId)";
     private static final String EDIT =
-            "hasAuthority('SALES:EDIT') and @storeAccess.canAccess(authentication, #storeId)";
+            "hasAuthority('REPORT_RECEIPTS:EDIT') and @storeAccess.canAccess(authentication, #storeId)";
 
     private final NomenclatureMarginService service;
 

@@ -7,7 +7,7 @@ import { LoadingPanel } from '@/components/LoadingPanel'
 import { Spinner } from '@/components/Spinner'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { useCan } from '@/features/auth/api'
+import { useCanAny } from '@/features/auth/api'
 import { countFormat, formatQuantity } from '@/features/documents/format'
 import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
 import { differenceTone, signedMoney, signedQuantity } from '@/features/store-inventory/difference'
@@ -40,7 +40,7 @@ export function AnomalyReportView({
   reportId: string
 }) {
   const report = useAnomalyReport(storeId, sourceId, reportId)
-  const canEdit = useCan('INVENTORY', 'EDIT')
+  const canEdit = useCanAny(['STOCKTAKE', 'INVENTORY_COUNT'], 'EDIT')
   const check = useCheckAnomaly(storeId, sourceId, reportId)
 
   if (report.isPending) return <LoadingPanel className="h-72 rounded-xl" />

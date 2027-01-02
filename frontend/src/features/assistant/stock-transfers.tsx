@@ -251,7 +251,7 @@ export function TransferQuestion({
   proposals: TransferProposal[]
   onDecline: () => void
 }) {
-  const canEdit = useCan('DATA_ENTRY', 'EDIT')
+  const canEdit = useCan('ARTICLE_CHANGES')
   const { create } = useTransferActions(storeId)
   /** Klucz: propozycja i miejsce artykułu (0 = minus, dalej plusy). */
   const [edits, setEdits] = useState<Record<string, SideEdit>>({})
@@ -424,7 +424,7 @@ function TransferTile({
   request: TransferRequest
   proposals: TransferProposal[]
 }) {
-  const canEdit = useCan('DATA_ENTRY', 'EDIT')
+  const canEdit = useCan('ARTICLE_CHANGES')
   const { retry, resolve, restore, cancel } = useTransferActions(storeId)
   const busy = retry.isPending || resolve.isPending || restore.isPending || cancel.isPending
   const { tone, icon: Icon, label } = statusOf(request)

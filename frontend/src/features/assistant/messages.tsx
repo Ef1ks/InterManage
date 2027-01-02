@@ -48,7 +48,7 @@ export function UserBubble({
       <div
         className={cn(
           BUBBLE,
-          'chat-tail-out max-w-[min(38rem,85%)] rounded-tr-none bg-chat-out',
+          'chat-mine chat-tail-out max-w-[min(38rem,85%)] rounded-tr-none bg-chat-out',
           !time && 'opacity-80',
         )}
       >
@@ -71,7 +71,7 @@ export function UserBubble({
             href={url || undefined}
             target="_blank"
             rel="noreferrer"
-            className="mb-1 flex items-center gap-2.5 rounded-md bg-black/5 px-2.5 py-2 font-medium hover:bg-black/10 dark:bg-white/8 dark:hover:bg-white/14"
+            className="mb-1 flex items-center gap-2.5 rounded-md bg-foreground/8 px-2.5 py-2 font-medium hover:bg-foreground/14"
           >
             <FileTextIcon aria-hidden className="size-6 text-chat-accent" strokeWidth={1.5} />
             Skan PDF{documents.length > 1 && ` ${index + 1}`}
@@ -81,7 +81,7 @@ export function UserBubble({
           <a
             key={index}
             href={url || undefined}
-            className="mb-1 flex items-center gap-2.5 rounded-md bg-black/5 px-2.5 py-2 font-medium hover:bg-black/10 dark:bg-white/8 dark:hover:bg-white/14"
+            className="mb-1 flex items-center gap-2.5 rounded-md bg-foreground/8 px-2.5 py-2 font-medium hover:bg-foreground/14"
           >
             <FileTextIcon aria-hidden className="size-6 shrink-0 text-chat-accent" strokeWidth={1.5} />
             <span className="min-w-0 wrap-anywhere">{name}</span>

@@ -37,14 +37,14 @@ import jakarta.validation.Valid;
 
 /**
  * Raport zerówek dla wybranych pozycji nomenklatury, jego wydruk z kodami kreskowymi i plik zamówienia COMMANDE
- * z artykułów zaznaczonych w oknie. Plik jest tu też z {@code SALES:VIEW}, bez uprawnienia do wprowadzania danych.
+ * z artykułów zaznaczonych w oknie. Plik jest tu też z {@code REPORT_ZERO_STOCK:VIEW}, bez uprawnienia do wprowadzania danych.
  */
 @RestController
 @RequestMapping("/api/stores/{storeId}/reports/zero-stock")
 public class ZeroStockController {
 
     private static final String VIEW =
-            "hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)";
+            "hasAuthority('REPORT_ZERO_STOCK:VIEW') and @storeAccess.canAccess(authentication, #storeId)";
 
     private final ZeroStockService reportService;
     private final DataEntryProtocolService protocolService;
@@ -110,7 +110,7 @@ public class ZeroStockController {
     }
 
     @PostMapping("/order")
-    @PreAuthorize(VIEW)
+    @PreAuthorize("hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public ResponseEntity<byte[]> order(@PathVariable UUID storeId, @Valid @RequestBody OrderFileRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         DataEntryProtocolService.ProtocolFile file = protocolService.order(request, principal.getUsername());

@@ -114,7 +114,7 @@ function PluList({ storeId, report }: { storeId: string; report: PluPriorityRepo
   const { text: query, setText: setQuery } = useSearchParamText('szukaj')
   const [sort, setSort] = useState<SortState<SortKey>>({ key: 'name', direction: 'asc' })
   const [checks, setChecks] = useState<Map<string, boolean>>(new Map())
-  const canEdit = useCan('DATA_ENTRY', 'EDIT')
+  const canEdit = useCan('PLU_PRIORITY', 'EDIT')
   const { data: computers = [] } = useAgentComputers(storeId, canEdit)
   const refresh = useRefreshPluPriorities(storeId)
   const remote = useRemoteMacro(storeId, {

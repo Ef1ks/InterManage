@@ -20,7 +20,7 @@ export function useTaskSource(kind: string, label?: string): TaskSource {
 /** Nazwa bieżącej strony z menu: narzędzie, a bez niego kategoria. */
 export function usePageLabel() {
   const me = useCurrentUser()
-  const groups = useNavGroups(me)
+  const groups = useNavGroups(me, { withHidden: true })
   const { pathname } = useLocation()
   if (pathname === '/') return 'Pulpit'
   const located = locate(groups, pathname)

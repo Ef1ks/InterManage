@@ -197,7 +197,7 @@ export function usePriceFileWatcher() {
   const me = useCurrentUser()
   const store = useCurrentStore()
   const queryClient = useQueryClient()
-  const allowed = hasPermission(me, 'DATA_ENTRY') || hasPermission(me, 'IMPORTS', 'EDIT')
+  const allowed = hasPermission(me, 'DATA_TOOLS') || hasPermission(me, 'IMPORTS', 'EDIT')
   // Folder pilnuje agent sklepu (gdy sklep pracuje przez agenta i agent jest online): przeglądarka wraca, gdy zniknie.
   const byAgent = useAgentWatches(store?.id, 'TRACEART')
   const storeId = allowed && folderSavingSupported && !byAgent ? (store?.id ?? null) : null

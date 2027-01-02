@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { useCan } from '@/features/auth/api'
+import { useCan, useCanAny } from '@/features/auth/api'
 import { countFormat } from '@/features/documents/format'
 import { AnomaliesTab } from '@/features/stocktake-anomalies/AnomaliesTab'
 import { storeLabel, useCurrentStore } from '@/features/stores/current-store'
@@ -54,7 +54,7 @@ export function StoreInventoryPage() {
 
 function Current({ store }: { store: StoreSummary }) {
   const inventories = useInventories(store.id)
-  const canEdit = useCan('INVENTORY', 'EDIT')
+  const canEdit = useCan('INVENTORY_COUNT', 'EDIT')
   const open = inventories.data?.find((inventory) => !inventory.closedAt)
   const closed = inventories.data?.filter((inventory) => inventory.closedAt) ?? []
 
@@ -155,7 +155,7 @@ const VIEWS: { view: View; label: string }[] = [
 ]
 
 function InventoryView({ storeId, inventory }: { storeId: string; inventory: StoreInventory }) {
-  const canEdit = useCan('INVENTORY', 'EDIT')
+  const canEdit = useCan('INVENTORY_COUNT', 'EDIT')
   const details = useInventoryDetails(storeId, inventory.id)
   const close = useCloseInventory(storeId)
   const [editing, setEditing] = useState(false)
@@ -306,7 +306,7 @@ function InventoryView({ storeId, inventory }: { storeId: string; inventory: Sto
 }
 
 function Files({ storeId, files, closed }: { storeId: string; files: CollectorFile[]; closed: boolean }) {
-  const canLoad = useCan('DATA_ENTRY', 'VIEW')
+  const canLoad = useCanAny(['COLLECTOR_INVENTORIES', 'COLLECTOR_ORDERS', 'COLLECTOR_LISTS', 'DATA_ENTRY'])
   if (files.length === 0) {
     return (
       <FullPageMessage

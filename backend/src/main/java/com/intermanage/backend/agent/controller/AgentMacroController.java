@@ -42,8 +42,8 @@ import jakarta.validation.Valid;
 
 /**
  * Makra Mercalys na wolnym komputerze sklepu (agent sklepu), zlecane z przeglądarki, także z innego sklepu.
- * Zlecić może osoba z {@code DATA_ENTRY:EDIT} w tym sklepie (właściciel i Aderon zawsze); stan i komputery widzi
- * {@code DATA_ENTRY:VIEW}.
+ * Zlecić może osoba z {@code DATA_TOOLS:EDIT} w tym sklepie (właściciel i Aderon zawsze); stan i komputery widzi
+ * {@code DATA_TOOLS:VIEW}.
  *
  * <pre>
  * GET  /api/stores/{storeId}/agent-macros/computers         komputery z agentem: czy mogą wykonać makro
@@ -65,15 +65,15 @@ import jakarta.validation.Valid;
  * POST /api/stores/{storeId}/agent-macros/correction        {invoiceId?, protocolType, print, confirmed, items, agentId?}
  *                                                       korekta bonu bez pytania przed zakończeniem
  * POST /api/stores/{storeId}/agent-macros/data-update     {mode: ALL|MISSING, agentId?, jobId?} aktualizacja danych z Mercalys
- *                                                       jako makro na komputerze sklepu (IMPORTS:EDIT albo DATA_ENTRY:EDIT)
+ *                                                       jako makro na komputerze sklepu (IMPORTS:EDIT albo DATA_TOOLS:EDIT)
  * GET  /api/stores/{storeId}/agent-macros/pending-labels    oczekujące etykiety i ceny na kasy: następny start automatu
- *                                                       (STORE_AGENT:VIEW albo DATA_ENTRY:VIEW)
+ *                                                       (STORE_AGENT:VIEW albo DATA_TOOLS:VIEW)
  * POST /api/stores/{storeId}/agent-macros/protocol          protokół z zapisanego pliku PROTO: utworzenie, wczytanie
- *                                                       z historii przenośnego, Zakończ i wydruk (DATA_ENTRY:VIEW)
+ *                                                       z historii przenośnego, Zakończ i wydruk (DATA_TOOLS:VIEW)
  * POST /api/stores/{storeId}/agent-macros/pending-labels    wywołaj teraz, bez zmiany harmonogramu
- *                                                       (STORE_AGENT:EDIT albo DATA_ENTRY:EDIT)
+ *                                                       (STORE_AGENT:EDIT albo DATA_TOOLS:EDIT)
  * POST /api/stores/{storeId}/agent-macros/pending-labels/price-change   makro promocji skopiowane do Schowka: odliczanie
- *                                                       do wydruku etykiet i wysłania na kasy (STORE_AGENT:VIEW albo DATA_ENTRY:VIEW)
+ *                                                       do wydruku etykiet i wysłania na kasy (STORE_AGENT:VIEW albo DATA_TOOLS:VIEW)
  * GET  /api/stores/{storeId}/agent-macros/recent            trwające i ostatnie makra, trwająca aktualizacja danych
  * GET  /api/stores/{storeId}/agent-macros/{id}              stan (odliczanie, w toku, wynik, zebrane kody)
  * POST /api/stores/{storeId}/agent-macros/{id}/cancel       anuluje przed startem na komputerze
@@ -93,11 +93,11 @@ import jakarta.validation.Valid;
 public class AgentMacroController {
 
     private static final String VIEW =
-            "hasAuthority('DATA_ENTRY:VIEW') and @storeAccess.canAccess(authentication, #storeId)";
+            "hasAuthority('DATA_TOOLS:VIEW') and @storeAccess.canAccess(authentication, #storeId)";
     private static final String EDIT =
-            "hasAuthority('DATA_ENTRY:EDIT') and @storeAccess.canAccess(authentication, #storeId)";
+            "hasAuthority('DATA_TOOLS:EDIT') and @storeAccess.canAccess(authentication, #storeId)";
     /** Stan zlecenia i komputery: też przecena z karty artykułu ({@code INVENTORY:EDIT}), zlecana na komputer sklepu. */
-    private static final String FOLLOW = "(hasAuthority('DATA_ENTRY:VIEW') or hasAuthority('INVENTORY:EDIT'))"
+    private static final String FOLLOW = "hasAnyAuthority('DATA_TOOLS:VIEW', 'INVENTORY:EDIT', 'INVENTORY_COUNT:EDIT')"
             + " and @storeAccess.canAccess(authentication, #storeId)";
 
     private final AgentMacroService macros;
@@ -157,7 +157,7 @@ public class AgentMacroController {
     }
 
     @PostMapping("/itm8-collect")
-    @PreAuthorize(EDIT)
+    @PreAuthorize("hasAuthority('BASE_DELIVERY:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
     public AgentMacroApi.Job itm8Collect(@PathVariable UUID storeId,
             @Valid @RequestBody AgentMacroApi.Itm8CollectRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
@@ -165,7 +165,7 @@ public class AgentMacroController {
     }
 
     @PostMapping("/itm8-apply")
-    @PreAuthorize(EDIT)
+    @PreAuthorize("hasAuthority('BASE_DELIVERY:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
     public AgentMacroApi.Job itm8Apply(@PathVariable UUID storeId,
             @Valid @RequestBody AgentMacroApi.Itm8ApplyRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
@@ -173,7 +173,7 @@ public class AgentMacroController {
     }
 
     @PostMapping("/mea-codes")
-    @PreAuthorize(EDIT)
+    @PreAuthorize("hasAuthority('MEA_CODES:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
     public AgentMacroApi.Job meaCodes(@PathVariable UUID storeId,
             @Valid @RequestBody AgentMacroApi.MeaCodesRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
@@ -181,7 +181,7 @@ public class AgentMacroController {
     }
 
     @PostMapping("/plu-codes")
-    @PreAuthorize(EDIT)
+    @PreAuthorize("hasAuthority('DATA_ENTRY:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
     public AgentMacroApi.Job pluCodes(@PathVariable UUID storeId,
             @Valid @RequestBody AgentMacroApi.PluCodesRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
@@ -189,7 +189,7 @@ public class AgentMacroController {
     }
 
     @PostMapping("/deposits")
-    @PreAuthorize(EDIT)
+    @PreAuthorize("hasAuthority('DATA_ENTRY:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
     public AgentMacroApi.Job deposits(@PathVariable UUID storeId,
             @Valid @RequestBody AgentMacroApi.DepositsRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
@@ -197,7 +197,7 @@ public class AgentMacroController {
     }
 
     @PostMapping("/stock-transfer")
-    @PreAuthorize(EDIT)
+    @PreAuthorize("hasAuthority('DATA_ENTRY:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
     public AgentMacroApi.Job stockTransfer(@PathVariable UUID storeId,
             @Valid @RequestBody AgentMacroApi.StockTransferRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
@@ -205,7 +205,7 @@ public class AgentMacroController {
     }
 
     @PostMapping("/pro-import")
-    @PreAuthorize(EDIT)
+    @PreAuthorize("hasAnyAuthority('LEAFLET:EDIT', 'PROMO_SETUP:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
     public AgentMacroApi.Job proImport(@PathVariable UUID storeId,
             @Valid @RequestBody AgentMacroApi.ProImportRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
@@ -213,7 +213,7 @@ public class AgentMacroController {
     }
 
     @PostMapping("/promo-entry")
-    @PreAuthorize(EDIT)
+    @PreAuthorize("hasAuthority('PROMO_SETUP:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
     public AgentMacroApi.Job promoEntry(@PathVariable UUID storeId,
             @Valid @RequestBody AgentMacroApi.PromoEntryRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
@@ -221,7 +221,7 @@ public class AgentMacroController {
     }
 
     @PostMapping("/base-receive")
-    @PreAuthorize(EDIT)
+    @PreAuthorize("hasAuthority('BASE_DELIVERY:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
     public AgentMacroApi.Job baseReceive(@PathVariable UUID storeId,
             @Valid @RequestBody AgentMacroApi.BaseDeliveryRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
@@ -229,7 +229,7 @@ public class AgentMacroController {
     }
 
     @PostMapping("/base-close")
-    @PreAuthorize(EDIT)
+    @PreAuthorize("hasAuthority('BASE_DELIVERY:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
     public AgentMacroApi.Job baseClose(@PathVariable UUID storeId,
             @Valid @RequestBody AgentMacroApi.BaseDeliveryRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
@@ -237,7 +237,7 @@ public class AgentMacroController {
     }
 
     @PostMapping("/cad-priorities")
-    @PreAuthorize(EDIT)
+    @PreAuthorize("hasAuthority('CAD_PRIORITY:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
     public AgentMacroApi.Job cadPriorities(@PathVariable UUID storeId,
             @Valid @RequestBody CadPriorityRequest.Remote request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
@@ -245,7 +245,7 @@ public class AgentMacroController {
     }
 
     @PostMapping("/plu-priorities")
-    @PreAuthorize(EDIT)
+    @PreAuthorize("hasAuthority('PLU_PRIORITY:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
     public AgentMacroApi.Job pluPriorities(@PathVariable UUID storeId,
             @Valid @RequestBody PluPriorityRequest.Remote request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
@@ -253,7 +253,7 @@ public class AgentMacroController {
     }
 
     @PostMapping("/invoice-close")
-    @PreAuthorize(EDIT)
+    @PreAuthorize("hasAuthority('DATA_ENTRY:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
     public AgentMacroApi.Job invoiceClose(@PathVariable UUID storeId,
             @Valid @RequestBody AgentMacroApi.InvoiceCloseRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
@@ -261,7 +261,7 @@ public class AgentMacroController {
     }
 
     @PostMapping("/correction")
-    @PreAuthorize(EDIT)
+    @PreAuthorize("hasAuthority('DATA_ENTRY:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
     public AgentMacroApi.Job correction(@PathVariable UUID storeId,
             @Valid @RequestBody AgentMacroApi.CorrectionRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
@@ -270,10 +270,11 @@ public class AgentMacroController {
 
     /**
      * Protokół z pliku zapisanego przed chwilą w oknie protokołu: VIEW, bo protokół zapisuje pracownik działu
-     * z {@code DATA_ENTRY:VIEW}, a makro wprowadza tylko ten plik.
+     * z {@code DATA_TOOLS:VIEW}, a makro wprowadza tylko ten plik.
      */
     @PostMapping("/protocol")
-    @PreAuthorize(VIEW)
+    @PreAuthorize("hasAnyAuthority('DATA_ENTRY:VIEW', 'BASE_DELIVERY:VIEW', 'PROTOCOL_ENTRY:VIEW', 'COLLECTOR_LISTS:VIEW')"
+            + " and @storeAccess.canAccess(authentication, #storeId)")
     public AgentMacroApi.Job protocol(@PathVariable UUID storeId,
             @Valid @RequestBody AgentMacroApi.ProtocolRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
@@ -290,13 +291,13 @@ public class AgentMacroController {
     }
 
     @GetMapping("/pending-labels")
-    @PreAuthorize("hasAnyAuthority('STORE_AGENT:VIEW', 'DATA_ENTRY:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAnyAuthority('STORE_AGENT:VIEW', 'DATA_TOOLS:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public AgentMacroApi.PendingLabelsStatus pendingLabelsStatus(@PathVariable UUID storeId) {
         return pendingLabels.status(storeId);
     }
 
     @PostMapping("/pending-labels")
-    @PreAuthorize("hasAnyAuthority('STORE_AGENT:EDIT', 'DATA_ENTRY:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAnyAuthority('STORE_AGENT:EDIT', 'DATA_TOOLS:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
     public AgentMacroApi.Job pendingLabelsNow(@PathVariable UUID storeId,
             @RequestBody(required = false) Map<String, UUID> body, @AuthenticationPrincipal AppUserPrincipal principal) {
         return pendingLabels.runNow(storeId, body == null ? null : body.get("agentId"), principal.getId());
@@ -304,7 +305,7 @@ public class AgentMacroController {
 
     /** Makro promocji skopiowane do Schowka: serwer nie zobaczy jego końca, więc odliczanie od skopiowania. */
     @PostMapping("/pending-labels/price-change")
-    @PreAuthorize("hasAnyAuthority('STORE_AGENT:VIEW', 'DATA_ENTRY:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAnyAuthority('STORE_AGENT:VIEW', 'DATA_TOOLS:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void pendingLabelsPriceChange(@PathVariable UUID storeId) {
         pendingLabels.priceChanged(storeId, Instant.now());

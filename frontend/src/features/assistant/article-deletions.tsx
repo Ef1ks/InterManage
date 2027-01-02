@@ -132,7 +132,7 @@ export function DeletionQuestion({
   proposals: DeleteProposal[]
   onDecline: () => void
 }) {
-  const canEdit = useCan('DATA_ENTRY', 'EDIT')
+  const canEdit = useCan('ARTICLE_CHANGES')
   const { create } = useDeletionActions(storeId)
   const many = proposals.length > 1
   return (
@@ -226,7 +226,7 @@ function DeletionTile({
   request: DeletionRequest
   proposals: DeleteProposal[]
 }) {
-  const canEdit = useCan('DATA_ENTRY', 'EDIT')
+  const canEdit = useCan('ARTICLE_CHANGES')
   const { retry, restore, cancel } = useDeletionActions(storeId)
   const busy = retry.isPending || restore.isPending || cancel.isPending
   const { tone, icon: Icon, label } = statusOf(request)

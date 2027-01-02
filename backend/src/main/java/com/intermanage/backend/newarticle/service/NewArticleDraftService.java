@@ -18,6 +18,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import com.intermanage.backend.assistant.component.AssistantQueries;
+import com.intermanage.backend.auth.security.Access;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.dataentry.component.ArticleName;
@@ -606,8 +607,7 @@ public class NewArticleDraftService {
                     .filter(found -> !found.draft() && found.inLastReport()).findFirst().orElse(null);
             if (product != null) {
                 AppUserPrincipal there = principal.forStore(store.id());
-                return new OtherStore(store, product, there.isOwner() || there.has("SALES:VIEW")
-                        || there.has("INVENTORY:VIEW") || there.has("DATA_ENTRY:VIEW"));
+                return new OtherStore(store, product, there.isOwner() || Access.ARTICLE_STATS_CATEGORIES.stream().anyMatch(there::has));
             }
         }
         return null;

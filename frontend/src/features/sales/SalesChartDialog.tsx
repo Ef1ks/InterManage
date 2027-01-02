@@ -897,7 +897,7 @@ function ArticleFacts({
 }) {
   const cover = useStockCover(storeId, target, lastSaleDate, history, rangeLabel)
   const canMarkDown = useCan('INVENTORY', 'EDIT')
-  const canEditData = useCan('DATA_ENTRY', 'EDIT')
+  const canEditData = useCan('ARTICLE_CHANGES')
   const deliveries = useArticleDeliveries(storeId, target.itm8)
   const supplier = deliveries.data ? pickSupplier(deliveries.data, todayIso()) : null
   if (isPending) return <LoadingPanel className="h-24 rounded-lg" />
@@ -1159,7 +1159,7 @@ function ArticleDeliveries({ storeId, itm8 }: { storeId: string; itm8: string })
   })
   const scrollRef = useRef<HTMLDivElement>(null)
   const canOpenDocuments = useCan('DOCUMENTS', 'VIEW')
-  const canOpenMea = useCan('DATA_ENTRY', 'VIEW')
+  const canOpenMea = useCan('MEA_ONLINE')
   const pages = deliveries.data?.pages
   const list = pages?.flatMap((page) => page.items)
   const total = pages?.at(-1)?.total ?? 0

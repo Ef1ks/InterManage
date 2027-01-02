@@ -20,7 +20,7 @@ import jakarta.validation.Valid;
 /** Usunięcie artykułów z asystenta AI. Stan zlecenia jest przy propozycji w rozmowie, więc osobnego odczytu nie ma. */
 @RestController
 @RequestMapping("/api/stores/{storeId}/article-deletions")
-@PreAuthorize("hasAuthority('DATA_ENTRY:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
+@PreAuthorize("hasAuthority('ARTICLE_CHANGES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
 public class ArticleDeletionController {
 
     private final ArticleDeletionService service;

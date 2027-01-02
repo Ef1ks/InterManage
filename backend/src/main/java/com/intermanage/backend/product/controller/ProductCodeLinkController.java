@@ -36,8 +36,8 @@ import jakarta.validation.Valid;
 @RequestMapping("/api/stores/{storeId}/product-code-links")
 public class ProductCodeLinkController {
 
-    private static final String VIEW = "hasAuthority('DATA_ENTRY:VIEW') and " + Access.STORE;
-    private static final String EDIT = "hasAuthority('DATA_ENTRY:EDIT') and " + Access.STORE;
+    private static final String VIEW = "hasAuthority('DATA_TOOLS:VIEW') and " + Access.STORE;
+    private static final String EDIT = "hasAuthority('ARTICLE_CHANGES:VIEW') and " + Access.STORE;
 
     private final ProductCodeLinkService service;
     private final ProductCodeLinkMacroService macro;

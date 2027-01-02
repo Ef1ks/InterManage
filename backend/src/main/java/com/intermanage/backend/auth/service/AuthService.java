@@ -15,10 +15,10 @@ import com.intermanage.backend.auth.repository.AppUserRepository;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.auth.security.AutoLogout;
 import com.intermanage.backend.common.exception.ApiException;
+import com.intermanage.backend.layout.service.PageLayoutService;
 import com.intermanage.backend.shelf.service.ShelfFeatureService;
 import com.intermanage.backend.store.dto.StoreSummary;
 import com.intermanage.backend.store.service.StoreService;
-import com.intermanage.backend.store.service.StoreSidebarService;
 
 @Service
 public class AuthService {
@@ -31,7 +31,7 @@ public class AuthService {
     private final ActivationService activationService;
     private final UserMapper userMapper;
     private final StoreService storeService;
-    private final StoreSidebarService sidebarService;
+    private final PageLayoutService pageLayouts;
     private final UserBackgroundService backgroundService;
     private final UserAvatarService avatarService;
     private final AutoLogout autoLogout;
@@ -39,7 +39,7 @@ public class AuthService {
     private final StoreRankCheck rankCheck;
 
     public AuthService(AppUserRepository users, PasswordEncoder passwordEncoder, ActivationService activationService,
-            UserMapper userMapper, StoreService storeService, StoreSidebarService sidebarService,
+            UserMapper userMapper, StoreService storeService, PageLayoutService pageLayouts,
             UserBackgroundService backgroundService, UserAvatarService avatarService, AutoLogout autoLogout,
             ShelfFeatureService shelfFeatures, StoreRankCheck rankCheck) {
         this.rankCheck = rankCheck;
@@ -49,7 +49,7 @@ public class AuthService {
         this.activationService = activationService;
         this.userMapper = userMapper;
         this.storeService = storeService;
-        this.sidebarService = sidebarService;
+        this.pageLayouts = pageLayouts;
         this.backgroundService = backgroundService;
         this.avatarService = avatarService;
         this.autoLogout = autoLogout;
@@ -87,7 +87,7 @@ public class AuthService {
         AppUser user = load(userId);
         List<StoreSummary> stores = storeService.accessibleStores(user);
         return userMapper.toMeResponse(user, stores,
-                sidebarService.orders(stores.stream().map(StoreSummary::id).toList()), backgroundService.current(userId),
+                pageLayouts.forStores(stores.stream().map(StoreSummary::id).toList()), backgroundService.current(userId),
                 avatarService.current(userId), autoLogout.idleMinutes(userId),
                 shelfFeatures.enabledStores(stores.stream().map(StoreSummary::id).toList()),
                 rankCheck.teamStores(user, stores.stream().map(StoreSummary::id).toList()));

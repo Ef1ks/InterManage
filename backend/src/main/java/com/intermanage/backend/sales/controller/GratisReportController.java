@@ -28,7 +28,7 @@ import com.intermanage.backend.sales.service.PeriodSummaryService.ExportFile;
 public class GratisReportController {
 
     private static final String VIEW =
-            "hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)";
+            "hasAuthority('REPORT_GRATIS:VIEW') and @storeAccess.canAccess(authentication, #storeId)";
 
     private final GratisReportService reportService;
 

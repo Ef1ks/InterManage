@@ -315,7 +315,7 @@ function ReportBody({
   const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set())
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set())
   const [linking, setLinking] = useState<CounterArticle | null>(null)
-  const canLink = useCan('SALES', 'EDIT')
+  const canLink = useCan('REPORT_COUNTER', 'EDIT')
   const compared = report.stores.length > 1
   const toggle = (set: typeof setClosed, key: string) =>
     set((current) => {

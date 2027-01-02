@@ -2,29 +2,22 @@ import { useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 
-import { Form, FormActions, SegmentedField, SwitchField, TextField, type SegmentOption } from '@/components/form'
+import { Form, FormActions, SwitchField, TextField } from '@/components/form'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useCurrentUser } from '@/features/auth/api'
+import { type Access, type AccessMap, toPermissions } from '@/features/store-roles/access'
+import { PermissionTable } from '@/features/store-roles/PermissionTable'
 import { useStoreRoleChange } from '@/features/store-roles/api'
 import { usePermissionCategories } from '@/features/tools/categories'
 import { applyServerErrors } from '@/lib/form-errors'
-import type { PermissionCategory, PermissionCategoryInfo, PermissionLevel, Permissions, StoreRole } from '@/lib/types'
-
-type Access = 'NONE' | PermissionLevel
+import type { PermissionCategoryInfo, PermissionModule, StoreRole } from '@/lib/types'
 
 type RankForm = {
   name: string
   description: string
   outsideHierarchy: boolean
-  access: Record<string, Access>
 }
-
-const ACCESS_OPTIONS: SegmentOption<Access>[] = [
-  { value: 'NONE', label: 'Brak' },
-  { value: 'VIEW', label: 'Podgląd' },
-  { value: 'EDIT', label: 'Edycja' },
-]
 
 type Props = {
   storeId: string
@@ -41,7 +34,7 @@ export function RankFormDialog({ storeId, open, onOpenChange, rank, admin }: Pro
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="gap-5 p-6 sm:max-w-2xl">
+      <DialogContent className="gap-5 p-6 sm:max-w-3xl">
         {open && categories && (
           <RankFormBody
             key={rank?.id ?? 'new'}
@@ -73,6 +66,9 @@ function RankFormBody({
   const me = useCurrentUser()
   const change = useStoreRoleChange(storeId)
   const [formError, setFormError] = useState<string | null>(null)
+  const [access, setAccess] = useState<AccessMap>(() =>
+    Object.fromEntries(categories.map(({ code }) => [code, rank?.permissions[code] ?? 'NONE'])),
+  )
   const isAderon = rank?.admin ?? false
 
   const {
@@ -86,28 +82,19 @@ function RankFormBody({
       name: rank?.name ?? '',
       description: rank?.description ?? '',
       outsideHierarchy: rank?.outsideHierarchy ?? false,
-      access: Object.fromEntries(categories.map((c) => [c.code, rank?.permissions[c.code] ?? 'NONE'])),
     },
   })
 
   /** Bez Aderona i właściciela randze daje się najwyżej własne uprawnienia (sprawdza też serwer). */
-  const allowed = (category: PermissionCategory, access: Access) => {
-    if (admin || access === 'NONE') return true
-    const own = me.permissions[category]
-    return own === 'EDIT' || (own === 'VIEW' && access === 'VIEW')
-  }
+  const limit = (module: PermissionModule): Access => (admin ? 'EDIT' : (me.permissions[module] ?? 'NONE'))
 
   const onSubmit = handleSubmit((values) => {
     setFormError(null)
-    const permissions: Permissions = {}
-    for (const [category, access] of Object.entries(values.access)) {
-      if (access !== 'NONE') permissions[category as PermissionCategory] = access
-    }
     const request = {
       name: values.name,
       description: values.description,
       outsideHierarchy: admin ? values.outsideHierarchy : undefined,
-      permissions,
+      permissions: toPermissions(access),
     }
     change.mutate(rank ? { type: 'update', id: rank.id, request } : { type: 'create', request }, {
       onSuccess: () => {
@@ -166,40 +153,16 @@ function RankFormBody({
 
       {!isAderon && (
         <fieldset className="grid gap-2">
-          <legend className="mb-2 text-sm font-medium">Dostęp do narzędzi w tym sklepie</legend>
-          <div className="divide-y rounded-xl border">
-            {categories.map((category) => (
-              <div key={category.code} className="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5">
-                <div className="min-w-0">
-                  <div className="text-sm font-medium">{category.label}</div>
-                  <div className="text-xs text-muted-foreground">{category.description}</div>
-                </div>
-                <Controller
-                  control={control}
-                  name={`access.${category.code}`}
-                  render={({ field }) => (
-                    <SegmentedField
-                      label={`Dostęp: ${category.label}`}
-                      options={ACCESS_OPTIONS.map((option) => ({
-                        ...option,
-                        disabled: !allowed(category.code, option.value),
-                      }))}
-                      value={field.value}
-                      onChange={field.onChange}
-                    />
-                  )}
-                />
-              </div>
-            ))}
-          </div>
+          <legend className="mb-2 text-sm font-medium">Dostęp do modułów w tym sklepie</legend>
+          <PermissionTable modules={categories} value={access} onChange={setAccess} limit={limit} />
           <div className="space-y-1 px-1 text-xs text-muted-foreground">
             <p>
-              <span className="font-medium text-foreground">Podgląd</span> wystarczy do codziennej pracy narzędziem:
+              <span className="font-medium text-foreground">Użytkowanie</span> wystarczy do codziennej pracy modułem:
               wyszukiwanie, przeglądanie, wydruki i pliki dla programu sklepu.
             </p>
             <p>
-              <span className="font-medium text-foreground">Edycja</span> to dodatkowo zmiana wspólnych danych i
-              ustawień narzędzia. Randze dajesz najwyżej takie uprawnienia, jakie masz sam.
+              <span className="font-medium text-foreground">Zarządzanie</span> to dodatkowo zmiana wspólnych danych i
+              ustawień modułu. Randze dajesz najwyżej takie uprawnienia, jakie masz sam.
             </p>
           </div>
         </fieldset>

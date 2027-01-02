@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useAgentComputers } from '@/features/agent-macros/api'
 import { RemoteMacroButton, RemoteMacroStatus, useRemoteMacro } from '@/features/agent-macros/RemoteMacro'
-import { useCan } from '@/features/auth/api'
+import { useCanAny } from '@/features/auth/api'
 import { buildProImportMacro } from '@/features/data-entry/mercalys-macro'
 import { formatDocumentDate } from '@/features/documents/format'
 import { useCurrentStore } from '@/features/stores/current-store'
@@ -56,7 +56,7 @@ export function ProFilesDialog({ files, open, onOpenChange, copy = LEAFLET_COPY,
     .trim()
     .replace(/\\+$/, '')
 
-  const canRunRemotely = useCan('DATA_ENTRY', 'EDIT')
+  const canRunRemotely = useCanAny(['LEAFLET', 'PROMO_SETUP'], 'EDIT')
   const { data: computers = [] } = useAgentComputers(store?.id ?? '', canRunRemotely && !!store && open)
   const remote = useRemoteMacro(store?.id ?? '', { matches: (job) => job.kind === 'PRO_IMPORT' })
   const importFiles = () =>

@@ -2537,7 +2537,7 @@ function RegionTargets({
   onPick: (key: string) => void
 }) {
   const budgets = useRegionBudgets(storeId)
-  const canEdit = useCan('SALES', 'EDIT')
+  const canEdit = useCan('REPORT_PERIOD_SUMMARY', 'EDIT')
   const targets = new Map(
     (budgets.data ?? []).flatMap((budget) =>
       budget.marginPercent == null ? [] : [[budget.regionCode, budget.marginPercent] as const],

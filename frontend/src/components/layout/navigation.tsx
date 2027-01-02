@@ -1,14 +1,15 @@
-import type { ReactNode } from 'react'
+import { type ReactNode, useMemo } from 'react'
 import {
   BadgePercentIcon,
+  PaletteIcon,
   BanknoteIcon,
   ChefHatIcon,
   ClipboardCheckIcon,
   ClipboardListIcon,
   PackageXIcon,
   ShoppingCartIcon,
-  BeefIcon,
   FlameIcon,
+  FolderIcon,
   CalendarClockIcon,
   MapIcon,
   RouteIcon,
@@ -64,6 +65,12 @@ import { DeliNewOrdersBadge } from '@/features/deli-order/DeliNewOrdersBadge'
 import { FreshLeafletsBadge } from '@/features/leaflet/FreshLeafletsBadge'
 import { NewDownloadsBadge } from '@/features/downloads/DownloadUpdatesBanner'
 import { salesPaths } from '@/features/sales/paths'
+import { REPORT_TILES } from '@/features/sales/report-tiles'
+import { ALWAYS_VISIBLE_ITEM, arrange, type ArrangedGroup, type DefaultGroup } from '@/features/page-layout/arrange'
+import { LAYOUT_ICONS } from '@/features/page-layout/icons'
+import { groupPagePath, pageLayoutPath } from '@/features/page-layout/paths'
+import { EMPTY_LAYOUT, type LayoutContent } from '@/features/page-layout/types'
+import type { FindPageName } from '@/components/page-names'
 import { shelfMapPaths } from '@/features/shelf-map/paths'
 import { inventoryPath } from '@/features/store-inventory/paths'
 import { stocktakePath } from '@/features/stocktake/paths'
@@ -72,10 +79,12 @@ import { TransfersBadge } from '@/features/transfers/TransfersBadge'
 import { TimeAttentionBadge } from '@/features/staff-time/TimeAttentionBadge'
 import { NewFeedbackBadge } from '@/features/feedback/FeedbackPage'
 import { ChatUnreadBadge } from '@/features/chat/ChatPage'
-import { useCurrentStore } from '@/features/stores/current-store'
+import { PendingModulesBadge } from '@/features/store-roles/PendingModulesBadge'
+import { STORE_SETTINGS_MODULES } from '@/features/store-settings/modules'
+import { storeLabel, useCurrentStore } from '@/features/stores/current-store'
 import { TEAM_PATH } from '@/features/staff-team/api'
-import { TOOL_ROUTES, usePermissionCategories } from '@/features/tools/categories'
-import type { Me, PermissionCategoryInfo, StoreSummary, ToolCategory } from '@/lib/types'
+import { TOOL_ROUTES, type ToolCategory, type ToolInfo, useTools } from '@/features/tools/categories'
+import type { Me, StoreSummary } from '@/lib/types'
 
 /** Narzędzie w grupie: w zakładkach nad stroną i na kafelkach strony grupy. */
 export type NavItem = {
@@ -88,6 +97,10 @@ export type NavItem = {
   badge?: ReactNode
   /** Nagłówek sekcji na stronie grupy; kolejne narzędzia z tą samą sekcją stoją razem. */
   section?: string
+  /** Pod kafelkiem raportu: z czego się liczy. */
+  source?: string
+  /** Klucz kategorii, do której należy moduł stojący też w innej (np. Zakup mięsa w Raportach). */
+  home?: string
 }
 
 /** Główna kategoria w menu bocznym. Grupa z jednym dostępnym narzędziem prowadzi prosto do niego. */
@@ -98,6 +111,8 @@ export type NavGroup = {
   description: string
   icon: LucideIcon
   items: NavItem[]
+  /** Kategoria dodana przez właściciela: w menu ma zawsze swoją nazwę, także z jednym modułem. */
+  custom?: boolean
 }
 
 /** Narzędzie z kategorii uprawnień albo strona z własnym warunkiem dostępu (ustawienia, koszty garmażu). */
@@ -105,16 +120,21 @@ type ItemSpec =
   | {
       category: ToolCategory
       label?: string
-      /** Opis w menu zamiast opisu uprawnienia (ten jest pisany pod Hierarchię). */
+      /** Opis w menu zamiast opisu modułu z tabeli uprawnień. */
       description?: string
       badge?: (me: Me) => ReactNode
       section?: string
       /** Tylko w sklepie w trybie testowym (automatyzacje w budowie). */
       testOnly?: boolean
+      home?: string
     }
+  /** Ten sam moduł drugi raz, w innej kategorii. */
+  | { ref: string; section?: string }
   | (Omit<NavItem, 'badge'> & { visible: (me: Me) => boolean; badge?: (me: Me) => ReactNode })
 
-type GroupSpec = Omit<NavGroup, 'items'> & { items: ItemSpec[] }
+type ModuleSpec = Exclude<ItemSpec, { ref: string }>
+
+type GroupSpec = Omit<NavGroup, 'items' | 'custom'> & { items: ItemSpec[] }
 
 const canEditDocuments = (me: Me) => hasPermission(me, 'DOCUMENTS', 'EDIT')
 
@@ -132,7 +152,8 @@ const COMPANY_SCOPE = 'Firma'
 
 /**
  * Kolejność grup i narzędzi w menu; kolejne narzędzie dopisujemy do pasującej grupy.
- * Klucze grup są zapisane w kolejności menu sklepu (`store_sidebar_settings`), więc istniejących nie zmieniamy.
+ * To układ domyślny: właściciel zmienia go w każdym sklepie (`features/page-layout`), a zapisany układ wskazuje grupy i
+ * narzędzia po kluczach, więc istniejących kluczy nie zmieniamy.
  */
 const GROUPS: GroupSpec[] = [
   {
@@ -203,7 +224,7 @@ const GROUPS: GroupSpec[] = [
         label: 'Dostawa z bazy',
         description: 'Dokument dostawy z bazy w tabeli: nośniki, krótkie terminy, kaucje, nowe artykuły i ceny.',
         icon: TruckIcon,
-        visible: (me) => hasPermission(me, 'DATA_ENTRY'),
+        visible: (me) => hasPermission(me, 'BASE_DELIVERY'),
       },
       {
         key: 'produce',
@@ -212,7 +233,7 @@ const GROUPS: GroupSpec[] = [
         label: 'Kontrola cen zakupów świeżych',
         description: 'Ceny warzyw i mięsa z lady z dostaw z bazy i faktur: Cena BL, marża i ceny w innych sklepach.',
         icon: CarrotIcon,
-        visible: (me) => hasPermission(me, 'DATA_ENTRY'),
+        visible: (me) => hasPermission(me, 'PRODUCE_PRICES'),
       },
       { category: 'KSEF_INVOICES', section: RECEIVING },
       {
@@ -222,10 +243,10 @@ const GROUPS: GroupSpec[] = [
         label: 'Weryfikacja piekarni',
         description: 'Ilości z dokumentów WZ kontra faktura z korektami i bon po korektach.',
         icon: CroissantIcon,
-        // Bony i faktury są częścią tej pracy: wystarczy wprowadzanie danych, bez Dokumentów i KSeF.
-        visible: (me) => hasPermission(me, 'DATA_ENTRY'),
+        // Bony i faktury są częścią tej pracy: wystarczy ten moduł, bez Dokumentów i KSeF.
+        visible: (me) => hasPermission(me, 'BAKERY_CHECK'),
       },
-      { category: 'MEAT_PURCHASES', section: PURCHASE_CHECKS },
+      { category: 'MEAT_PURCHASES', section: PURCHASE_CHECKS, home: 'purchases' },
       {
         key: 'cad-priority',
         section: PURCHASE_CHECKS,
@@ -233,7 +254,7 @@ const GROUPS: GroupSpec[] = [
         label: 'ITM8 z cadencier',
         description: 'Artykuły z cadencier, których ITM8 nie jest priorytetowy w kartotece sklepu.',
         icon: ListChecksIcon,
-        visible: (me) => hasPermission(me, 'DATA_ENTRY'),
+        visible: (me) => hasPermission(me, 'CAD_PRIORITY'),
       },
       {
         key: 'plu-priority',
@@ -243,7 +264,7 @@ const GROUPS: GroupSpec[] = [
         description:
           'Artykuły z rejonów 32 i 33 bez kodu PLU na kodzie priorytetowym: makro przenosi albo zakłada PLU.',
         icon: ScaleIcon,
-        visible: (me) => hasPermission(me, 'DATA_ENTRY'),
+        visible: (me) => hasPermission(me, 'PLU_PRIORITY'),
       },
       {
         key: 'supplier-returns',
@@ -252,7 +273,7 @@ const GROUPS: GroupSpec[] = [
         label: 'Zwroty do dostawcy',
         description: 'Towar do oddania z kolektora albo z Protokołów: stany, bon dostawy i korekty podpinane same.',
         icon: PackageXIcon,
-        visible: (me) => hasPermission(me, 'DATA_ENTRY'),
+        visible: (me) => hasPermission(me, 'SUPPLIER_RETURNS'),
         badge: () => <SupplierReturnsBadge />,
       },
       { category: 'SUPPLIERS', section: SUPPLIER_LIST },
@@ -272,7 +293,7 @@ const GROUPS: GroupSpec[] = [
         label: 'Opracowanie gazetki',
         description: 'Gazetka z centrali: artykuły z Mercalys, ceny promocji, etykiety i kody MEA.',
         icon: NewspaperIcon,
-        visible: (me) => hasPermission(me, 'DATA_ENTRY'),
+        visible: (me) => hasPermission(me, 'LEAFLET'),
         badge: () => <FreshLeafletsBadge />,
       },
       {
@@ -281,7 +302,7 @@ const GROUPS: GroupSpec[] = [
         label: 'Ustaw promocje',
         description: 'Kilka promocji naraz: artykuły, okresy, ceny lub przeceny i ceny promocji dla programu sklepu.',
         icon: BadgePercentIcon,
-        visible: (me) => hasPermission(me, 'DATA_ENTRY'),
+        visible: (me) => hasPermission(me, 'PROMO_SETUP'),
       },
       {
         key: 'leaflet-labels',
@@ -289,7 +310,7 @@ const GROUPS: GroupSpec[] = [
         label: 'Etykieta z gazetki',
         description: 'Zeskanuj artykuł: jaką etykietę wydrukować i od kiedy do kiedy obowiązuje.',
         icon: TagIcon,
-        visible: (me) => hasPermission(me, 'DATA_ENTRY') || hasPermission(me, 'INVENTORY'),
+        visible: (me) => hasPermission(me, 'LEAFLET_LABELS'),
       },
       {
         key: 'mea-codes',
@@ -297,7 +318,7 @@ const GROUPS: GroupSpec[] = [
         label: 'Kody MEA',
         description: 'Kody MEA z dokumentów bazy i gazetek, których jeszcze nie wpisano w Mercalys.',
         icon: HashIcon,
-        visible: (me) => hasPermission(me, 'DATA_ENTRY'),
+        visible: (me) => hasPermission(me, 'MEA_CODES'),
       },
       {
         key: 'mea-online',
@@ -305,7 +326,7 @@ const GROUPS: GroupSpec[] = [
         label: 'Moduł MEA',
         description: 'Lista MEA z portalu Grupy Muszkieterów: gazetki i katalogi, okresy promocji i rezerwacji.',
         icon: MegaphoneIcon,
-        visible: (me) => hasPermission(me, 'DATA_ENTRY'),
+        visible: (me) => hasPermission(me, 'MEA_ONLINE'),
       },
     ],
   },
@@ -315,7 +336,16 @@ const GROUPS: GroupSpec[] = [
     label: 'Raporty',
     description: 'Sprzedaż, marża i straty, weryfikacja zakupów, promocje, braki i zerówki.',
     icon: TOOL_ROUTES.SALES.icon,
-    items: [{ category: 'SALES', label: 'Raporty' }],
+    // Każdy raport jest osobnym modułem; adres należy do strony Raporty, która sama składa kafelki.
+    items: REPORT_TILES.map((tile) =>
+      'ref' in tile
+        ? tile
+        : {
+            ...tile,
+            home: tile.key === 'REPORT_COUNTER' ? 'deli' : undefined,
+            visible: (me: Me) => hasPermission(me, tile.key),
+          },
+    ),
   },
   {
     // Klucz zostaje „deli” (zapisana kolejność menu sklepu), a grupa to cała produkcja: garmaż, rzeźnia, potem cukiernia.
@@ -338,18 +368,10 @@ const GROUPS: GroupSpec[] = [
         label: 'Receptury wędzarni',
         description: 'Wyroby rzeźni ze składem, ceną i kosztem pracy, z podglądem sklepów zaprzyjaźnionych.',
         icon: FlameIcon,
-        visible: (me) => hasPermission(me, 'BUTCHER_PRODUCTION'),
+        visible: (me) => hasPermission(me, 'SMOKEHOUSE_RECIPES'),
       },
       { category: 'BUTCHER_PRODUCTION', label: 'Karty HACCP', section: SMOKEHOUSE },
-      {
-        key: 'counter-report',
-        section: PRODUCTION_REPORTS,
-        path: salesPaths.counter,
-        label: 'Raport lady',
-        description: 'Mięso, garmaż i drób (24, 36, 46) w kilku sklepach naraz. Z wydrukiem.',
-        icon: BeefIcon,
-        visible: (me) => hasPermission(me, 'SALES'),
-      },
+      { ref: 'REPORT_COUNTER', section: PRODUCTION_REPORTS },
       {
         key: 'deli-costs',
         section: PRODUCTION_REPORTS,
@@ -357,7 +379,7 @@ const GROUPS: GroupSpec[] = [
         label: 'Koszty garmażu',
         description: 'Sprzedaż garmażu (nomenklatura 36) z kosztem z protokołów reprezentacji.',
         icon: CookingPotIcon,
-        visible: (me) => hasPermission(me, 'SALES'),
+        visible: (me) => hasPermission(me, 'REPORT_DELI_COSTS'),
       },
     ],
   },
@@ -376,7 +398,7 @@ const GROUPS: GroupSpec[] = [
         label: 'Inwentaryzacja',
         description: 'Trwająca inwentura: numer z Mercalys, listy wgrane z kolektorów i policzone artykuły.',
         icon: PackageCheckIcon,
-        visible: (me) => hasPermission(me, 'INVENTORY'),
+        visible: (me) => hasPermission(me, 'INVENTORY_COUNT'),
       },
       {
         key: 'stocktake',
@@ -385,7 +407,7 @@ const GROUPS: GroupSpec[] = [
         label: 'Weryfikacja inwentury',
         description: 'Co przeliczyć przed zamknięciem inwentury: pomyłki plus/minus, niepoliczony towar i literówki.',
         icon: ClipboardCheckIcon,
-        visible: (me) => hasPermission(me, 'INVENTORY'),
+        visible: (me) => hasPermission(me, 'STOCKTAKE'),
       },
       {
         key: 'protocol-entry',
@@ -395,7 +417,7 @@ const GROUPS: GroupSpec[] = [
         description:
           'Likwidacje, potrzeby sklepu, MM i inne protokoły: skanujesz EAN, wpisujesz ilość, zapisujesz plik.',
         icon: ClipboardListIcon,
-        visible: (me) => hasPermission(me, 'DATA_ENTRY'),
+        visible: (me) => hasPermission(me, 'PROTOCOL_ENTRY'),
       },
       { category: 'IMPORTS', section: STORE_DATA },
     ],
@@ -414,7 +436,7 @@ const GROUPS: GroupSpec[] = [
         label: 'Daty ważności',
         description: 'Partie z datami ważności: do sprawdzenia, prawdopodobnie sprzedane, przeceny i historia ruchów.',
         icon: CalendarClockIcon,
-        visible: (me) => hasPermission(me, 'SHELF_MAP'),
+        visible: (me) => hasPermission(me, 'SHELF_EXPIRY'),
       },
       {
         key: 'shelf-rounds',
@@ -422,7 +444,7 @@ const GROUPS: GroupSpec[] = [
         label: 'Obchody',
         description: 'Alejki i odcinki w kolejności, wysyłane na kolektor do porannego obchodu.',
         icon: RouteIcon,
-        visible: (me) => hasPermission(me, 'SHELF_MAP'),
+        visible: (me) => hasPermission(me, 'SHELF_ROUNDS'),
       },
     ],
   },
@@ -439,7 +461,7 @@ const GROUPS: GroupSpec[] = [
         label: 'Dane z kolektorów',
         description: 'Listy po włożeniu kolektora na podstawkę: protokół, Excel, PDF i wydruk.',
         icon: ClipboardListIcon,
-        visible: (me) => hasPermission(me, 'DATA_ENTRY'),
+        visible: (me) => hasPermission(me, 'COLLECTOR_LISTS'),
         badge: () => <CollectorListsBadge />,
       },
       {
@@ -448,7 +470,7 @@ const GROUPS: GroupSpec[] = [
         label: 'Inwentaryzacje',
         description: 'Z kolektorów i tabeli: wgrane do Mercalys i przygotowane na przyszłość, Excel, PDF i wydruk.',
         icon: ClipboardCheckIcon,
-        visible: (me) => hasPermission(me, 'DATA_ENTRY'),
+        visible: (me) => hasPermission(me, 'COLLECTOR_INVENTORIES'),
         badge: () => <CollectorFilesBadge kind="INVENTORY" />,
       },
       {
@@ -457,7 +479,7 @@ const GROUPS: GroupSpec[] = [
         label: 'Zamówienia',
         description: 'Z kolektorów: wgrane do Mercalys i przygotowane na później, Excel, PDF i wydruk.',
         icon: ShoppingCartIcon,
-        visible: (me) => hasPermission(me, 'DATA_ENTRY'),
+        visible: (me) => hasPermission(me, 'COLLECTOR_ORDERS'),
         badge: () => <CollectorFilesBadge kind="ORDER" />,
       },
       {
@@ -466,7 +488,7 @@ const GROUPS: GroupSpec[] = [
         label: 'Promocje z kolektorów',
         description: 'Promocje ustawione na kolektorze: do Ustaw promocje albo od razu w Mercalys z cenówkami.',
         icon: BadgePercentIcon,
-        visible: (me) => hasPermission(me, 'DATA_ENTRY'),
+        visible: (me) => hasPermission(me, 'COLLECTOR_PROMOTIONS'),
         badge: () => <CollectorPromotionsBadge />,
       },
       {
@@ -475,7 +497,7 @@ const GROUPS: GroupSpec[] = [
         label: 'Urządzenia',
         description: 'Instalator, kod do połączenia, stan danych na kolektorach i drukarki Bluetooth.',
         icon: ScanBarcodeIcon,
-        visible: (me) => hasPermission(me, 'INVENTORY', 'EDIT'),
+        visible: (me) => hasPermission(me, 'COLLECTOR_DEVICES'),
       },
     ],
   },
@@ -523,12 +545,9 @@ const GROUPS: GroupSpec[] = [
         label: 'Ustawienia sklepu',
         description: 'Budżet rejonów, marże, ceny dostawców, sklepy zaprzyjaźnione, protokoły i zmiana cen.',
         icon: SettingsIcon,
-        // Budżet i marże (sprzedaż), sklepy zaprzyjaźnione (dokumenty), pliki PROTO (też wprowadzanie danych i garmaż), agent.
+        // Każde ustawienie należy do Zarządzania swoim modułem.
         visible: (me) =>
-          canEditDocuments(me) ||
-          hasPermission(me, 'SALES', 'EDIT') ||
-          hasPermission(me, 'DATA_ENTRY', 'EDIT') ||
-          hasPermission(me, 'DELI_ORDERS', 'EDIT') ||
+          STORE_SETTINGS_MODULES.some((module) => hasPermission(me, module, 'EDIT')) ||
           hasPermission(me, 'STORE_AGENT'),
         badge: (me) => canEditDocuments(me) && <PartnerInvitationsBadge />,
       },
@@ -539,7 +558,8 @@ const GROUPS: GroupSpec[] = [
         label: 'Hierarchia i rangi',
         description: 'Kto jest pod kim w sklepie i co wolno każdej randze.',
         icon: ShieldIcon,
-        visible: (me) => me.owner || hasPermission(me, 'STAFF'),
+        visible: (me) => me.owner || hasPermission(me, 'HIERARCHY'),
+        badge: (me) => me.owner && <PendingModulesBadge />,
       },
       {
         category: 'ACCOUNTS',
@@ -555,6 +575,15 @@ const GROUPS: GroupSpec[] = [
         label: 'Sklepy',
         description: 'Sklepy firmy: numer, nazwa, adres, NIP.',
         icon: StoreIcon,
+        visible: (me) => me.owner,
+      },
+      {
+        key: ALWAYS_VISIBLE_ITEM,
+        section: COMPANY_SCOPE,
+        path: pageLayoutPath,
+        label: 'Wygląd i nazwy',
+        description: 'Menu, układ kafelków, nazwy, opisy i ikony: w tym sklepie albo we wszystkich.',
+        icon: PaletteIcon,
         visible: (me) => me.owner,
       },
       {
@@ -620,60 +649,166 @@ const GROUPS: GroupSpec[] = [
 /** Dawne adresy stron grup (zakładki, historia przeglądarki) i dokąd prowadzą teraz. */
 export const MOVED_GROUP_PATHS: Record<string, string> = { '/sklep': '/zespol', '/garmaz': '/produkcja' }
 
-/** Wszystkie kategorie menu do ustawienia kolejności, także te, których ta osoba nie widzi. */
-export type SidebarGroup = Pick<GroupSpec, 'key' | 'label' | 'icon'>
-export const SIDEBAR_GROUPS: SidebarGroup[] = GROUPS.map(({ key, label, icon }) => ({ key, label, icon }))
+const itemKey = (spec: ItemSpec) => ('ref' in spec ? spec.ref : 'category' in spec ? spec.category : spec.key)
+const itemPath = (spec: ModuleSpec) => ('category' in spec ? TOOL_ROUTES[spec.category].path : spec.path)
 
-/** Układa kategorie według zapisanej kolejności; kategorie spoza niej (np. nowe) idą na koniec w kolejności z `GROUPS`. */
-export function orderByKeys<T extends { key: string }>(groups: T[], order: string[] = []): T[] {
-  const place = (group: T) => {
-    const index = order.indexOf(group.key)
-    return index === -1 ? order.length : index
+/** Wszystkie moduły po kluczu, bez względu na kategorię. */
+const MODULES = new Map(
+  GROUPS.flatMap((group) => group.items).flatMap((spec) => ('ref' in spec ? [] : [[itemKey(spec), spec] as const])),
+)
+
+const DEFAULT_GROUPS: DefaultGroup[] = GROUPS.map((group) => {
+  const sections: DefaultGroup['sections'] = []
+  for (const item of group.items) {
+    const section = sections.find(({ title }) => title === item.section)
+    if (section) section.items.push(itemKey(item))
+    else sections.push({ title: item.section, items: [itemKey(item)] })
   }
-  return [...groups].sort((a, b) => place(a) - place(b))
+  return { key: group.key, label: group.label, description: group.description, sections }
+})
+
+/** Ścieżki stron grup (bez Raportów z własną stroną i grup, których ścieżka to od razu narzędzie, np. Dokumenty). */
+export const NAV_GROUP_PATHS = GROUPS.filter((group) => group.key !== 'sales' && !isModulePath(group.path)).map(
+  (group) => group.path,
+)
+
+function isModulePath(path: string) {
+  return [...MODULES.values()].some((spec) => itemPath(spec) === path)
 }
 
-/** Ścieżki stron grup (bez grup, których ścieżka to od razu narzędzie, np. Sprzedaż). */
-export const NAV_GROUP_PATHS = GROUPS.filter((group) =>
-  group.items.every((item) => ('category' in item ? TOOL_ROUTES[item.category].path : item.path) !== group.path),
-).map((group) => group.path)
+/** Zapisany wygląd sklepu (bez niego domyślny). */
+export function useLayoutContent(me: Me): LayoutContent {
+  const store = useCurrentStore()
+  return (store && me.pageLayouts?.layouts[me.pageLayouts.stores[store.id]]) || EMPTY_LAYOUT
+}
 
-function resolveItem(
-  spec: ItemSpec,
-  me: Me,
-  categories: PermissionCategoryInfo[],
-  store: StoreSummary | null,
-): NavItem | null {
+const arranged = new WeakMap<LayoutContent, ArrangedGroup[]>()
+
+/** Wszystkie kategorie w kolejności układu, także ukryte i te, których ta osoba nie widzi. */
+export function arrangeGroups(content: LayoutContent): ArrangedGroup[] {
+  let groups = arranged.get(content)
+  if (!groups) arranged.set(content, (groups = arrange(content, DEFAULT_GROUPS)))
+  return groups
+}
+
+export function groupIcon(group: Pick<ArrangedGroup, 'key' | 'icon'>): LucideIcon {
+  return (
+    (group.icon && LAYOUT_ICONS[group.icon]?.icon) || GROUPS.find(({ key }) => key === group.key)?.icon || FolderIcon
+  )
+}
+
+/** Moduł bez względu na uprawnienia i układ: nazwa, opis i ikona domyślne. */
+function defaultItem(key: string, tools: ToolInfo[]): (NavItem & { spec: ModuleSpec }) | null {
+  const spec = MODULES.get(key)
+  if (!spec) return null
   if ('category' in spec) {
-    const info = categories.find((category) => category.code === spec.category)
-    if (!info || !hasPermission(me, spec.category)) return null
-    if (spec.testOnly && !store?.testMode) return null
-    const { path, icon } = TOOL_ROUTES[spec.category]
+    const info = tools.find((tool) => tool.code === spec.category)
+    if (!info) return null
     return {
-      key: spec.category,
-      path,
-      icon,
+      key,
+      path: itemPath(spec),
+      icon: TOOL_ROUTES[spec.category].icon,
       label: spec.label ?? info.label,
       description: spec.description ?? info.description,
-      badge: spec.badge?.(me),
-      section: spec.section,
+      home: spec.home,
+      spec,
     }
   }
-  if (!spec.visible(me)) return null
-  const { visible: _visible, badge, ...item } = spec
-  return { ...item, badge: badge?.(me) }
+  const { path, icon, label, description, home, source } = spec
+  return { key, path, icon, label, description, home, source, spec }
 }
 
-/** Grupy z narzędziami dostępnymi dla użytkownika w kolejności sklepu; puste grupy są pominięte. */
-export function useNavGroups(me: Me): NavGroup[] {
-  const { data: categories = [] } = usePermissionCategories()
+/** Moduły z domyślnymi nazwami do edytora wyglądu, wszystkie bez względu na uprawnienia. */
+export function useDefaultItems() {
+  const { data: tools = [] } = useTools()
+  return (key: string): NavItem | null => defaultItem(key, tools)
+}
+
+function canOpen(spec: ModuleSpec, me: Me, store: StoreSummary | null) {
+  if (!('category' in spec)) return spec.visible(me)
+  return hasPermission(me, spec.category) && (!spec.testOnly || store?.testMode === true)
+}
+
+export const withOverride = (item: NavItem, own: LayoutContent['items'][string] | undefined): NavItem =>
+  own
+    ? {
+        ...item,
+        label: own.label ?? item.label,
+        description: own.description ?? item.description,
+        icon: (own.icon && LAYOUT_ICONS[own.icon]?.icon) || item.icon,
+      }
+    : item
+
+/**
+ * Grupy z narzędziami dostępnymi dla użytkownika w układzie sklepu; puste grupy są pominięte. {@code withHidden}: także
+ * to, co właściciel ukrył w menu (ukrycie nie zabiera dostępu, więc strona otwarta z linku ma swoją nazwę).
+ */
+export function useNavGroups(me: Me, { withHidden = false } = {}): NavGroup[] {
+  const { data: tools = [] } = useTools()
   const store = useCurrentStore()
-  return orderByKeys(GROUPS, store ? me.sidebarOrders[store.id] : undefined)
-    .map((group) => ({
-      ...group,
-      items: group.items.map((spec) => resolveItem(spec, me, categories, store)).filter((item) => item !== null),
-    }))
-    .filter((group) => group.items.length > 0)
+  const content = useLayoutContent(me)
+  const groups = arrangeGroups(content)
+  const contains = (groupKey: string | undefined, key: string) =>
+    groups.some((group) => group.key === groupKey && group.sections.some(({ items }) => items.includes(key)))
+
+  return (
+    groups
+      .filter((group) => withHidden || !group.hidden)
+      .map((group): NavGroup => {
+        const items = group.sections.flatMap((section) =>
+          section.items.flatMap((key): NavItem[] => {
+            const found = defaultItem(key, tools)
+            if (!found || !canOpen(found.spec, me, store)) return []
+            if (!withHidden && key !== ALWAYS_VISIBLE_ITEM && content.items[key]?.hidden) return []
+            const { spec, ...item } = found
+            return [
+              {
+                ...withOverride(item, content.items[key]),
+                badge: spec.badge?.(me),
+                section: section.title,
+                home: contains(item.home, key) ? item.home : undefined,
+              },
+            ]
+          }),
+        )
+        const path = GROUPS.find(({ key }) => key === group.key)?.path
+        // Adres grupy, który jest stroną narzędzia (Dokumenty), zostaje przy narzędziu, gdy dojdą do niej inne.
+        const single = group.sections.reduce((count, section) => count + section.items.length, 0) === 1
+        const ownPage = path && (single || !isModulePath(path))
+        return {
+          key: group.key,
+          label: group.label,
+          description: group.description,
+          icon: groupIcon(group),
+          custom: group.custom,
+          path: ownPage ? path : groupPagePath(group.key),
+          items,
+        }
+      })
+      // Same moduły z innych kategorii nie tworzą drugiej pozycji w menu (np. Raporty przy samym Raporcie lady).
+      .filter((group) => group.items.some((item) => !item.home || item.home === group.key))
+  )
+}
+
+/** Nazwy nadane przez właściciela do nagłówków stron, po adresie. */
+export function usePageNames(me: Me): FindPageName {
+  const { data: tools = [] } = useTools()
+  const store = useCurrentStore()
+  const content = useLayoutContent(me)
+  return useMemo(() => {
+    const named = Object.entries(content.items).flatMap(([key, own]) => {
+      const item = own.label || own.description ? defaultItem(key, tools) : null
+      return item ? [{ item, own }] : []
+    })
+    return (pathname, title) => {
+      const found = named.find(
+        ({ item }) => pathname === item.path || (pathname.startsWith(`${item.path}/`) && title === item.label),
+      )
+      if (!found) return undefined
+      const { label, description } = found.own
+      return { label, description, store: store ? storeLabel(store) : undefined }
+    }
+  }, [content, tools, store])
 }
 
 /** Grupa i narzędzie, w których jest ścieżka: najdłuższa pasująca ścieżka narzędzia (koszty garmażu leżą pod /raporty). */
@@ -683,7 +818,9 @@ export function locate(groups: NavGroup[], pathname: string): { group: NavGroup;
   const under = (path: string) => pathname === path || pathname.startsWith(`${path}/`)
   for (const group of groups) {
     for (const item of group.items) {
-      if (under(item.path) && item.path.length > length) {
+      // Moduł stojący w dwóch kategoriach podświetla swoją, nie tę, która go tylko powtarza.
+      const better = item.path.length > length || (item.path.length === length && item.home === group.key)
+      if (under(item.path) && better) {
         found = { group, item }
         length = item.path.length
       }
@@ -701,19 +838,25 @@ export function locate(groups: NavGroup[], pathname: string): { group: NavGroup;
  * wczytanie listy kategorii: po niej okna aplikacji poznają, czy to to samo miejsce. Ścieżka spoza menu daje swój
  * pierwszy człon.
  */
-const itemPath = (item: ItemSpec) => ('category' in item ? TOOL_ROUTES[item.category].path : item.path)
-
 export function pageKey(pathname: string): string {
   if (pathname === '/') return 'dashboard'
   let found: string | null = null
   let length = -1
   const under = (path: string) => pathname === path || pathname.startsWith(`${path}/`)
+  const consider = (path: string) => {
+    if (!under(path) || path.length <= length) return
+    found = `item:${path}`
+    length = path.length
+  }
   for (const group of GROUPS) {
-    for (const item of group.items) {
-      if (under(itemPath(item)) && itemPath(item).length > length) {
-        found = `item:${itemPath(item)}`
-        length = itemPath(item).length
-      }
+    // Raporty to jedno miejsce: kolejny raport otwiera się w tej samej karcie.
+    if (group.key === 'sales') {
+      consider(group.path)
+      continue
+    }
+    for (const spec of group.items) {
+      const module = MODULES.get(itemKey(spec))
+      if (module) consider(itemPath(module))
     }
     if (pathname === group.path && group.path.length > length) {
       found = `group:${group.key}`
@@ -724,4 +867,7 @@ export function pageKey(pathname: string): string {
 }
 
 /** Dokąd prowadzi grupa w menu: na stronę grupy, a przy jednym narzędziu prosto do niego. */
-export const groupTarget = (group: NavGroup) => (group.items.length === 1 ? group.items[0] : group)
+export function groupTarget(group: NavGroup): Pick<NavItem, 'path' | 'icon' | 'label'> {
+  if (group.items.length !== 1) return group
+  return group.custom ? { path: group.items[0].path, icon: group.icon, label: group.label } : group.items[0]
+}

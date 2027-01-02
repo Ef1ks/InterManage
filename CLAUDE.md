@@ -36,7 +36,7 @@ cd frontend && npm run build && npm run lint
 cd frontend && npm run format -- src/sciezka/Plik.tsx   # Prettier: tylko zmienione pliki, nigdy całe src
 ```
 
-**Dane do sprawdzania:** pytania o dane (czego brakuje, co jest w bazie) sprawdzamy w bazie z `backend/.env` ze zmiennych z końcówką `_PROD` (`DB_URL_PROD`, `DB_USERNAME_PROD`, `DB_PASSWORD_PROD`), nie w lokalnym Dockerze ani w bazie z samego `DB_URL` (`intermanage_beta` to beta, na niej robimy testy). To baza produkcyjna (`intermanage_prod` na 192.168.33.110), więc tylko zapytania do odczytu (`select`, najlepiej w `begin read only`), bez zmian danych i bez uruchamiania na niej migracji. Przykład: `docker exec -e PGPASSWORD=… intermanage-postgres psql -h 192.168.33.110 -U intermanage_prod -d intermanage_prod -c "…"`.
+**Dane do sprawdzania:** pytania o dane (czego brakuje, co jest w bazie) sprawdzamy w bazie z `backend/.env` ze zmiennych z końcówką `_PROD` (`DB_URL_PROD`, `DB_USERNAME_PROD`, `DB_PASSWORD_PROD`), nie w lokalnym Dockerze ani w bazie z samego `DB_URL` (`intermanage_beta` to beta, na niej robimy testy). To baza produkcyjna (`intermanage_prod` na 10.77.33.101), więc tylko zapytania do odczytu (`select`, najlepiej w `begin read only`), bez zmian danych i bez uruchamiania na niej migracji. Przykład: `docker exec -e PGPASSWORD=… intermanage-postgres psql -h 10.77.33.101 -U intermanage_prod -d intermanage_prod -c "…"`.
 
 ## Architektura w skrócie
 
@@ -50,16 +50,16 @@ cd frontend && npm run format -- src/sciezka/Plik.tsx   # Prettier: tylko zmieni
 
 ## Uprawnienia w skrócie
 
-- Uprawnienia działają per kategoria narzędzi (`PermissionCategory`) z poziomem `VIEW` lub `EDIT` i liczą się dla sklepu z adresu. Dane sklepu są pod `/api/stores/{storeId}/...`.
-- Każdy endpoint ma `@PreAuthorize("hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")`. **Odczyt nigdy nie wymaga EDIT** (wyjątki w `docs/zasady-uprawnien.md`), EDIT jest do zmian wspólnych danych i ustawień.
-- Narzędzie wymaga tylko swojej kategorii; słowniki przez `Access.STORE`, karta artykułu przez `Access.ARTICLE_STATS`. `/api/settings/**` jest tylko dla właściciela.
+- Uprawnienia działają per moduł (`PermissionCategory`: każda pozycja menu i każdy raport) z poziomem `VIEW` (Użytkowanie) lub `EDIT` (Zarządzanie) i liczą się dla sklepu z adresu. Dane sklepu są pod `/api/stores/{storeId}/...`.
+- Każdy endpoint ma `@PreAuthorize("hasAuthority('REPORT_TOP_SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")`. **Odczyt nigdy nie wymaga EDIT** (wyjątki w `docs/zasady-uprawnien.md`), EDIT jest do zmian wspólnych danych i ustawień.
+- Narzędzie wymaga tylko swojego modułu; słowniki przez `Access.STORE`, karta artykułu przez `Access.ARTICLE_STATS`. `/api/settings/**` jest tylko dla właściciela.
 - Każdy nowy endpoint dostaje opis w `backend/src/main/resources/admin/request-descriptions.txt` (pilnuje test).
 
 ## Dokumentacja modułów
 
 **Przed pracą nad modułem przeczytaj jego plik** w `docs/moduly/` (i pliki modułów, z których korzysta), a po zmianie zachowania modułu **aktualizuj jego plik, nie ten**. Nowy moduł = nowy plik, nazwa na liście poniżej i wiersz w `docs/moduly/README.md` (spis z opisami). Odwołania „patrz X” w plikach wskazują sekcję o tej nazwie w którymś z nich.
 
-Pliki: `agent-sklepu`, `aplikacja-mobilna`, `asystent-ai`, `czas-pracy`, `czat`, `do-pobrania`, `dokumenty`, `dostawa-z-bazy` (i kody MEA), `dziennik-sklepu`, `frontend` (menu, powiadomienia, okna, zapis do folderu), `grafik`, `importy` (wszystkie importy raportów), `inwentaryzacja` (trwająca inwentura, wczytywanie list do Mercalys), `kadry`, `karta-plu`, `kiosk`, `kolektor-android` (Zebra), `kolektory`, `kontrola-cen-swiezych` (warzywa, mięso z lady), `kopia-zapasowa`, `ksef`, `lista-zmian`, `magazyn` (i inwentura), `maile`, `mapa-sklepu` (i daty ważności), `market` (program kasowy: sprzedaż godzinowa, zmiany cen na kasie), `mea` (i cadencier), `mm-miedzy-sklepami` (wydanie, liczenie, różnice), `oferty-hurtowni`, `panel-administratora`, `pliki-proto` (pliki dla programu sklepu), `portal` (raporty z portalu GM), `pracownicy`, `produkcja` (garmaż, rzeźnia, kalkulator cen), `promocje` (i gazetka), `przyjecie-dostaw`, `pulpit`, `raport-kasowy`, `raporty-sprzedazy`, `sklepy`, `uwierzytelnianie` (hierarchia sklepu, konta), `weryfikacja-piekarni`, `wprowadzanie-danych`, `zakup-miesa`, `zamowienie-garmazu`, `zamowienie-warzyw`, `zgloszenia`, `zuzycie-ai`, `zwroty-do-dostawcy`.
+Pliki: `agent-sklepu`, `aplikacja-mobilna`, `asystent-ai`, `czas-pracy`, `czat`, `do-pobrania`, `dokumenty`, `dostawa-z-bazy` (i kody MEA), `dziennik-sklepu`, `frontend` (menu, powiadomienia, okna, zapis do folderu), `grafik`, `importy` (wszystkie importy raportów), `inwentaryzacja` (trwająca inwentura, wczytywanie list do Mercalys), `kadry`, `karta-plu`, `kiosk`, `kolektor-android` (Zebra), `kolektory`, `kontrola-cen-swiezych` (warzywa, mięso z lady), `kopia-zapasowa`, `ksef`, `lista-zmian`, `magazyn` (i inwentura), `maile`, `mapa-sklepu` (i daty ważności), `market` (program kasowy: sprzedaż godzinowa, zmiany cen na kasie), `mea` (i cadencier), `mm-miedzy-sklepami` (wydanie, liczenie, różnice), `oferty-hurtowni`, `panel-administratora`, `pliki-proto` (pliki dla programu sklepu), `portal` (raporty z portalu GM), `pracownicy`, `produkcja` (garmaż, rzeźnia, kalkulator cen), `promocje` (i gazetka), `przyjecie-dostaw`, `pulpit`, `raport-kasowy`, `raporty-sprzedazy`, `sklepy`, `uwierzytelnianie` (hierarchia sklepu, konta), `weryfikacja-piekarni`, `wprowadzanie-danych`, `wyglad-i-nazwy` (menu, kafelki i nazwy ustawiane przez właściciela), `zakup-miesa`, `zamowienie-garmazu`, `zamowienie-warzyw`, `zgloszenia`, `zuzycie-ai`, `zwroty-do-dostawcy`.
 
 ## Konwencje
 

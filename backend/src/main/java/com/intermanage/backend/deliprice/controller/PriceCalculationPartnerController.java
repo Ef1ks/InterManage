@@ -50,12 +50,12 @@ public class PriceCalculationPartnerController {
 
     /** Receptury kuchni (DELI_PRICES) albo wędzarni (BUTCHER_PRODUCTION), zależnie od {@code scope}. */
     private static final String VIEW_SCOPED = "(#scope != null and #scope.name() == 'SMOKEHOUSE'"
-            + " ? hasAuthority('BUTCHER_PRODUCTION:VIEW') : hasAuthority('DELI_PRICES:VIEW'))"
+            + " ? hasAuthority('SMOKEHOUSE_RECIPES:VIEW') : hasAuthority('DELI_PRICES:VIEW'))"
             + " and @storeAccess.canAccess(authentication, #storeId)";
     private static final String EDIT_SCOPED = "(#scope != null and #scope.name() == 'SMOKEHOUSE'"
-            + " ? hasAuthority('BUTCHER_PRODUCTION:EDIT') : hasAuthority('DELI_PRICES:EDIT'))"
+            + " ? hasAuthority('SMOKEHOUSE_RECIPES:EDIT') : hasAuthority('DELI_PRICES:EDIT'))"
             + " and @storeAccess.canAccess(authentication, #storeId)";
-    private static final String ANY_VIEW = "hasAnyAuthority('DELI_PRICES:VIEW', 'BUTCHER_PRODUCTION:VIEW')"
+    private static final String ANY_VIEW = "hasAnyAuthority('DELI_PRICES:VIEW', 'SMOKEHOUSE_RECIPES:VIEW')"
             + " and @storeAccess.canAccess(authentication, #storeId)";
 
     private final PriceCalculationPartnerService service;

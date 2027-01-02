@@ -24,9 +24,9 @@ function untilText(nextAt: string, now: number): string {
 export function PendingLabelsPin({ open }: { open: boolean }) {
   const store = useCurrentStore()
   const agentView = useCan('STORE_AGENT')
-  const dataEntryView = useCan('DATA_ENTRY')
+  const dataEntryView = useCan('DATA_TOOLS')
   const agentEdit = useCan('STORE_AGENT', 'EDIT')
-  const dataEntryEdit = useCan('DATA_ENTRY', 'EDIT')
+  const dataEntryEdit = useCan('DATA_TOOLS', 'EDIT')
   const canSee = agentView || dataEntryView
   const canRun = agentEdit || dataEntryEdit
   const { data } = usePendingLabelsStatus(store?.id, canSee && open)

@@ -11,15 +11,29 @@ import { OtherStoresCard } from '@/features/store-results/StoreGoalMini'
 import { LeadersCard } from '@/features/staff-team/LeadersCard'
 import { useCurrentStore } from '@/features/stores/current-store'
 import { TasksPanel } from '@/features/tasks/TasksPanel'
-import { TOOL_ROUTES, isTool, usePermissionCategories } from '@/features/tools/categories'
+import { useLayoutContent } from '@/components/layout/navigation'
+import { LAYOUT_ICONS } from '@/features/page-layout/icons'
+import { TOOL_ROUTES, useTools } from '@/features/tools/categories'
 import { cn } from '@/lib/utils'
 
 export function DashboardPage() {
   const me = useCurrentUser()
-  const { data: categories = [] } = usePermissionCategories()
-  const tools = categories.flatMap((category) =>
-    isTool(category.code) && hasPermission(me, category.code) ? [{ ...category, code: category.code }] : [],
-  )
+  const { data: allTools = [] } = useTools()
+  const layout = useLayoutContent(me)
+  // Nazwy z menu; kafelek ukryty w menu znika też stąd. Raporty to cała kategoria, nie moduł.
+  const ownOf = (code: string) =>
+    code === 'SALES' ? layout.groups.find(({ key }) => key === 'sales') : layout.items[code]
+  const tools = allTools
+    .filter((tool) => hasPermission(me, tool.code) && !ownOf(tool.code)?.hidden)
+    .map((tool) => {
+      const own = ownOf(tool.code)
+      return {
+        code: tool.code,
+        label: own?.label ?? tool.label,
+        description: own?.description ?? tool.description,
+        icon: (own?.icon && LAYOUT_ICONS[own.icon]?.icon) || TOOL_ROUTES[tool.code].icon,
+      }
+    })
   const store = useCurrentStore()
   const showResults = hasPermission(me, 'DASHBOARD')
   const showPresence = hasPermission(me, 'STAFF_TIME')
@@ -62,14 +76,15 @@ export function DashboardPage() {
           <CardHeader>
             <CardTitle>Brak przypisanych narzędzi</CardTitle>
             <CardDescription>
-              Twoja rola nie ma jeszcze dostępu do żadnej kategorii. Poproś właściciela o nadanie uprawnień.
+              Twoja rola nie ma jeszcze dostępu do żadnego modułu. Poproś właściciela o nadanie uprawnień.
             </CardDescription>
           </CardHeader>
         </Card>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {tools.map((category) => {
-            const { path, icon: Icon } = TOOL_ROUTES[category.code]
+            const { path } = TOOL_ROUTES[category.code]
+            const Icon = category.icon
             return (
               <Link
                 key={category.code}

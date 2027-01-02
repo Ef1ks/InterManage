@@ -1,11 +1,12 @@
 import { useState, type MouseEvent } from 'react'
 
-import { canInStore, useCan, useCurrentUser } from '@/features/auth/api'
+import { canInStore, useCanAny, useCurrentUser } from '@/features/auth/api'
 import { type SalesChartTarget, useSalesReportsOverview } from '@/features/sales/api'
 import { ChartButton } from '@/features/sales/report-parts'
 import { SalesChartDialog } from '@/features/sales/SalesChartDialog'
 import { useCurrentStore } from '@/features/stores/current-store'
 import { addDays, todayIso } from '@/lib/dates'
+import type { PermissionCategory } from '@/lib/types'
 
 const NO_FILTER: string[] = []
 const ITM8_LENGTH = 13
@@ -13,24 +14,15 @@ const ITM8_LENGTH = 13
 /** Lokalny ITM8 nadaje każdy sklep sam, więc ten sam numer w innym sklepie to inny towar. */
 const LOCAL_ITM8 = /^0*99/
 
-/**
- * Kartę artykułu widzi każdy z dostępem do raportów, Magazynu albo Wprowadzania danych (ten sam warunek co w API:
- * `Access.ARTICLE_STATS`).
- */
-export function useCanSeeArticleStats() {
-  const sales = useCan('SALES', 'VIEW')
-  const inventory = useCan('INVENTORY', 'VIEW')
-  const dataEntry = useCan('DATA_ENTRY', 'VIEW')
-  return sales || inventory || dataEntry
-}
+/** Kartę artykułu widzi każdy z raportem, kartoteką, inwentaryzacją albo narzędziem danych (jak `Access.ARTICLE_STATS`). */
+const ARTICLE_STATS: PermissionCategory[] = ['SALES', 'INVENTORY', 'INVENTORY_COUNT', 'STOCKTAKE', 'DATA_TOOLS']
+
+export const useCanSeeArticleStats = () => useCanAny(ARTICLE_STATS)
 
 /** To samo w innym sklepie konta (np. kolumna sklepu w raporcie kilku sklepów). */
 function useCanSeeArticleStatsIn(storeId: string | undefined) {
   const me = useCurrentUser()
-  if (!storeId) return false
-  return (
-    canInStore(me, storeId, 'SALES') || canInStore(me, storeId, 'INVENTORY') || canInStore(me, storeId, 'DATA_ENTRY')
-  )
+  return storeId !== undefined && ARTICLE_STATS.some((category) => canInStore(me, storeId, category))
 }
 
 export type ArticleStatsTarget = {

@@ -77,7 +77,7 @@ export function PollCard({ message, poll }: { message: ChatMessage; poll: ChatPo
                   </span>
                   <span className="min-w-4 shrink-0 text-right text-xs tabular-nums">{option.votes.length}</span>
                 </span>
-                <span className="mt-1 block h-1.5 overflow-hidden rounded-full bg-black/10 dark:bg-white/14">
+                <span className="mt-1 block h-1.5 overflow-hidden rounded-full bg-foreground/14">
                   <span
                     className="block h-full origin-left rounded-full bg-chat-accent transition-transform duration-200 ease-snappy motion-reduce:transition-none"
                     style={{ transform: `scaleX(${option.votes.length / most})` }}
@@ -92,7 +92,7 @@ export function PollCard({ message, poll }: { message: ChatMessage; poll: ChatPo
         type="button"
         disabled={poll.voters === 0}
         onClick={() => openVotes(message.id)}
-        className="mt-2.5 block w-full border-t border-black/10 pt-2 text-center text-sm font-medium text-chat-accent enabled:hover:underline disabled:text-chat-meta dark:border-white/14"
+        className="mt-2.5 block w-full border-t border-foreground/14 pt-2 text-center text-sm font-medium text-chat-accent enabled:hover:underline disabled:text-chat-meta"
       >
         {poll.voters === 0
           ? 'Nikt jeszcze nie głosował'

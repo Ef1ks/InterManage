@@ -11,6 +11,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
+import com.intermanage.backend.auth.entity.LegacyPermissions;
 import com.intermanage.backend.auth.entity.PermissionCategory;
 import com.intermanage.backend.auth.entity.PermissionLevel;
 
@@ -70,8 +71,8 @@ public final class StoreRoleDefaults {
 
     private static Map<PermissionCategory, PermissionLevel> all(PermissionLevel level) {
         Map<PermissionCategory, PermissionLevel> result = new EnumMap<>(PermissionCategory.class);
-        for (PermissionCategory category : PermissionCategory.values()) {
-            result.put(category, level);
+        for (PermissionCategory category : PermissionCategory.modules()) {
+            result.put(category, level.atMost(category.highest()));
         }
         // Wyniki wszystkich sklepów domyślnie ma tylko Aderon; innym rangom dokłada je sklep.
         result.remove(PermissionCategory.STORE_RESULTS);
@@ -83,16 +84,18 @@ public final class StoreRoleDefaults {
     private static Map<PermissionCategory, PermissionLevel> manager() {
         Map<PermissionCategory, PermissionLevel> result = all(EDIT);
         result.put(STAFF, VIEW);
+        result.put(HIERARCHY, VIEW);
         result.remove(STAFF_RECORDS);
         result.put(STORE_LOG, VIEW);
         return result;
     }
 
+    /** Zapis po głównych modułach: wydzielone z nich narzędzia i raporty dostają ten sam poziom. */
     private static Map<PermissionCategory, PermissionLevel> of(Object... pairs) {
         Map<PermissionCategory, PermissionLevel> result = new EnumMap<>(PermissionCategory.class);
         for (int i = 0; i < pairs.length; i += 2) {
             result.put((PermissionCategory) pairs[i], (PermissionLevel) pairs[i + 1]);
         }
-        return result;
+        return LegacyPermissions.expand(result);
     }
 }

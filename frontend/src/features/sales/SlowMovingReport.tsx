@@ -377,7 +377,7 @@ function Results({
   search: ReactNode
 }) {
   const pdf = useSlowMovingPdf(storeId)
-  const canEdit = useCan('SALES', 'EDIT')
+  const canEdit = useCan('REPORT_SLOW_MOVING', 'EDIT')
   const exclude = useExcludeSlowMoving(storeId)
   const removeExcluded = useRemoveSlowMovingExcluded(storeId)
   const [chart, setChart] = useState<SalesChartTarget | null>(null)

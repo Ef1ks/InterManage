@@ -1,7 +1,6 @@
 package com.intermanage.backend.auth.entity;
 
 import java.time.Instant;
-import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -118,17 +117,9 @@ public class StoreRole {
         updatedAt = Instant.now();
     }
 
-    /** Uprawnienia w sklepie: Aderon dostaje EDIT do każdej kategorii. */
+    /** Uprawnienia w sklepie razem ze zbiorczymi ({@code SALES}, {@code DATA_TOOLS}): Aderon ma wszystkie. */
     public Map<PermissionCategory, PermissionLevel> effectivePermissions() {
-        Map<PermissionCategory, PermissionLevel> result = new EnumMap<>(PermissionCategory.class);
-        if (admin) {
-            for (PermissionCategory category : PermissionCategory.values()) {
-                result.put(category, PermissionLevel.EDIT);
-            }
-        } else {
-            result.putAll(permissions);
-        }
-        return result;
+        return admin ? PermissionCategory.everything() : PermissionCategory.withDerived(permissions);
     }
 
     /** Czy ta ranga stoi w hierarchii wyżej niż {@code other} (Aderon nad każdą, poza hierarchią nad nikim). */
@@ -146,7 +137,11 @@ public class StoreRole {
     public void replacePermissions(Map<PermissionCategory, PermissionLevel> newPermissions) {
         permissions.clear();
         if (!admin) {
-            permissions.putAll(newPermissions);
+            newPermissions.forEach((category, level) -> {
+                if (category.assignable()) {
+                    permissions.put(category, level.atMost(category.highest()));
+                }
+            });
         }
     }
 

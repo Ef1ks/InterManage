@@ -213,7 +213,7 @@ function Summary({
 }) {
   const searchField = useSearchParamText('szukaj')
   const search = searchField.debounced
-  const canEditBudgets = useCan('SALES', 'EDIT')
+  const canEditBudgets = useCan('REPORT_PERIOD_SUMMARY', 'EDIT')
   const { summary, yearAgo: yearAgoSummary, progress } = data
   const total = summary.total
   // Wyszukiwanie zostawia same pasujące rejony, bez nagłówków i sum grup.

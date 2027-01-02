@@ -34,6 +34,54 @@ export const CHANGELOG: Release[] = [
     date: '2027-01-02',
     changes: [
       {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Hierarchia i rangi',
+        text: 'Uprawnienia ustawiasz osobno dla każdego modułu i każdego raportu: Brak, Użytkowanie albo Zarządzanie (ustawienia i wspólne dane). Przełącznik kategorii zmienia wszystkie jej moduły naraz. Dotychczasowe dostępy zostały bez zmian.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Ustawienia',
+        text: 'Nowy moduł widzą na początku tylko właściciel i Aderon. Właściciel dostaje w Ustawieniach powiadomienie i jednym razem daje moduł rangom we wszystkich sklepach albo zostawia go tylko Aderonowi.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Wygląd i nazwy',
+        text: 'Właściciel układa menu boczne i kafelki na stronach kategorii: kolejność, sekcje, własne kategorie, nazwy, opisy, ikony i ukrywanie. Zapisuje wygląd w jednym sklepie albo we wszystkich, a z historii przywraca wcześniejszy. Przycisk „Edytuj” jest na stronach z kafelkami.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Ustawienia sklepu',
+        text: 'Kolejność menu bocznego zmienia teraz tylko właściciel, w „Wygląd i nazwy”. Kolejność ustawiona wcześniej w sklepie została.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja mobilna',
+        topic: 'Raporty',
+        text: 'Na liście raportów są tylko te, do których masz dostęp.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja mobilna',
+        topic: 'Moje konto',
+        text: 'Każde wydanie aplikacji ma nowy numer wersji, widoczny na dole panelu konta. Po nim sprawdzisz, czy masz najnowszą aplikację.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Czat i asystent',
+        text: 'Czat i asystent mają znów kolory aplikacji zamiast zielonych: Twoje wiadomości i przyciski są czarne (w ciemnym motywie jasne), a tło rozmowy jest neutralne.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja mobilna',
+        topic: 'Czat i asystent',
+        text: 'Czat i asystent w telefonie mają te same kolory co reszta aplikacji, bez zieleni.',
+      },
+      {
         kind: 'fixed',
         area: 'Aplikacja',
         topic: 'Logowanie',

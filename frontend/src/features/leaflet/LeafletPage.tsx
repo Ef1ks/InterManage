@@ -181,7 +181,7 @@ function StoreLeaflet({ store }: { store: StoreSummary }) {
   const checkNames = useCheckLeafletNames(store.id)
   const canSeeSales = useCan('SALES', 'VIEW')
   const salesOverview = useSalesReportsOverview(store.id, canSeeSales)
-  const canEdit = useCan('DATA_ENTRY', 'EDIT')
+  const canEdit = useCan('LEAFLET', 'EDIT')
   const markSeen = useMarkLeafletSeen(store.id)
   const markSeenRef = useRef(markSeen.mutate)
   useEffect(() => {

@@ -224,9 +224,12 @@ function Chip({ label, active, onPress }: { label: string; active: boolean; onPr
       accessibilityRole="tab"
       accessibilityState={{ selected: active }}
       hitSlop={{ top: 6, bottom: 6 }}
-      style={({ pressed }) => [styles.chip, { backgroundColor: active ? c.out : t.muted, opacity: pressed ? 0.7 : 1 }]}
+      style={({ pressed }) => [
+        styles.chip,
+        { backgroundColor: active ? c.accent : t.muted, opacity: pressed ? 0.7 : 1 },
+      ]}
     >
-      <Text style={{ color: active ? c.text : t.mutedText, fontSize: 14, fontWeight: '600' }}>{label}</Text>
+      <Text style={{ color: active ? c.accentText : t.mutedText, fontSize: 14, fontWeight: '600' }}>{label}</Text>
     </Pressable>
   )
 }

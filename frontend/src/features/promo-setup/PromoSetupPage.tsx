@@ -137,7 +137,7 @@ function StorePromoSetup({ store, mode }: { store: StoreSummary; mode: PromoMode
   // Ceny w Mercalys zmieni makro ze Schowka: odliczanie do oczekujących etykiet i wysłania na kasy (błąd nie przeszkadza).
   const notifyPriceChange = useNotifyPriceChange(store.id)
   // Sklep z komputerem z agentem: „Stwórz automatycznie” ustawia promocje zdalnie, z etykietami i cenami na kasy.
-  const canRunRemotely = useCan('DATA_ENTRY', 'EDIT')
+  const canRunRemotely = useCan('PROMO_SETUP', 'EDIT')
   const { data: computers = [] } = useAgentComputers(store.id, canRunRemotely && macro)
   const remote = useRemoteMacro(store.id, {
     matches: (job) => job.kind === 'PROMO_ENTRY' && job.title.startsWith(REMOTE_TITLE),

@@ -42,7 +42,7 @@ public class ExpiryController {
     }
 
     @GetMapping("/batches")
-    @PreAuthorize(ShelfMapController.VIEW)
+    @PreAuthorize(ShelfMapController.EXPIRY)
     public ShelfDtos.BatchList batches(@PathVariable UUID storeId,
             @RequestParam(defaultValue = "false") boolean closed) {
         features.require(storeId);
@@ -50,14 +50,14 @@ public class ExpiryController {
     }
 
     @GetMapping("/batches/check")
-    @PreAuthorize(ShelfMapController.VIEW)
+    @PreAuthorize(ShelfMapController.EXPIRY)
     public ShelfDtos.BatchCheck check(@PathVariable UUID storeId, @RequestParam String itm8) {
         features.require(storeId);
         return expiry.check(storeId, itm8);
     }
 
     @PostMapping("/batches")
-    @PreAuthorize(ShelfMapController.VIEW)
+    @PreAuthorize(ShelfMapController.EXPIRY)
     public ShelfDtos.CreatedBatch create(@PathVariable UUID storeId,
             @Valid @RequestBody ShelfDtos.NewBatchRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
@@ -66,7 +66,7 @@ public class ExpiryController {
     }
 
     @PostMapping("/batches/{id}/actions")
-    @PreAuthorize(ShelfMapController.VIEW)
+    @PreAuthorize(ShelfMapController.EXPIRY)
     public ShelfDtos.BatchItem act(@PathVariable UUID storeId, @PathVariable UUID id,
             @Valid @RequestBody ShelfDtos.BatchActionRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
@@ -75,7 +75,7 @@ public class ExpiryController {
     }
 
     @PostMapping("/batches/{id}/revert")
-    @PreAuthorize(ShelfMapController.VIEW)
+    @PreAuthorize(ShelfMapController.EXPIRY)
     public ShelfDtos.BatchItem revert(@PathVariable UUID storeId, @PathVariable UUID id,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         features.require(storeId);
@@ -83,7 +83,7 @@ public class ExpiryController {
     }
 
     @GetMapping("/batches/{id}/movements")
-    @PreAuthorize(ShelfMapController.VIEW)
+    @PreAuthorize(ShelfMapController.EXPIRY)
     public List<ShelfDtos.Movement> movements(@PathVariable UUID storeId, @PathVariable UUID id) {
         features.require(storeId);
         return expiry.movements(storeId, id);
@@ -92,7 +92,7 @@ public class ExpiryController {
     // --- Dni alertu ---
 
     @GetMapping("/alert-rules")
-    @PreAuthorize(ShelfMapController.VIEW)
+    @PreAuthorize(ShelfMapController.ANY_VIEW)
     public ShelfDtos.AlertRules rules(@PathVariable UUID storeId) {
         features.require(storeId);
         return expiry.alertRules(storeId);
@@ -134,14 +134,14 @@ public class ExpiryController {
     // --- Obchody ---
 
     @GetMapping("/collectors")
-    @PreAuthorize(ShelfMapController.VIEW)
+    @PreAuthorize(ShelfMapController.ROUNDS)
     public List<ShelfDtos.CollectorOption> collectors(@PathVariable UUID storeId) {
         features.require(storeId);
         return rounds.collectors(storeId);
     }
 
     @GetMapping("/rounds")
-    @PreAuthorize(ShelfMapController.VIEW)
+    @PreAuthorize(ShelfMapController.ROUNDS)
     public List<ShelfDtos.RoundResponse> rounds(@PathVariable UUID storeId) {
         features.require(storeId);
         return rounds.list(storeId);
@@ -149,7 +149,7 @@ public class ExpiryController {
 
     @PostMapping("/rounds")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize(ShelfMapController.VIEW)
+    @PreAuthorize(ShelfMapController.ROUNDS)
     public ShelfDtos.RoundResponse createRound(@PathVariable UUID storeId,
             @Valid @RequestBody ShelfDtos.RoundRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
@@ -158,14 +158,14 @@ public class ExpiryController {
     }
 
     @GetMapping("/rounds/{id}/lines")
-    @PreAuthorize(ShelfMapController.VIEW)
+    @PreAuthorize(ShelfMapController.ROUNDS)
     public List<ShelfDtos.RoundLine> roundLines(@PathVariable UUID storeId, @PathVariable UUID id) {
         features.require(storeId);
         return rounds.lines(storeId, id);
     }
 
     @DeleteMapping("/rounds/{id}")
-    @PreAuthorize(ShelfMapController.VIEW)
+    @PreAuthorize(ShelfMapController.ROUNDS)
     public ShelfDtos.RoundResponse cancelRound(@PathVariable UUID storeId, @PathVariable UUID id,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         features.require(storeId);
@@ -173,7 +173,7 @@ public class ExpiryController {
     }
 
     @PostMapping("/rounds/{id}/restore")
-    @PreAuthorize(ShelfMapController.VIEW)
+    @PreAuthorize(ShelfMapController.ROUNDS)
     public ShelfDtos.RoundResponse restoreRound(@PathVariable UUID storeId, @PathVariable UUID id) {
         features.require(storeId);
         return rounds.restore(storeId, id);

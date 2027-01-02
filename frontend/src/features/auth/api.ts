@@ -29,7 +29,11 @@ export function inStore(me: Me, storeId: string | null): Me {
   if (!store || !me.storePermissions) return me
   const permissions = { ...(me.storePermissions[store.id] ?? {}) }
   // Mapa sklepu i daty ważności są wyłączone w sklepie: moduł znika z menu i stron jak bez uprawnienia.
-  if (!(me.shelfMapStores ?? []).includes(store.id)) delete permissions.SHELF_MAP
+  if (!(me.shelfMapStores ?? []).includes(store.id)) {
+    delete permissions.SHELF_MAP
+    delete permissions.SHELF_EXPIRY
+    delete permissions.SHELF_ROUNDS
+  }
   return {
     ...me,
     permissions,
@@ -98,6 +102,12 @@ export function canInStore(
 
 export function useCan(category: PermissionCategory, level: PermissionLevel = 'VIEW'): boolean {
   return hasPermission(useCurrentUser(), category, level)
+}
+
+/** Wystarczy którekolwiek z uprawnień (część wspólna kilku modułów). */
+export function useCanAny(categories: readonly PermissionCategory[], level: PermissionLevel = 'VIEW'): boolean {
+  const me = useCurrentUser()
+  return categories.some((category) => hasPermission(me, category, level))
 }
 
 /** Odpowiedź na hasło: zalogowane konto albo krok z kodem weryfikacji dwuetapowej. */

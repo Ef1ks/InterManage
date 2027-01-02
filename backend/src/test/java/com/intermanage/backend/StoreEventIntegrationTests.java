@@ -62,12 +62,12 @@ class StoreEventIntegrationTests {
         Cookie manager = employee("{\"STORE_LOG\":\"VIEW\"}", storeId, "Kierownik Zmiany");
         Cookie cashier = employee("{\"CASH_REPORT\":\"VIEW\"}", storeId, "Kasjer");
 
-        mvc.perform(put("/api/stores/" + storeId + "/sidebar-order").cookie(owner).with(csrf())
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"groups\":[]}"))
+        mvc.perform(put("/api/stores/" + storeId + "/price-rounding").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"rules\":[]}"))
                 .andExpect(status().is2xxSuccessful());
-        // Kierownik z samym dziennikiem nie zmieni kolejności menu: odmowa też jest w dzienniku.
-        mvc.perform(put("/api/stores/" + storeId + "/sidebar-order").cookie(manager).with(csrf())
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"groups\":[]}"))
+        // Kierownik z samym dziennikiem nie zmieni zaokrąglania cen: odmowa też jest w dzienniku.
+        mvc.perform(put("/api/stores/" + storeId + "/price-rounding").cookie(manager).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"rules\":[]}"))
                 .andExpect(status().isForbidden());
         // Odczyt nie jest zdarzeniem.
         mvc.perform(get("/api/stores/" + storeId + "/proto-settings").cookie(owner)).andExpect(status().isOk());
@@ -78,7 +78,7 @@ class StoreEventIntegrationTests {
                 .andExpect(jsonPath("$.hasMore").value(false))
                 .andReturn().getResponse().getContentAsString();
         List<String> summaries = JsonPath.read(json, "$.items[*].summary");
-        assertThat(summaries).containsExactly("Zmiana: kolejność menu", "Zmiana: kolejność menu");
+        assertThat(summaries).containsExactly("Zmiana: zaokrąglanie cen", "Zmiana: zaokrąglanie cen");
         assertThat(JsonPath.<List<String>>read(json, "$.items[*].kind")).containsExactly("FAILED", "ACTION");
         assertThat(JsonPath.<List<String>>read(json, "$.items[*].userName"))
                 .containsExactly("Kierownik Zmiany", "Właściciel");
@@ -88,7 +88,7 @@ class StoreEventIntegrationTests {
 
         mvc.perform(get("/api/stores/" + storeId + "/events").param("kind", "FAILED").cookie(manager))
                 .andExpect(jsonPath("$.items.length()").value(1));
-        mvc.perform(get("/api/stores/" + storeId + "/events").param("query", "menu kolejność").cookie(manager))
+        mvc.perform(get("/api/stores/" + storeId + "/events").param("query", "cen zaokrąglanie").cookie(manager))
                 .andExpect(jsonPath("$.items.length()").value(2));
         mvc.perform(get("/api/stores/" + storeId + "/events/filters").cookie(manager))
                 .andExpect(status().isOk())

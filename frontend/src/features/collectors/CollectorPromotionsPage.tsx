@@ -266,7 +266,7 @@ function Details({ storeId, id }: { storeId: string; id: string }) {
 function Actions({ storeId, details }: { storeId: string; details: CollectorPromotionDetails }) {
   const { promotion, rows } = details
   const navigate = useNavigate()
-  const canRun = useCan('DATA_ENTRY', 'EDIT')
+  const canRun = useCan('COLLECTOR_PROMOTIONS', 'EDIT')
   const run = useRunPromotionMacro(storeId)
   const { data: computers = [] } = useAgentComputers(storeId, canRun)
   const resume = useResumePromotionMacro(storeId)

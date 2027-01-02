@@ -9,7 +9,7 @@ import { useFreshLeaflets } from './api'
  */
 export function FreshLeafletsBadge() {
   const store = useCurrentStore()
-  const canEdit = useCan('DATA_ENTRY', 'EDIT')
+  const canEdit = useCan('LEAFLET', 'EDIT')
   const { data } = useFreshLeaflets(store?.id ?? '', store !== null && canEdit)
   const count = canEdit ? (data?.length ?? 0) : 0
   if (count === 0) return null

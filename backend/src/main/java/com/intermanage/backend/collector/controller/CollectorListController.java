@@ -40,7 +40,7 @@ import jakarta.validation.Valid;
 /** Dane z kolektorów: uprawnienie jak protokoły ({@code DATA_ENTRY}); to praca narzędziem, więc wystarcza podgląd. */
 @RestController
 @RequestMapping("/api/stores/{storeId}/collector-lists")
-@PreAuthorize("hasAuthority('DATA_ENTRY:VIEW') and " + Access.STORE)
+@PreAuthorize("hasAuthority('COLLECTOR_LISTS:VIEW') and " + Access.STORE)
 public class CollectorListController {
 
     private static final MediaType XLSX = MediaType.parseMediaType(
@@ -85,7 +85,7 @@ public class CollectorListController {
 
     /** MM z wybranych list dla innego sklepu: od razu pliki i makro, a towar czeka tam na przeliczenie. */
     @PostMapping("/transfer")
-    @PreAuthorize("hasAuthority('DATA_ENTRY:VIEW') and hasAuthority('TRANSFERS:EDIT') and " + Access.STORE)
+    @PreAuthorize("hasAuthority('COLLECTOR_LISTS:VIEW') and hasAuthority('TRANSFERS:EDIT') and " + Access.STORE)
     public TransferNoteResponse transfer(@PathVariable UUID storeId,
             @Valid @RequestBody CollectorTransferRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {

@@ -70,7 +70,7 @@ function statusLabel(mea: ArticleMea): { label: string; detail: string | null } 
  */
 export function ArticleUpcomingMea({ storeId, itm8 }: { storeId: string; itm8: string }) {
   const mea = useArticleMea(storeId, itm8)
-  const canOpen = useCan('DATA_ENTRY', 'VIEW')
+  const canOpen = useCan('MEA_ONLINE')
   const list = mea.data
   if (!list || list.length === 0) return null
 

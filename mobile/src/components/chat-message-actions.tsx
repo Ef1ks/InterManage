@@ -152,14 +152,12 @@ const authorOf = (reply: ChatReply, meId: string) => (reply.authorId === meId ? 
 export function ReplyQuote({
   reply,
   meId,
-  mine,
   colors: c,
   onPress,
   onLongPress,
 }: {
   reply: ChatReply
   meId: string
-  mine: boolean
   colors: ChatColors
   onPress: () => void
   onLongPress?: () => void
@@ -174,7 +172,7 @@ export function ReplyQuote({
       accessibilityLabel={`Odpowiedź na wiadomość: ${author}. Pokaż ją`}
       style={({ pressed }) => [
         styles.quote,
-        { backgroundColor: mine ? c.insetOut : c.insetIn, borderLeftColor: c.accent, opacity: pressed ? 0.7 : 1 },
+        { backgroundColor: c.inset, borderLeftColor: c.accent, opacity: pressed ? 0.7 : 1 },
       ]}
     >
       <View style={styles.quoteText}>
@@ -274,7 +272,7 @@ export function ReactionChips({
           style={({ pressed }) => [
             styles.chip,
             reaction.mine
-              ? { backgroundColor: c.out, borderColor: c.accent }
+              ? { backgroundColor: t.muted, borderColor: c.accent }
               : { backgroundColor: c.in, borderColor: t.border },
             pressed ? { transform: [{ scale: 0.94 }] } : null,
           ]}
@@ -489,7 +487,7 @@ function MenuContent({
               accessibilityLabel={active.has(emoji) ? `Zdejmij reakcję ${emoji}` : `Zareaguj ${emoji}`}
               style={({ pressed }) => [
                 styles.quick,
-                active.has(emoji) ? { backgroundColor: c.out } : null,
+                active.has(emoji) ? { backgroundColor: t.barMuted } : null,
                 pressed ? { transform: [{ scale: 0.9 }], backgroundColor: t.muted } : null,
               ]}
             >

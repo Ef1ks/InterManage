@@ -124,7 +124,7 @@ export function PurchasePriceReport({ storeId }: { storeId: string }) {
   const nomenclatures = useSalesNomenclatures(storeId)
   const me = useMe()
   // Łączenie artykułów sklepów: jak w raporcie lady i porównaniu cen mięsa.
-  const canEditSales = useCan('SALES', 'EDIT')
+  const canEditSales = useCan('REPORT_STORE_ARTICLES', 'EDIT')
   const canEditMeat = useCan('MEAT_PURCHASES', 'EDIT')
   const canLink = canEditSales || canEditMeat
   const { params, update } = useReportParams()

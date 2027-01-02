@@ -35,7 +35,7 @@ import jakarta.validation.Valid;
 /** Raport protokołów (kafelek w Sprzedaży i raportach). */
 @RestController
 @RequestMapping("/api/stores/{storeId}/reports/protocols")
-@PreAuthorize("hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+@PreAuthorize("hasAuthority('REPORT_PROTOCOLS:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
 public class ProtocolReportController {
 
     private final ProtocolReportService protocolReportService;
@@ -46,6 +46,7 @@ public class ProtocolReportController {
 
     /** Protokoły do wyboru (bez wyłączonych w Ustawieniach sklepu) i do kiedy są wgrane dokumenty. */
     @GetMapping
+    @PreAuthorize("hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public ProtocolReportsOverview overview(@PathVariable UUID storeId) {
         return protocolReportService.overview(storeId);
     }

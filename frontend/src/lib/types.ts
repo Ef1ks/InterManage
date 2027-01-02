@@ -1,41 +1,96 @@
+import type { PageLayouts } from '@/features/page-layout/types'
+
 /** Typy odpowiadające DTO z backendu (com.intermanage.backend). */
 
-export type PermissionCategory =
-  | 'SALES'
-  | 'INVENTORY'
-  | 'ORDERS'
-  | 'STAFF'
-  | 'IMPORTS'
-  | 'DELI_ORDERS'
+/** Dostęp do dowolnego raportu i do dowolnego narzędzia danych: wynikają z modułów, nie nadaje się ich. */
+type DerivedPermission = 'SALES' | 'DATA_TOOLS'
+
+/** Moduł z tabeli uprawnień: pozycja menu albo raport (PermissionCategory.java). */
+export type PermissionModule =
+  | 'DASHBOARD'
+  | 'STORE_RESULTS'
+  | 'ASSISTANT'
+  | 'CHAT'
   | 'DOCUMENTS'
-  | 'DELI_PRICES'
-  | 'KSEF_INVOICES'
+  | 'ORDERS'
+  | 'DELIVERY_INTAKE'
+  | 'TRANSFERS'
   | 'DATA_ENTRY'
-  | 'SUPPLIERS'
+  | 'BASE_DELIVERY'
+  | 'PRODUCE_PRICES'
+  | 'BAKERY_CHECK'
+  | 'CAD_PRIORITY'
+  | 'PLU_PRIORITY'
+  | 'SUPPLIER_RETURNS'
+  | 'KSEF_INVOICES'
   | 'MEAT_PURCHASES'
+  | 'SUPPLIERS'
+  | 'SUPPLIER_OFFERS'
+  | 'LEAFLET'
+  | 'PROMO_SETUP'
+  | 'LEAFLET_LABELS'
+  | 'MEA_CODES'
+  | 'MEA_ONLINE'
+  | 'REPORT_PERIOD_SUMMARY'
+  | 'REPORT_PERIOD_SALES'
+  | 'REPORT_DAILY_SALES'
+  | 'REPORT_TODAY_SALES'
+  | 'REPORT_HOURLY_SALES'
+  | 'REPORT_COMPARISON'
+  | 'REPORT_DEPARTMENT_GROWTH'
+  | 'REPORT_TOP_SALES'
+  | 'REPORT_PRICE_OPPORTUNITIES'
+  | 'REPORT_TILL_PRICES'
+  | 'REPORT_RECEIPTS'
+  | 'REPORT_BASE_PURCHASES'
+  | 'REPORT_OVERPAYMENTS'
+  | 'REPORT_STORE_ARTICLES'
+  | 'REPORT_LOW_MARGINS'
+  | 'REPORT_SHELF_PRICES'
+  | 'REPORT_SUPPLIER_TURNOVER'
+  | 'REPORT_LOYALTY'
+  | 'REPORT_MISSING_ASSORTMENT'
+  | 'REPORT_CURRENT_PROMOTIONS'
+  | 'REPORT_PROMOTIONS'
+  | 'REPORT_GRATIS'
+  | 'REPORT_PROTOCOLS'
+  | 'REPORT_ZERO_STOCK'
+  | 'REPORT_SLOW_MOVING'
+  | 'REPORT_STOCK_GAPS'
+  | 'REPORT_NEGATIVE_STOCK'
+  | 'REPORT_ARTICLE_LIST'
+  | 'DELI_ORDERS'
+  | 'DELI_PRICES'
   | 'DELI_PRODUCTION'
-  | 'STAFF_RECORDS'
+  | 'SMOKEHOUSE_RECIPES'
+  | 'BUTCHER_PRODUCTION'
+  | 'REPORT_COUNTER'
+  | 'REPORT_DELI_COSTS'
+  | 'INVENTORY'
+  | 'INVENTORY_COUNT'
+  | 'STOCKTAKE'
+  | 'PROTOCOL_ENTRY'
+  | 'IMPORTS'
+  | 'ARTICLE_CHANGES'
+  | 'SHELF_MAP'
+  | 'SHELF_EXPIRY'
+  | 'SHELF_ROUNDS'
+  | 'COLLECTOR_LISTS'
+  | 'COLLECTOR_INVENTORIES'
+  | 'COLLECTOR_ORDERS'
+  | 'COLLECTOR_PROMOTIONS'
+  | 'COLLECTOR_DEVICES'
+  | 'STAFF'
   | 'STAFF_SCHEDULE'
   | 'STAFF_TIME'
-  | 'DASHBOARD'
+  | 'STAFF_RECORDS'
   | 'CASH_REPORT'
-  | 'STORE_LOG'
-  | 'STORE_RESULTS'
-  | 'CHAT'
-  | 'STORE_AGENT'
-  | 'SHELF_MAP'
-  | 'BUTCHER_PRODUCTION'
+  | 'HIERARCHY'
   | 'ACCOUNTS'
-  | 'DELIVERY_INTAKE'
-  | 'SUPPLIER_OFFERS'
-  | 'ASSISTANT'
-  | 'TRANSFERS'
+  | 'STORE_LOG'
+  | 'STORE_AGENT'
 
-/**
- * Kategorie, które są narzędziem z własną stroną (DASHBOARD to tylko zawartość pulpitu, CHAT to zarządzanie czatem,
- * z którego korzysta każdy, a STORE_AGENT to kafelek w Ustawieniach sklepu).
- */
-export type ToolCategory = Exclude<PermissionCategory, 'DASHBOARD' | 'CHAT' | 'STORE_AGENT'>
+export type PermissionCategory = PermissionModule | DerivedPermission
 
 export type PermissionLevel = 'VIEW' | 'EDIT'
 
@@ -53,8 +108,8 @@ export type Me = {
   passwordChangeRequired: boolean
   /** Sklepy do wyboru w przełączniku: właściciel wszystkie aktywne, pracownik przypisane aktywne. */
   stores: StoreSummary[]
-  /** Kolejność kategorii menu bocznego sklepów, które ją zapisały (id sklepu → klucze grup). */
-  sidebarOrders: Record<string, string[]>
+  /** Wygląd i nazwy ustawione przez właściciela (id sklepu → wersja → układ); sklep bez wpisu ma domyślne. */
+  pageLayouts?: PageLayouts
   /** Własne zdjęcie w tle aplikacji tego konta (Moje konto), `null` = bez zdjęcia. */
   background: UserBackground | null
   /** Zdjęcie profilowe tego konta (Moje konto), `null` = inicjały. */
@@ -200,9 +255,16 @@ export type StoreRequest = {
 }
 
 export type PermissionCategoryInfo = {
-  code: PermissionCategory
+  code: PermissionModule
   label: string
   description: string
+  /** Kategoria w tabeli uprawnień, w kolejności z listy. */
+  group: string
+  groupLabel: string
+  /** Moduł ma Zarządzanie; bez niego tylko Brak i Użytkowanie. */
+  manageable: boolean
+  /** Nowy moduł, któremu właściciel nie ustawił jeszcze uprawnień. */
+  pending: boolean
 }
 
 /** Ranga w hierarchii sklepu: rola z uprawnieniami, ułożona od najwyższej. */
@@ -242,7 +304,7 @@ export type StoreRoles = {
   myRoleId: string | null
   /** Właściciel albo Aderon: cała hierarchia, przesyłanie i przyjmowanie. */
   admin: boolean
-  /** Może zmieniać rangi pod swoją (edycja Pracowników). */
+  /** Może zmieniać rangi pod swoją (Zarządzanie Hierarchią). */
   canEdit: boolean
   incoming: StoreRoleOffer[]
   outgoing: StoreRoleOffer[]

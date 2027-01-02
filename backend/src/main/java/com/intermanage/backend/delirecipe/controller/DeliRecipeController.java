@@ -44,8 +44,8 @@ import jakarta.validation.Valid;
 public class DeliRecipeController {
 
     private static final String STORE = " and @storeAccess.canAccess(authentication, #storeId)";
-    private static final String VIEW = "hasAuthority('BUTCHER_PRODUCTION:VIEW')" + STORE;
-    private static final String EDIT = "hasAuthority('BUTCHER_PRODUCTION:EDIT')" + STORE;
+    private static final String VIEW = "hasAuthority('SMOKEHOUSE_RECIPES:VIEW')" + STORE;
+    private static final String EDIT = "hasAuthority('SMOKEHOUSE_RECIPES:EDIT')" + STORE;
 
     private final DeliRecipeService service;
 

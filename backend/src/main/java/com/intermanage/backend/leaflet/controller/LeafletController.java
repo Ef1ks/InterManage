@@ -30,20 +30,20 @@ import com.intermanage.backend.leaflet.service.LeafletService;
 
 import jakarta.validation.Valid;
 
-/** Opracowanie gazetki: uprawnienie jak wprowadzanie danych i dostawa z bazy ({@code DATA_ENTRY:VIEW}). */
+/** Opracowanie gazetki: uprawnienie jak wprowadzanie danych i dostawa z bazy ({@code LEAFLET:VIEW}). */
 @RestController
 @RequestMapping("/api/stores/{storeId}/leaflets")
 public class LeafletController {
 
     private static final String ACCESS =
-            "hasAuthority('DATA_ENTRY:VIEW') and @storeAccess.canAccess(authentication, #storeId)";
+            "hasAuthority('LEAFLET:VIEW') and @storeAccess.canAccess(authentication, #storeId)";
 
     private static final String EDIT =
-            "hasAuthority('DATA_ENTRY:EDIT') and @storeAccess.canAccess(authentication, #storeId)";
+            "hasAuthority('LEAFLET:EDIT') and @storeAccess.canAccess(authentication, #storeId)";
 
     /** Sprawdzarka etykiet służy też pracownikom z sali: wystarczy dostęp do magazynu i produktów. */
     private static final String LABEL_CHECK_ACCESS =
-            "(hasAuthority('DATA_ENTRY:VIEW') or hasAuthority('INVENTORY:VIEW')) "
+            "hasAuthority('LEAFLET_LABELS:VIEW') "
                     + "and @storeAccess.canAccess(authentication, #storeId)";
 
     private final LeafletService leaflets;

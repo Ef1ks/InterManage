@@ -76,7 +76,7 @@ export function PollCard({
                   </View>
                   <Text style={[styles.count, { color: c.text }]}>{option.votes.length}</Text>
                 </View>
-                <View style={[styles.track, { backgroundColor: c.insetOut }]}>
+                <View style={[styles.track, { backgroundColor: c.inset }]}>
                   <View
                     style={{
                       height: '100%',
@@ -95,7 +95,7 @@ export function PollCard({
         disabled={poll.voters === 0}
         onPress={onShowVotes}
         accessibilityRole="button"
-        style={({ pressed }) => [styles.votes, { borderTopColor: c.insetOut, opacity: pressed ? 0.6 : 1 }]}
+        style={({ pressed }) => [styles.votes, { borderTopColor: c.inset, opacity: pressed ? 0.6 : 1 }]}
       >
         <Text style={{ color: poll.voters === 0 ? c.meta : c.accent, fontWeight: '600', fontSize: 14 }}>
           {poll.voters === 0

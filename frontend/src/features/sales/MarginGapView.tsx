@@ -8,7 +8,8 @@ import { Card } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ArticleLinkDialog } from '@/features/article-links/ArticleLinkDialog'
-import { useCan, useMe } from '@/features/auth/api'
+import { useCanAny, useMe } from '@/features/auth/api'
+import { LINKING_MODULES } from '@/features/sales/modules'
 import { formatMoney, formatPercent, formatQuantity } from '@/features/documents/format'
 import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
 import { useSalesReportsOverview } from '@/features/sales/api'
@@ -602,7 +603,7 @@ function ArticleRows({
   other: CounterStoreOption
   depth: number
 }) {
-  const canLink = useCan('SALES', 'EDIT')
+  const canLink = useCanAny(LINKING_MODULES, 'EDIT')
   const current = useCurrentStore()
   const ourStore = { id: storeId, number: current?.number ?? '', name: current?.name ?? '' }
   const [linking, setLinking] = useState<MarginGapArticle | null>(null)

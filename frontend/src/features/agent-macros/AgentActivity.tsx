@@ -64,8 +64,8 @@ const failed = (job: AgentMacroJob) => job.status === 'FAILED' || job.status ===
  */
 export function AgentActivity() {
   const store = useCurrentStore()
-  const canView = useCan('DATA_ENTRY', 'VIEW')
-  const canEdit = useCan('DATA_ENTRY', 'EDIT')
+  const canView = useCan('DATA_TOOLS', 'VIEW')
+  const canEdit = useCan('DATA_TOOLS', 'EDIT')
   const { data } = useAgentActivity(store?.id, canView)
   const [params, setParams] = useSearchParams()
   const linked = params.get(MACROS_PARAM) === 'tak'

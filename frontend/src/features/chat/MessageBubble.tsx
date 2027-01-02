@@ -249,6 +249,8 @@ function Body({
       className={cn(
         'chat-bubble relative max-w-full min-w-0 rounded-lg px-2.25 py-1.5 text-[0.9rem] leading-snug text-foreground wrap-anywhere whitespace-pre-wrap shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]',
         mine ? 'bg-chat-out' : 'bg-chat-in',
+        // Same emotki nie mają tła dymka, więc zostają przy kolorach strony.
+        mine && !bigEmoji && 'chat-mine',
         startsRun && !bigEmoji && (mine ? 'chat-tail-out rounded-tr-none' : 'chat-tail-in rounded-tl-none'),
         hasMedia && 'px-0.75 py-0.75',
         hidden && 'text-chat-meta italic',
@@ -422,11 +424,7 @@ function Collapsible({ text, className, children }: { text: string; className?: 
       >
         {children}
       </span>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="font-medium text-sky-800 hover:underline dark:text-sky-300"
-      >
+      <button type="button" onClick={() => setOpen(true)} className="font-medium text-chat-link hover:underline">
         Czytaj więcej
       </button>
     </span>
@@ -441,7 +439,7 @@ function DocumentRow({ name, size, onClick }: { name: string; size: number; onCl
       disabled={!onClick}
       onClick={onClick}
       title={onClick ? `Pobierz ${name}` : undefined}
-      className="flex w-full max-w-72 items-center gap-2.5 rounded-md bg-black/5 px-2.5 py-2 text-left text-sm no-underline not-italic enabled:hover:bg-black/10 dark:bg-white/8 dark:enabled:hover:bg-white/14"
+      className="flex w-full max-w-72 items-center gap-2.5 rounded-md bg-foreground/8 px-2.5 py-2 text-left text-sm no-underline not-italic enabled:hover:bg-foreground/14"
     >
       <FileTextIcon className="size-7 shrink-0 text-chat-accent" strokeWidth={1.5} />
       <span className="min-w-0 flex-1">
@@ -471,7 +469,7 @@ function Reactions({ message, mine }: { message: ChatMessage; mine: boolean }) {
           title={`${reaction.names.join(', ')}${reaction.mine ? ' (klik zdejmuje Twoją reakcję)' : ''}`}
           className={cn(
             'flex h-6 items-center gap-1 rounded-full border bg-card px-1.5 text-sm leading-none shadow-xs transition-[background-color,scale] duration-100 hover:bg-muted active:scale-95 motion-reduce:transition-none',
-            reaction.mine && 'border-chat-accent bg-chat-out hover:bg-chat-out',
+            reaction.mine && 'border-chat-accent bg-muted',
           )}
         >
           <span aria-hidden>{reaction.emoji}</span>
@@ -491,7 +489,7 @@ function ReplyQuote({ reply, meId }: { reply: NonNullable<ChatMessage['replyTo']
     <button
       type="button"
       onClick={() => requestJump(null, reply.id)}
-      className="mb-1 flex w-full min-w-40 items-stretch overflow-hidden rounded-md border-l-4 border-chat-accent bg-black/5 text-left text-xs no-underline not-italic hover:bg-black/9 dark:bg-white/7 dark:hover:bg-white/12"
+      className="mb-1 flex w-full min-w-40 items-stretch overflow-hidden rounded-md border-l-4 border-chat-accent bg-foreground/8 text-left text-xs no-underline not-italic hover:bg-foreground/14"
     >
       <span className="min-w-0 flex-1 px-2 py-1">
         <span className="block truncate pr-4 font-semibold text-chat-accent">

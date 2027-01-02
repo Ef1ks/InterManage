@@ -44,14 +44,14 @@ import com.intermanage.backend.document.service.DocumentService;
 import jakarta.validation.Valid;
 
 /**
- * Dostawa z bazy i kody MEA: kto wprowadza faktury ({@code DATA_ENTRY:VIEW}), wprowadza też dokumenty z bazy.
+ * Dostawa z bazy i kody MEA: kto wprowadza faktury ({@code BASE_DELIVERY:VIEW}), wprowadza też dokumenty z bazy.
  */
 @RestController
 @RequestMapping("/api/stores/{storeId}")
 public class BaseDeliveryController {
 
     private static final String ACCESS =
-            "hasAuthority('DATA_ENTRY:VIEW') and @storeAccess.canAccess(authentication, #storeId)";
+            "hasAuthority('BASE_DELIVERY:VIEW') and @storeAccess.canAccess(authentication, #storeId)";
 
     private final BaseDeliveryService deliveries;
     private final MeaCodeService meaCodes;
@@ -146,10 +146,10 @@ public class BaseDeliveryController {
 
     /**
      * „Wprowadź całą dostawę”: ceny mięsa, warzywa do Kontroli cen zakupów świeżych i makra po kolei aż do zakończenia; wznowienie
-     * przebiegu, który stanął. Makra zleca {@code DATA_ENTRY:EDIT}.
+     * przebiegu, który stanął. Makra zleca {@code BASE_DELIVERY:EDIT}.
      */
     @PostMapping("/base-deliveries/{id}/run")
-    @PreAuthorize("hasAuthority('DATA_ENTRY:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('BASE_DELIVERY:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
     public BaseDeliveryRunResponse startRun(@PathVariable UUID storeId, @PathVariable UUID id,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return runs.start(storeId, id, principal.getId());
@@ -157,21 +157,21 @@ public class BaseDeliveryController {
 
     /** Dostawa wprowadzona i zamknięta poza makrem: nie czeka już na wczytanie ani na makra. */
     @PutMapping("/base-deliveries/{id}/completed")
-    @PreAuthorize("hasAuthority('DATA_ENTRY:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('BASE_DELIVERY:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
     public BaseDeliverySummary complete(@PathVariable UUID storeId, @PathVariable UUID id,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return runs.complete(storeId, id, principal.getId());
     }
 
     @DeleteMapping("/base-deliveries/{id}/completed")
-    @PreAuthorize("hasAuthority('DATA_ENTRY:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('BASE_DELIVERY:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
     public BaseDeliverySummary reopen(@PathVariable UUID storeId, @PathVariable UUID id) {
         return deliveries.reopen(storeId, id);
     }
 
-    /** Numer zamówienia wpisany ręcznie; makra zleca {@code DATA_ENTRY:EDIT}, więc numer też. */
+    /** Numer zamówienia wpisany ręcznie; makra zleca {@code BASE_DELIVERY:EDIT}, więc numer też. */
     @PutMapping("/base-deliveries/{id}/receiving/order")
-    @PreAuthorize("hasAuthority('DATA_ENTRY:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('BASE_DELIVERY:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
     public BaseReceivingResponse enterOrder(@PathVariable UUID storeId, @PathVariable UUID id,
             @Valid @RequestBody BaseReceivingOrderRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
@@ -191,7 +191,7 @@ public class BaseDeliveryController {
 
     /** Wydruk różnic cen weryfikacji z bonu bazy: wiersze z tabeli wprowadzania danych (tylko odczyt, PDF). */
     @PostMapping("/base-deliveries/price-differences/pdf")
-    @PreAuthorize(ACCESS)
+    @PreAuthorize("hasAuthority('DATA_TOOLS:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public ResponseEntity<byte[]> priceDifferencesPdf(@PathVariable UUID storeId,
             @Valid @RequestBody BasePriceDifferencesRequest request) {
         DocumentService.ExportFile file = deliveries.priceDifferencesPdf(storeId, request);
@@ -216,27 +216,27 @@ public class BaseDeliveryController {
     }
 
     @GetMapping("/mea-codes")
-    @PreAuthorize(ACCESS)
+    @PreAuthorize("hasAnyAuthority('MEA_CODES:VIEW', 'BASE_DELIVERY:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public MeaOverview meaCodes(@PathVariable UUID storeId) {
         return meaCodes.overview(storeId);
     }
 
     @PostMapping("/mea-codes/confirmations")
-    @PreAuthorize(ACCESS)
+    @PreAuthorize("hasAuthority('MEA_CODES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public MeaOverview confirm(@PathVariable UUID storeId, @Valid @RequestBody MeaConfirmRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return meaCodes.confirm(storeId, request, principal.getId());
     }
 
     @DeleteMapping("/mea-codes/confirmations/{confirmationId}")
-    @PreAuthorize(ACCESS)
+    @PreAuthorize("hasAuthority('MEA_CODES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public MeaOverview deleteConfirmation(@PathVariable UUID storeId, @PathVariable UUID confirmationId,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return meaCodes.delete(storeId, confirmationId, principal.getId());
     }
 
     @PostMapping("/mea-codes/confirmations/{confirmationId}/restore")
-    @PreAuthorize(ACCESS)
+    @PreAuthorize("hasAuthority('MEA_CODES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public MeaOverview restoreConfirmation(@PathVariable UUID storeId, @PathVariable UUID confirmationId) {
         return meaCodes.restore(storeId, confirmationId);
     }

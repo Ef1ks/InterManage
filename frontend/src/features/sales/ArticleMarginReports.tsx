@@ -11,7 +11,7 @@ import { SortableHead } from '@/components/SortableHead'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { useCan } from '@/features/auth/api'
+import { useCanAny } from '@/features/auth/api'
 import { InsertIntoDataEntry } from '@/features/data-entry/InsertIntoDataEntry'
 import { emptyRow, withScannedProduct } from '@/features/data-entry/rows'
 import { formatDocumentDate, formatPercent, formatPrice, formatQuantity } from '@/features/documents/format'
@@ -597,7 +597,7 @@ function ItemsTable({
   soldLabel: string
   sinceDelivery: boolean
 }) {
-  const canEdit = useCan('SALES', 'EDIT')
+  const canEdit = useCanAny(['REPORT_LOW_MARGINS', 'REPORT_CURRENT_PROMOTIONS'], 'EDIT')
   const verifying = mode === 'low' && canEdit
   const selecting = mode === 'low'
   // Zaznaczenie przetrwa powrót z innej strony (np. wprowadzania danych): pamięć karty, osobno dla sklepu i zakładki.

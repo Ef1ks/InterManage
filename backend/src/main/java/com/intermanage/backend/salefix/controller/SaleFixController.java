@@ -23,7 +23,7 @@ import jakarta.validation.Valid;
  */
 @RestController
 @RequestMapping("/api/stores/{storeId}/sale-fixes")
-@PreAuthorize("hasAuthority('DATA_ENTRY:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
+@PreAuthorize("hasAuthority('ARTICLE_CHANGES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
 public class SaleFixController {
 
     private final SaleFixService service;

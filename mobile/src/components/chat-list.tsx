@@ -394,7 +394,7 @@ export function messageText(message: ChatMessage): string {
   )
 }
 
-/** Szukany tekst w wyniku na zielono, jak w WhatsAppie. */
+/** Szukany tekst w wyniku wyróżniony. */
 export function Highlighted({ text, query, color }: { text: string; query: string; color: string }) {
   const needle = query.trim().toLowerCase()
   const at = needle ? text.toLowerCase().indexOf(needle) : -1

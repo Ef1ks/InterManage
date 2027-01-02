@@ -22,12 +22,12 @@ import com.intermanage.backend.collector.dto.CollectorPromotionResponse;
 import com.intermanage.backend.collector.service.CollectorPromotionService;
 
 /**
- * Promocje z kolektorów: uprawnienie jak Ustaw promocje ({@code DATA_ENTRY:VIEW}); makro na komputerze sklepu jak
- * pozostałe makra zlecane z przeglądarki ({@code DATA_ENTRY:EDIT}).
+ * Promocje z kolektorów: uprawnienie jak Ustaw promocje ({@code COLLECTOR_PROMOTIONS:VIEW}); makro na komputerze sklepu jak
+ * pozostałe makra zlecane z przeglądarki ({@code COLLECTOR_PROMOTIONS:EDIT}).
  */
 @RestController
 @RequestMapping("/api/stores/{storeId}/collector-promotions")
-@PreAuthorize("hasAuthority('DATA_ENTRY:VIEW') and " + Access.STORE)
+@PreAuthorize("hasAuthority('COLLECTOR_PROMOTIONS:VIEW') and " + Access.STORE)
 public class CollectorPromotionController {
 
     private final CollectorPromotionService service;
@@ -53,7 +53,7 @@ public class CollectorPromotionController {
     }
 
     @PostMapping("/{id}/macro")
-    @PreAuthorize("hasAuthority('DATA_ENTRY:EDIT') and " + Access.STORE)
+    @PreAuthorize("hasAuthority('COLLECTOR_PROMOTIONS:EDIT') and " + Access.STORE)
     public CollectorPromotionResponse macro(@PathVariable UUID storeId, @PathVariable UUID id,
             @RequestBody(required = false) CollectorPromotionMacroRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {

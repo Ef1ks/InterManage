@@ -56,7 +56,7 @@ const time = (value: string) =>
  * różnice”), a „Zatwierdź” wpisuje Nr BL w nagłówkach i kończy dostawy.
  */
 export function ReceiveDialog({ storeId, delivery, rows, missingCarriers, open, onOpenChange }: Props) {
-  const canRun = useCan('DATA_ENTRY', 'EDIT')
+  const canRun = useCan('BASE_DELIVERY', 'EDIT')
   const { data: computers = [] } = useAgentComputers(storeId, open && canRun)
   const receiving = useBaseReceiving(storeId, open ? (delivery?.id ?? null) : null)
   const remote = useRemoteMacro(storeId, {

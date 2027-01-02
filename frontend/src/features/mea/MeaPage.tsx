@@ -69,7 +69,7 @@ function StoreMea({ store }: { store: StoreSummary }) {
   const [queueOpen, setQueueOpen] = useState(false)
   const [leafletsOpen, setLeafletsOpen] = useState(false)
   const [emeaOpen, setEmeaOpen] = useState(false)
-  const canImportEmea = useCan('DATA_ENTRY', 'EDIT')
+  const canImportEmea = useCan('MEA_ONLINE', 'EDIT')
   const athosQueue = useAthosQueue(store.id)
   const athos = useAthosHistorySync(store.id)
   const athosStatus = useAthosStatus(store.id)

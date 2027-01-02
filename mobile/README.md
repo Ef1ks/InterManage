@@ -32,12 +32,17 @@ npx eas-cli@latest build -p ios --profile production --auto-submit  # build + wy
 npx eas-cli@latest build -p android --profile preview               # .apk na Androida
 ```
 **Automatycznie z GitHuba** (`.github/workflows/mobile.yml`): każdy push na `main` ze zmianą w `mobile/` zleca na EAS
-build Androida w profilu `production` i po nim wysyłkę do Google Play na **testy wewnętrzne** (`--auto-submit`,
-`submit.production.android.track: internal` w `eas.json`; bez czekania na koniec, postęp na expo.dev). Wysyłka wymaga
+build Androida w profilu `production` i po nim wysyłkę do Google Play od razu na **produkcję** (`--auto-submit`,
+`submit.production.android.track: production` w `eas.json`; bez czekania na koniec, postęp na expo.dev). Wysyłka wymaga
 klucza konta usługi Google Play w EAS (Credentials → Android → Google Service Account Key for Play Store Submissions).
 Ręcznie (Actions → Mobile → Run workflow) można wybrać iOS albo obie platformy i wyłączyć wysyłkę (iOS idzie do
 TestFlight i wymaga klucza App Store Connect w EAS). Wymaga sekretu repozytorium `EXPO_TOKEN`
 (expo.dev → Account settings → Access tokens). Beta nie buduje aplikacji.
+
+**Numer wersji** rośnie sam przy każdym wydaniu z GitHuba: workflow bierze dwa pierwsze człony z `expo.version`
+w `app.json`, a ostatni to numer uruchomienia workflow (`1.0.20`, `1.0.21`…). Większą zmianę (`1.1`, `2.0`) wpisuje się
+ręcznie w `app.json`. Numer builda (`versionCode`) dalej podbija EAS, bo Google Play odrzuca powtórzony. Build
+zlecony z komputera dostaje wersję wprost z `app.json`.
 
 Identyfikator aplikacji: `app.retilo.mobile` (Android i iOS). Foldery `android/` i `ios/` generuje `npx expo prebuild`,
 nie trzymamy ich w repozytorium.

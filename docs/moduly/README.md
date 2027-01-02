@@ -11,6 +11,7 @@
 - Kopia zapasowa: `docs/moduly/kopia-zapasowa.md`
 - Do pobrania: `docs/moduly/do-pobrania.md`
 - Sklepy: `docs/moduly/sklepy.md`
+- Wygląd i nazwy (menu boczne, kafelki, nazwy, opisy i ikony ustawiane przez właściciela, historia wersji): `docs/moduly/wyglad-i-nazwy.md`
 - Pracownicy: `docs/moduly/pracownicy.md`
 - Kadry: `docs/moduly/kadry.md`
 - Grafik: `docs/moduly/grafik.md`

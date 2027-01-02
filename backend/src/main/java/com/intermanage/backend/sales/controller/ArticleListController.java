@@ -27,7 +27,7 @@ import com.intermanage.backend.sales.service.PeriodSummaryService.ExportFile;
 public class ArticleListController {
 
     private static final String VIEW =
-            "hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)";
+            "hasAuthority('REPORT_ARTICLE_LIST:VIEW') and @storeAccess.canAccess(authentication, #storeId)";
 
     private final ArticleListService service;
 

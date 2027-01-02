@@ -38,9 +38,9 @@ import jakarta.validation.Valid;
 public class SlowMovingController {
 
     private static final String VIEW =
-            "hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)";
+            "hasAuthority('REPORT_SLOW_MOVING:VIEW') and @storeAccess.canAccess(authentication, #storeId)";
     private static final String EDIT =
-            "hasAuthority('SALES:EDIT') and @storeAccess.canAccess(authentication, #storeId)";
+            "hasAuthority('REPORT_SLOW_MOVING:EDIT') and @storeAccess.canAccess(authentication, #storeId)";
 
     private final SlowMovingService reportService;
     private final SlowMovingExclusionService exclusions;

@@ -47,7 +47,7 @@ export function EmeaImportDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
-  const canImport = useCan('DATA_ENTRY', 'EDIT')
+  const canImport = useCan('MEA_ONLINE', 'EDIT')
   const imports = useEmeaImports(storeId, open)
   const send = useEmeaImport(storeId)
   const [step, setStep] = useState<Step>({ kind: 'pick' })

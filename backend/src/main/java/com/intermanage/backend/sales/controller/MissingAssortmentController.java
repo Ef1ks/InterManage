@@ -31,9 +31,9 @@ import jakarta.validation.Valid;
 public class MissingAssortmentController {
 
     private static final String CAN_VIEW =
-            "hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)";
+            "hasAuthority('REPORT_MISSING_ASSORTMENT:VIEW') and @storeAccess.canAccess(authentication, #storeId)";
     private static final String CAN_EDIT =
-            "hasAuthority('SALES:EDIT') and @storeAccess.canAccess(authentication, #storeId)";
+            "hasAuthority('REPORT_MISSING_ASSORTMENT:EDIT') and @storeAccess.canAccess(authentication, #storeId)";
 
     private final MissingAssortmentService service;
 

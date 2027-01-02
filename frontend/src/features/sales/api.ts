@@ -795,9 +795,7 @@ export function useChangeMissingAssortment(storeId: string) {
           ? {
               ...report,
               categories,
-              items: assigned
-                ? report.items.map((item) => ({ ...item, ...assigned.get(item.itm8) }))
-                : report.items,
+              items: assigned ? report.items.map((item) => ({ ...item, ...assigned.get(item.itm8) })) : report.items,
             }
           : report,
       )
@@ -1671,7 +1669,7 @@ export function useFillTurnoverFile(storeId: string) {
 }
 
 /**
- * Odpowiedzi pliku obrotów zapisywane w sklepie (`SALES:EDIT`, wspólne dla sklepów): z okna i z poprawnego pliku z
+ * Odpowiedzi pliku obrotów zapisywane w sklepie (Zarządzanie obrotami, wspólne dla sklepów): z okna i z poprawnego pliku z
  * portalu.
  */
 export function useTurnoverRuleActions(storeId: string) {

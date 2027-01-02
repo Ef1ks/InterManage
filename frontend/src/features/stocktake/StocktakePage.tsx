@@ -39,7 +39,7 @@ export function StocktakePage() {
 
 function StocktakeList({ store }: { store: StoreSummary }) {
   const stocktakes = useStocktakes(store.id)
-  const canEdit = useCan('INVENTORY', 'EDIT')
+  const canEdit = useCan('STOCKTAKE', 'EDIT')
 
   return (
     <div className="grid gap-5">

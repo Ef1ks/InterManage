@@ -1,7 +1,6 @@
 package com.intermanage.backend.auth.entity;
 
 import java.time.Instant;
-import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -70,15 +69,8 @@ public class Role {
 
     /** Efektywne uprawnienia: właściciel dostaje EDIT do każdej kategorii. */
     public Map<PermissionCategory, PermissionLevel> effectivePermissions() {
-        Map<PermissionCategory, PermissionLevel> result = new EnumMap<>(PermissionCategory.class);
-        if (owner) {
-            for (PermissionCategory category : PermissionCategory.values()) {
-                result.put(category, PermissionLevel.EDIT);
-            }
-        } else {
-            result.putAll(permissions);
-        }
-        return result;
+        return owner ? PermissionCategory.everything()
+                : PermissionCategory.withDerived(LegacyPermissions.expand(permissions));
     }
 
     public UUID getId() {

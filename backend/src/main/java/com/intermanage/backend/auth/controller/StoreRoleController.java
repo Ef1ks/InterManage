@@ -33,7 +33,7 @@ import jakarta.validation.Valid;
 @RequestMapping("/api/stores/{storeId}/roles")
 public class StoreRoleController {
 
-    private static final String EDIT = "hasAnyAuthority('STAFF:EDIT', 'STORE:ADMIN', 'ROLE_OWNER') and " + Access.STORE;
+    private static final String EDIT = "hasAnyAuthority('HIERARCHY:EDIT', 'STORE:ADMIN', 'ROLE_OWNER') and " + Access.STORE;
 
     private final StoreRoleService service;
 

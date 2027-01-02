@@ -9,7 +9,7 @@ import { LoadingPanel } from '@/components/LoadingPanel'
 import { Spinner } from '@/components/Spinner'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { useCan } from '@/features/auth/api'
+import { useCanAny } from '@/features/auth/api'
 import { countFormat, formatDocumentDate } from '@/features/documents/format'
 import { differenceTone, signedMoney } from '@/features/store-inventory/difference'
 import { ApiError } from '@/lib/api'
@@ -127,7 +127,7 @@ function PreviousDate({
   overview: AnomalyOverview
   automatic: boolean
 }) {
-  const canEdit = useCan('INVENTORY', 'EDIT')
+  const canEdit = useCanAny(['STOCKTAKE', 'INVENTORY_COUNT'], 'EDIT')
   const save = useSetPreviousDate(storeId, sourceId)
   const saved = overview.previousDate
   const [editing, setEditing] = useState(false)
@@ -206,7 +206,7 @@ function StartButton({
   scope: AnomalyScope
   onStarted?: () => void
 }) {
-  const canEdit = useCan('INVENTORY', 'EDIT')
+  const canEdit = useCanAny(['STOCKTAKE', 'INVENTORY_COUNT'], 'EDIT')
   const start = useStartAnomalies(storeId, sourceId)
   const current = scope.report?.status === 'DONE' && !scope.report.outdated
   if (!canEdit || !overview.available || !overview.previousDate || scope.blocked || current) return null

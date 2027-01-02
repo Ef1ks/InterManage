@@ -37,7 +37,7 @@ const moneyRule = (value: string) =>
  * kafelki raportu porównują z wynikiem od 1 stycznia do końca okresu. Bez prawa zmian okno tylko pokazuje cele.
  */
 export function ProfitTargetSettings({ storeId, year }: { storeId: string; year: number }) {
-  const canEdit = useCan('SALES', 'EDIT')
+  const canEdit = useCan('REPORT_PERIOD_SUMMARY', 'EDIT')
   const [open, setOpen] = useState(false)
   const [selectedYear, setSelectedYear] = useState(year)
   const targets = useProfitTargets(storeId, open)

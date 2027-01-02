@@ -54,7 +54,7 @@ export function NoticeCard({
           onLongPress={onLongPress}
           delayLongPress={350}
           accessibilityRole="button"
-          style={({ pressed }) => [styles.manual, { borderTopColor: c.insetOut, opacity: pressed ? 0.6 : 1 }]}
+          style={({ pressed }) => [styles.manual, { borderTopColor: c.inset, opacity: pressed ? 0.6 : 1 }]}
         >
           {finish.isPending ? (
             <ActivityIndicator size="small" color={c.accent} />
@@ -102,7 +102,7 @@ function NoticeRow({
   const open = () =>
     openMatter({ screen: notice.mobileUrl, page: item.url, storeId: notice.storeId }, me?.stores ?? [], selectStore)
   return (
-    <View style={[styles.row, { borderTopColor: c.insetOut }]}>
+    <View style={[styles.row, { borderTopColor: c.inset }]}>
       <View style={styles.rowText}>
         <Text style={[styles.label, { color: item.doneAt ? c.meta : c.text }]}>{item.label}</Text>
         {item.detail && !item.doneAt ? <Text style={[styles.detail, { color: c.text }]}>{item.detail}</Text> : null}

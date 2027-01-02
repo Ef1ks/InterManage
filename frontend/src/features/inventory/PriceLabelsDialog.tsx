@@ -122,7 +122,7 @@ function PriceLabelsDialog({
   const folder = useProtoFolder(storeId)
   // Ustawianie promocji (DATA_ENTRY:VIEW) dopisuje swoje artykuły i drukuje ich cenówki.
   const canEditInventory = useCan('INVENTORY', 'EDIT')
-  const canSetPromotions = useCan('DATA_ENTRY')
+  const canSetPromotions = useCan('DATA_TOOLS')
   const canEdit = canEditInventory || canSetPromotions
   const [saving, setSaving] = useState(false)
   // Do wydruku zaznaczone jest wszystko, a już utworzone nic, więc pamiętamy tylko przełączone.

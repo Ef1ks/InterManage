@@ -37,7 +37,8 @@ import jakarta.validation.Valid;
 /** Inwentaryzacje i zamówienia z kolektora w historii; uprawnienie jak listy z kolektora. */
 @RestController
 @RequestMapping("/api/stores/{storeId}/collector-files")
-@PreAuthorize("hasAuthority('DATA_ENTRY:VIEW') and " + Access.STORE)
+@PreAuthorize("hasAnyAuthority('COLLECTOR_INVENTORIES:VIEW', 'COLLECTOR_ORDERS:VIEW', 'COLLECTOR_LISTS:VIEW', "
+        + "'DATA_ENTRY:VIEW') and " + Access.STORE)
 public class CollectorFileController {
 
     private static final MediaType XLSX = MediaType.parseMediaType(

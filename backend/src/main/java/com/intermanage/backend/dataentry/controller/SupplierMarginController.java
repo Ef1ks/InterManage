@@ -28,7 +28,7 @@ import jakarta.validation.Valid;
 public class SupplierMarginController {
 
     private static final String STORE = " and @storeAccess.canAccess(authentication, #storeId)";
-    private static final String VIEW = "hasAnyAuthority('DATA_ENTRY:VIEW', 'SUPPLIERS:VIEW')" + STORE;
+    private static final String VIEW = "hasAnyAuthority('DATA_TOOLS:VIEW', 'SUPPLIERS:VIEW')" + STORE;
     private static final String EDIT = "hasAnyAuthority('DATA_ENTRY:EDIT', 'SUPPLIERS:EDIT')" + STORE;
 
     private final SupplierMarginService service;

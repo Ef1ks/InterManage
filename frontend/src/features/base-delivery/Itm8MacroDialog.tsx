@@ -41,7 +41,7 @@ const money = (value: number) => value.toFixed(2).replace('.', ',')
  * też zlecić na wolnym komputerze sklepu (agent sklepu, `features/agent-macros`): zebrane kody same trafiają do pola.
  */
 export function Itm8MacroDialog({ storeId, delivery, open, onOpenChange }: Props) {
-  const canRunRemotely = useCan('DATA_ENTRY', 'EDIT')
+  const canRunRemotely = useCan('BASE_DELIVERY', 'EDIT')
   const { data: computers = [] } = useAgentComputers(storeId, open && canRunRemotely)
   const remoteReady = canRunRemotely && computers.length > 0 && delivery !== null
   const [text, setText] = useState('')

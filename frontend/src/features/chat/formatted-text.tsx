@@ -47,7 +47,7 @@ function BlockView({ block, mentions }: { block: Block; mentions: MentionStyle }
   switch (block.type) {
     case 'code':
       return (
-        <code className="my-0.5 block overflow-x-auto rounded-md bg-black/6 px-2 py-1.5 font-mono text-[0.82em] whitespace-pre dark:bg-black/30">
+        <code className="my-0.5 block overflow-x-auto rounded-md bg-foreground/8 px-2 py-1.5 font-mono text-[0.82em] whitespace-pre">
           {block.text}
         </code>
       )
@@ -85,7 +85,7 @@ function Inlines({ parts, mentions }: { parts: Inline[]; mentions: MentionStyle 
         return <Leaf key={index} text={part.text} mentions={mentions} />
       case 'code':
         return (
-          <code key={index} className="rounded bg-black/6 px-1 py-px font-mono text-[0.88em] dark:bg-black/30">
+          <code key={index} className="rounded bg-foreground/8 px-1 py-px font-mono text-[0.88em]">
             {part.text}
           </code>
         )
@@ -126,7 +126,7 @@ function Leaf({ text, mentions }: { text: string; mentions: MentionStyle }) {
           'rounded px-0.5 font-semibold',
           mentions.toMe(match[0].slice(1))
             ? 'bg-amber-300 text-amber-950 dark:bg-amber-700 dark:text-amber-50'
-            : 'text-sky-800 dark:text-sky-300',
+            : 'text-chat-link',
         )}
       >
         {match[0]}
@@ -148,7 +148,7 @@ function Linked({ text }: { text: string }) {
         target={part.phone ? undefined : '_blank'}
         rel={part.phone ? undefined : 'noopener noreferrer'}
         title={part.phone ? 'Zadzwoń' : undefined}
-        className="text-sky-800 underline underline-offset-2 hover:decoration-2 dark:text-sky-300"
+        className="text-chat-link underline underline-offset-2 hover:decoration-2"
       >
         {part.text}
       </a>

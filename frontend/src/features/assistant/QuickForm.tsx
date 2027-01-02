@@ -219,7 +219,7 @@ export function QuickForm({
 
 /** Nazwa i cena spod kodu, żeby przed wykonaniem było widać, czy to właściwy towar. */
 function ArticlePreview({ storeId, code }: { storeId: string; code: string }) {
-  const canLookUp = useCan('DATA_ENTRY')
+  const canLookUp = useCan('DATA_TOOLS')
   const clean = useDebouncedValue(code.replace(/\s/g, ''), 250)
   const ready = /^\d{6,14}$/.test(clean)
   const { data } = useQuery({

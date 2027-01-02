@@ -36,13 +36,13 @@ public class ReportExclusionController {
     }
 
     @GetMapping
-    @PreAuthorize("hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority(#report.module().name() + ':VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public ReportExclusions get(@PathVariable UUID storeId, @PathVariable ReviewedReport report) {
         return service.get(storeId, report);
     }
 
     @PutMapping("/nomenclatures")
-    @PreAuthorize("hasAuthority('SALES:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority(#report.module().name() + ':EDIT') and @storeAccess.canAccess(authentication, #storeId)")
     public ReportExclusions nomenclatures(@PathVariable UUID storeId, @PathVariable ReviewedReport report,
             @Valid @RequestBody ReportExcludedNomenclaturesRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
@@ -50,7 +50,7 @@ public class ReportExclusionController {
     }
 
     @PutMapping("/suppliers")
-    @PreAuthorize("hasAuthority('SALES:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority(#report.module().name() + ':EDIT') and @storeAccess.canAccess(authentication, #storeId)")
     public ReportExclusions suppliers(@PathVariable UUID storeId, @PathVariable ReviewedReport report,
             @Valid @RequestBody DeliveryReportExcludedSuppliersRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {

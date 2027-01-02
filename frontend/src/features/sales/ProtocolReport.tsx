@@ -462,7 +462,7 @@ function Report({
   const [groupQueries, setGroupQueries] = useState<Readonly<Record<string, string>>>({})
   const [withArticles, setWithArticles] = useState(true)
   const pdf = useProtocolReportPdf(storeId)
-  const canEdit = useCan('SALES', 'EDIT')
+  const canEdit = useCan('REPORT_PROTOCOLS', 'EDIT')
   // Dostawcy do kontroli i rozliczenie strat dotyczą tylko likwidacji.
   const controlEnabled = reportQuery.protocol === 'LIQUIDATION'
   const canAssign = canEdit && controlEnabled

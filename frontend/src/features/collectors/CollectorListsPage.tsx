@@ -384,7 +384,7 @@ function Actions({
   const [missingFolder, setMissingFolder] = useState<ProtocolKind | null>(null)
   // Mercalys nie wczytuje pliku protokołu sam: po zapisie pytamy o makro, tak jak we Wprowadzaniu danych.
   const [saved, setSaved] = useState<{ fileName: string; label: string } | null>(null)
-  const canRunMacro = useCan('DATA_ENTRY', 'VIEW')
+  const canRunMacro = useCan('COLLECTOR_LISTS')
   const { data: computers } = useAgentComputers(storeId, canRunMacro)
   // Lista komputerów jeszcze się wczytuje: okno i tak się otwiera, a komputer wybiera serwer.
   const macroReady = canRunMacro && (computers === undefined || computers.length > 0)

@@ -792,7 +792,7 @@ function BasketRow({
 export function ComparisonSettingsButton() {
   const dispatch = useAppDispatch()
   const settings = useComparisonSettings()
-  const canEditBudgets = useCan('SALES', 'EDIT')
+  const canEditBudgets = useCan('REPORT_PERIOD_SUMMARY', 'EDIT')
   const [open, setOpen] = useState(false)
   const update = (next: Partial<ComparisonSettings>) => dispatch(setComparisonSettings(next))
   return (

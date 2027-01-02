@@ -31,8 +31,8 @@ import jakarta.validation.Valid;
 @RequestMapping("/api/stores/{storeId}/stocktake-anomalies/{sourceId}")
 public class StocktakeAnomalyController {
 
-    private static final String VIEW = "hasAuthority('INVENTORY:VIEW') and " + Access.STORE;
-    private static final String EDIT = "hasAuthority('INVENTORY:EDIT') and " + Access.STORE;
+    private static final String VIEW = "hasAnyAuthority('STOCKTAKE:VIEW', 'INVENTORY_COUNT:VIEW') and " + Access.STORE;
+    private static final String EDIT = "hasAnyAuthority('STOCKTAKE:EDIT', 'INVENTORY_COUNT:EDIT') and " + Access.STORE;
 
     private final StocktakeAnomalyService service;
 

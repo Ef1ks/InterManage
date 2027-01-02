@@ -79,15 +79,15 @@ export function useLiveEvents() {
   const storeId = store?.id
   const userId = me?.id
   // O pracy agenta dowiadują się osoby, które z niej korzystają, a nie każdy z dostępem do sklepu.
-  const hearsAgent = hasPermission(me, 'DATA_ENTRY') || hasPermission(me, 'IMPORTS') || hasPermission(me, 'STORE_AGENT')
-  const hearsCollectors = hasPermission(me, 'DATA_ENTRY')
+  const hearsAgent = hasPermission(me, 'DATA_TOOLS') || hasPermission(me, 'IMPORTS') || hasPermission(me, 'STORE_AGENT')
+  const hearsCollectors = hasPermission(me, 'COLLECTOR_LISTS') || hasPermission(me, 'COLLECTOR_PROMOTIONS')
   // Bony z bazy wprowadza ten, kto wprowadza faktury; faktury przy przyjęciach widzi ten, kto ma dokumenty.
-  const hearsBaseDeliveries = hasPermission(me, 'DATA_ENTRY')
+  const hearsBaseDeliveries = hasPermission(me, 'BASE_DELIVERY')
   const hearsDocuments = hasPermission(me, 'DOCUMENTS')
   const hearsTransfers = hasPermission(me, 'TRANSFERS')
   const entersTransfers = hasPermission(me, 'TRANSFERS', 'EDIT')
   // Wznowienie nieudanego makra od kroku, na którym stanęło, prosto z powiadomienia.
-  const resumes = hasPermission(me, 'DATA_ENTRY', 'EDIT')
+  const resumes = hasPermission(me, 'DATA_TOOLS', 'EDIT')
   const navigate = useNavigate()
   const navigateRef = useRef(navigate)
   useEffect(() => {

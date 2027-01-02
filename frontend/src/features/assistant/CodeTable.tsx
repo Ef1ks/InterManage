@@ -41,7 +41,7 @@ export function CodeTable({
   const priced = codes.some((row) => row.price.trim() !== '')
   const showPrice = priceOpen || priced
   const eans = codes.map((row) => row.code)
-  const canLookUp = useCan('DATA_ENTRY')
+  const canLookUp = useCan('DATA_TOOLS')
   const articles = useQuery({
     queryKey: ['stores', storeId, 'assistant-codes', eans],
     queryFn: () => fetchPromoArticles(storeId, eans),

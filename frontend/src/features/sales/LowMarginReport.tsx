@@ -251,7 +251,7 @@ function DeliveryPills({ delivery }: { delivery: LowMarginDelivery }) {
 
 /** Progi marży sklepu: o ile punktów procentowych marża może odbiegać od wymaganej. */
 function GapSettings({ storeId, lowGap, highGap }: { storeId: string; lowGap: number; highGap: number }) {
-  const canEdit = useCan('SALES', 'EDIT')
+  const canEdit = useCan('REPORT_RECEIPTS', 'EDIT')
   const save = useSetLowMarginGaps(storeId)
   const [low, setLow] = useState(String(lowGap).replace('.', ','))
   const [high, setHigh] = useState(String(highGap).replace('.', ','))

@@ -22,6 +22,7 @@ import com.intermanage.backend.assistant.dto.AssistantQuickReply;
 import com.intermanage.backend.assistant.dto.AssistantQuickReply.Option;
 import com.intermanage.backend.assistant.dto.AssistantQuickReply.Question;
 import com.intermanage.backend.assistant.dto.AssistantQuickRequest;
+import com.intermanage.backend.auth.security.Access;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.common.component.StoreTime;
 import com.intermanage.backend.common.exception.ApiException;
@@ -77,12 +78,11 @@ public class AssistantQuickCommands {
     /** Polecenia, które osoba może doprowadzić do końca: bez prawa zatwierdzenia propozycji polecenia nie ma. */
     public List<AssistantQuickCommand> available(UUID storeId, AppUserPrincipal principal) {
         List<AssistantQuickCommand> result = new ArrayList<>();
-        if (principal.isOwner() || principal.has("SALES:VIEW") || principal.has("INVENTORY:VIEW")
-                || principal.has("DATA_ENTRY:VIEW")) {
+        if (principal.isOwner() || Access.ARTICLE_STATS_CATEGORIES.stream().anyMatch(principal::has)) {
             result.addAll(List.of(AssistantQuickCommand.ARTICLE, AssistantQuickCommand.SALES,
                     AssistantQuickCommand.PURCHASES));
         }
-        if (principal.isOwner() || principal.has("DATA_ENTRY:EDIT")) {
+        if (principal.isOwner() || principal.has("ARTICLE_CHANGES:VIEW")) {
             result.addAll(List.of(AssistantQuickCommand.LINK, AssistantQuickCommand.DELETE_CODE,
                     AssistantQuickCommand.PROMO_CODES,
                     AssistantQuickCommand.PLU));

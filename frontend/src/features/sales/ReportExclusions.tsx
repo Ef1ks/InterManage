@@ -6,6 +6,7 @@ import { FormNote, MultiComboboxField } from '@/components/form'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useCan } from '@/features/auth/api'
+import { REVIEW_MODULES } from '@/features/sales/modules'
 import {
   type ExclusionReport,
   useReportExclusions,
@@ -46,7 +47,7 @@ export function ReportExclusions({
   note?: ReactNode
   children?: ReactNode
 }) {
-  const canEdit = useCan('SALES', 'EDIT')
+  const canEdit = useCan(REVIEW_MODULES[report], 'EDIT')
   const [open, setOpen] = useState(false)
   const exclusions = useReportExclusions(storeId, report).data
   const nomenclatures = useSalesNomenclatures(storeId, open).data ?? []

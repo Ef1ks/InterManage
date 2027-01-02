@@ -2,12 +2,11 @@ import { PageHeader } from '@/components/PageHeader'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { useCan } from '@/features/auth/api'
-import { usePermissionCategories } from '@/features/tools/categories'
-import type { PermissionCategory } from '@/lib/types'
+import { type ToolCategory, useTools } from '@/features/tools/categories'
 
 /** Tymczasowa strona kategorii, dopóki moduł nie powstanie. */
-export function ToolPlaceholderPage({ category }: { category: PermissionCategory }) {
-  const { data: categories = [] } = usePermissionCategories()
+export function ToolPlaceholderPage({ category }: { category: ToolCategory }) {
+  const { data: categories = [] } = useTools()
   const info = categories.find((c) => c.code === category)
   const canEdit = useCan(category, 'EDIT')
 

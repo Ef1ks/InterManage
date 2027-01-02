@@ -8,7 +8,6 @@ import {
   HardDriveIcon,
   MapIcon,
   type LucideIcon,
-  PanelLeftIcon,
   PercentIcon,
   ScaleIcon,
   SparklesIcon,
@@ -49,7 +48,6 @@ import { PriceCheckCategories } from '@/features/store-settings/PriceCheckCatego
 import { PriceCheckSettingsForm } from '@/features/store-settings/PriceCheckSettingsForm'
 import { ProtoSettingsForm } from '@/features/store-settings/ProtoSettingsForm'
 import { RegionBudgets } from '@/features/store-settings/RegionBudgets'
-import { hasCustomSidebarOrder, SidebarOrderEditor } from '@/features/store-settings/SidebarOrderEditor'
 import { SupplierSalePrices } from '@/features/store-settings/SupplierSalePrices'
 import { useShelfFeature } from '@/features/shelf-map/api'
 import { ShelfSettings } from '@/features/shelf-map/ShelfSettings'
@@ -70,14 +68,14 @@ const paths = storeSettingsPaths
 const FOLDER_KEY = /^folder:(?!import:)/
 
 /**
- * Ustawienia wybranego sklepu: kafelek na każde ustawienie, samo ustawienie na osobnej podstronie. Budżet rejonów
- * do podsumowania sprzedaży i strat i minimalna marża do raportu zakupu bazowego poza bazą ({@code SALES:EDIT}) i sklepy zaprzyjaźnione do ruchów międzymagazynowych
- * ({@code DOCUMENTS:EDIT}), pliki PROTO (edycja wprowadzania danych, dokumentów albo zamówień garmażu); każde tylko z jego
- * uprawnieniem. Agent sklepu ma własne uprawnienie ({@code STORE_AGENT}).
+ * Ustawienia wybranego sklepu: kafelek na każde ustawienie, samo ustawienie na osobnej podstronie. Każde widzi
+ * tylko osoba z Zarządzaniem modułu, do którego należy (`STORE_SETTINGS_MODULES`); agent sklepu ma własny moduł.
  */
 export function StoreSettingsPage() {
   const store = useCurrentStore()
-  const canEditSales = useCan('SALES', 'EDIT')
+  const canEditBudgets = useCan('REPORT_PERIOD_SUMMARY', 'EDIT')
+  const canEditMargins = useCan('REPORT_RECEIPTS', 'EDIT')
+  const canEditPriceCheck = useCan('REPORT_BASE_PURCHASES', 'EDIT')
   const canEditDocuments = useCan('DOCUMENTS', 'EDIT')
   const canEditProto = useCanEditProtoFiles()
   const canEditDataEntry = useCan('DATA_ENTRY', 'EDIT')
@@ -89,8 +87,9 @@ export function StoreSettingsPage() {
   const isOwner = useCurrentUser().owner
   const canEditShelf = useCan('SHELF_MAP', 'EDIT')
   const canShelfSettings = isOwner || canEditShelf
-  // Ścieżki folderów i menu boczne zmienia każdy, kto ma tu jakieś ustawienie poza samym agentem.
-  const hasOtherSettings = canEditSales || canEditDocuments || canEditProto || canUseAi
+  // Ścieżki folderów zmienia każdy, kto ma tu jakieś ustawienie poza samym agentem.
+  const hasOtherSettings =
+    canEditBudgets || canEditMargins || canEditPriceCheck || canEditDocuments || canEditProto || canUseAi
   if (!store) {
     return (
       <>
@@ -105,7 +104,7 @@ export function StoreSettingsPage() {
         <PageHeader title="Ustawienia sklepu" description={storeLabel(store)} />
         <FullPageMessage
           title="Brak uprawnień"
-          description="Ustawienia sklepu wymagają edycji sprzedaży, dokumentów, wprowadzania danych albo zamówień garmażu, albo dostępu do agenta sklepu."
+          description="Ustawienia sklepu widzi osoba z Zarządzaniem modułu, do którego należą, albo z dostępem do agenta sklepu."
           inline
         />
       </>
@@ -121,7 +120,9 @@ export function StoreSettingsPage() {
             <SettingsGrid
               key={store.id}
               storeId={store.id}
-              canEditSales={canEditSales}
+              canEditBudgets={canEditBudgets}
+              canEditMargins={canEditMargins}
+              canEditPriceCheck={canEditPriceCheck}
               canEditDocuments={canEditDocuments}
               canEditProto={canEditProto}
               canEditDataEntry={canEditDataEntry}
@@ -132,7 +133,7 @@ export function StoreSettingsPage() {
             />
           }
         />
-        {canEditSales && (
+        {canEditBudgets && (
           <Route
             path="budzet"
             element={
@@ -154,7 +155,7 @@ export function StoreSettingsPage() {
             }
           />
         )}
-        {canEditSales && (
+        {canEditMargins && (
           <Route
             path="marze"
             element={
@@ -203,7 +204,7 @@ export function StoreSettingsPage() {
             }
           />
         )}
-        {canEditSales && (
+        {canEditPriceCheck && (
           <Route
             path="weryfikacja-cen"
             element={
@@ -313,9 +314,9 @@ export function StoreSettingsPage() {
                     Ścieżki folderów
                   </h2>
                   <p className="max-w-2xl text-sm text-muted-foreground">
-                    Wszystkie foldery w jednym miejscu: gdzie program sklepu wczytuje pliki z retilo i skąd
-                    retilo czyta ceny z kasy i dziennik ATHOS. Ścieżki są wspólne dla wszystkich sklepów i
-                    użytkowników, także dla agentów sklepów. Zapisują się po wyjściu z pola albo Enterze.
+                    Wszystkie foldery w jednym miejscu: gdzie program sklepu wczytuje pliki z retilo i skąd retilo czyta
+                    ceny z kasy i dziennik ATHOS. Ścieżki są wspólne dla wszystkich sklepów i użytkowników, także dla
+                    agentów sklepów. Zapisują się po wyjściu z pola albo Enterze.
                   </p>
                 </div>
                 <div className="max-w-4xl">
@@ -349,28 +350,6 @@ export function StoreSettingsPage() {
             }
           />
         )}
-        {hasOtherSettings && (
-          <Route
-            path="menu-boczne"
-            element={
-              <section aria-labelledby="sidebar-heading" className="grid gap-4">
-                <BackToSettings />
-                <div>
-                  <h2 id="sidebar-heading" className="text-lg font-semibold tracking-tight">
-                    Menu boczne
-                  </h2>
-                  <p className="max-w-2xl text-sm text-muted-foreground">
-                    Przeciągnij kategorie w kolejności, w jakiej mają stać w menu. Kolejność obowiązuje wszystkich w tym
-                    sklepie; każdy widzi tylko kategorie, do których ma dostęp.
-                  </p>
-                </div>
-                <div className="max-w-md">
-                  <SidebarOrderEditor key={store.id} storeId={store.id} />
-                </div>
-              </section>
-            }
-          />
-        )}
         <Route path="*" element={<Navigate to={paths.overview} replace />} />
       </Routes>
     </>
@@ -396,7 +375,9 @@ function BackToSettings() {
 /** Kafelki ustawień ze stanem w skrócie: ile rejonów ma budżet, minimalna marża, ilu jest znajomych i czy czekają zaproszenia. */
 function SettingsGrid({
   storeId,
-  canEditSales,
+  canEditBudgets,
+  canEditMargins,
+  canEditPriceCheck,
   canEditDocuments,
   canEditProto,
   canEditDataEntry,
@@ -406,7 +387,9 @@ function SettingsGrid({
   canShelfSettings,
 }: {
   storeId: string
-  canEditSales: boolean
+  canEditBudgets: boolean
+  canEditMargins: boolean
+  canEditPriceCheck: boolean
   canEditDocuments: boolean
   canEditProto: boolean
   canEditDataEntry: boolean
@@ -415,11 +398,10 @@ function SettingsGrid({
   hasOtherSettings: boolean
   canShelfSettings: boolean
 }) {
-  const me = useCurrentUser()
   const shelfFeature = useShelfFeature(storeId, canShelfSettings)
-  const budgets = useRegionBudgets(storeId, canEditSales)
-  const priceCheck = usePriceCheckSettings(storeId, canEditSales)
-  const margins = useNomenclatureMargins(storeId, canEditSales)
+  const budgets = useRegionBudgets(storeId, canEditBudgets)
+  const priceCheck = usePriceCheckSettings(storeId, canEditPriceCheck)
+  const margins = useNomenclatureMargins(storeId, canEditMargins)
   const partners = useStorePartners(storeId, canEditDocuments)
   const proto = useProtoSettings(storeId, canEditProto)
   const supplierPrices = useSupplierSalePrices(storeId, canEditDataEntry)
@@ -446,7 +428,7 @@ function SettingsGrid({
           status={shelfFeature.data ? (shelfFeature.data.enabled ? 'Włączone' : 'Wyłączone') : ' '}
         />
       )}
-      {canEditSales && (
+      {canEditBudgets && (
         <SettingsTile
           to={paths.budgets}
           icon={TargetIcon}
@@ -461,7 +443,7 @@ function SettingsGrid({
           }
         />
       )}
-      {canEditSales && (
+      {canEditMargins && (
         <SettingsTile
           to={paths.margins}
           icon={PercentIcon}
@@ -491,7 +473,7 @@ function SettingsGrid({
           }
         />
       )}
-      {canEditSales && (
+      {canEditPriceCheck && (
         <SettingsTile
           to={paths.priceCheck}
           icon={ScaleIcon}
@@ -570,15 +552,6 @@ function SettingsGrid({
                     : 'Przez agenta · brak agenta'
               : ' '
           }
-        />
-      )}
-      {hasOtherSettings && (
-        <SettingsTile
-          to={paths.sidebar}
-          icon={PanelLeftIcon}
-          title="Menu boczne"
-          description="Kolejność kategorii w menu, wspólna dla całego sklepu."
-          status={hasCustomSidebarOrder(me.sidebarOrders[storeId]) ? 'Własna kolejność' : 'Kolejność domyślna'}
         />
       )}
     </div>

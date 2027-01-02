@@ -558,7 +558,7 @@ function ReportNotices({ report }: { report: Report }) {
 }
 
 function MissingCadencier() {
-  const canEdit = useCan('SALES', 'EDIT')
+  const canEdit = useCan('REPORT_BASE_PURCHASES', 'EDIT')
   return (
     <Card className="items-center gap-2 px-6 py-10 text-center">
       <InfoIcon aria-hidden className="size-6 text-muted-foreground" />

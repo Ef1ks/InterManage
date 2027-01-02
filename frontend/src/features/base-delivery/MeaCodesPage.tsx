@@ -53,7 +53,7 @@ const dateTime = (iso: string) =>
 function StoreMeaCodes({ store }: { store: StoreSummary }) {
   const overview = useMeaOverview(store.id)
   const change = useMeaChange(store.id)
-  const canRunRemotely = useCan('DATA_ENTRY', 'EDIT')
+  const canRunRemotely = useCan('MEA_CODES', 'EDIT')
   const { data: computers = [] } = useAgentComputers(store.id, canRunRemotely)
   // Zaznaczone kody; nowe kody z kolejnego dokumentu są zaznaczone od razu (lista to zwykle wszystko do wpisania).
   const [unchecked, setUnchecked] = useState<Set<string>>(new Set())

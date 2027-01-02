@@ -24,7 +24,7 @@ type Props = {
  * zamknęło makro, cofnąć się nie da, więc przycisku wtedy nie ma.
  */
 export function CompleteDeliveryButton({ storeId, delivery, disabled, size, variant = 'outline' }: Props) {
-  const canEdit = useCan('DATA_ENTRY', 'EDIT')
+  const canEdit = useCan('BASE_DELIVERY', 'EDIT')
   const change = useCompleteBaseDelivery(storeId)
   if (!canEdit || (delivery.completedAt && !delivery.completedBy)) return null
 

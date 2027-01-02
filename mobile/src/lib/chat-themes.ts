@@ -2,37 +2,71 @@ import { useColorScheme } from 'react-native'
 
 import type { ChatTheme } from './types'
 
-/** Kolory czatu jak w przeglądarce (tokeny `chat-*` w frontend/src/index.css): moje dymki zielone, cudze białe. */
+/**
+ * Kolory czatu z motywu aplikacji (`lib/theme.ts`, na stronie tokeny `chat-*`): moje dymki i przyciski w kolorze
+ * `primary`, cudze na karcie. Treść mojego dymka bierze kolory z `mineColors`, bo jego tło jest odwrócone.
+ */
 const light = {
-  out: '#d9fdd3',
+  out: '#1c1917',
   in: '#ffffff',
-  text: '#111b21',
-  meta: '#54656f',
+  text: '#1c1917',
+  meta: '#6b6661',
   tick: '#0277b5',
-  accent: '#00805f',
+  link: '#1e3a8a',
+  danger: '#b91c1c',
+  accent: '#1c1917',
   accentText: '#ffffff',
-  /** Cytat i dokument na dymku. */
-  insetOut: 'rgba(0,70,40,0.08)',
-  insetIn: 'rgba(17,27,33,0.05)',
-  wallpaper: '#efeae2',
-  doodle: 'rgba(92,72,40,0.1)',
+  /** Cytat, dokument, kod i kreski na dymku. */
+  inset: 'rgba(28,25,23,0.08)',
+  wallpaper: '#f5f5f4',
+  doodle: 'rgba(28,25,23,0.06)',
 }
 
 const dark: typeof light = {
-  out: '#144d37',
-  in: '#23272b',
-  text: '#e9edef',
-  meta: '#a9b8b1',
+  out: '#f5f5f4',
+  in: '#292524',
+  text: '#f5f5f4',
+  meta: '#a8a29e',
   tick: '#53bdeb',
-  accent: '#21c063',
-  accentText: '#0b0c0e',
-  insetOut: 'rgba(0,0,0,0.18)',
-  insetIn: 'rgba(255,255,255,0.06)',
-  wallpaper: '#0f1214',
+  link: '#93c5fd',
+  danger: '#f87171',
+  accent: '#f5f5f4',
+  accentText: '#1c1917',
+  inset: 'rgba(255,255,255,0.08)',
+  wallpaper: '#0c0a09',
   doodle: 'rgba(255,255,255,0.05)',
 }
 
 export type ChatColors = typeof light
+
+/** Na moim dymku tekst, cytat, ankieta, ptaszki i linki mają kolory drugiego motywu. */
+const lightMine: ChatColors = {
+  ...light,
+  text: '#ffffff',
+  meta: '#b8b2ad',
+  tick: dark.tick,
+  link: dark.link,
+  danger: dark.danger,
+  accent: '#ffffff',
+  accentText: '#1c1917',
+  inset: 'rgba(255,255,255,0.15)',
+}
+
+const darkMine: ChatColors = {
+  ...dark,
+  text: '#1c1917',
+  meta: '#57534e',
+  tick: light.tick,
+  link: light.link,
+  danger: light.danger,
+  accent: '#1c1917',
+  accentText: '#ffffff',
+  inset: 'rgba(28,25,23,0.1)',
+}
+
+export function mineColors(colors: ChatColors): ChatColors {
+  return colors === dark ? darkMine : lightMine
+}
 
 export function useChatColors(): ChatColors {
   return useColorScheme() === 'dark' ? dark : light
@@ -50,10 +84,10 @@ export function nameColor(id: string | null, dark: boolean): string {
   return NAMES[dark ? 'dark' : 'light'][hash % NAMES.light.length]
 }
 
-/** Motywy czatu (tło rozmowy): te same klucze i kolory co w przeglądarce (features/chat/themes.ts). */
+/** Motywy czatu (tło rozmowy): te same klucze co w przeglądarce (features/chat/themes.ts). */
 export const CHAT_THEMES: { key: ChatTheme; label: string; light: string; dark: string }[] = [
-  { key: 'DEFAULT', label: 'Domyślny', light: '#efeae2', dark: '#0f1214' },
-  { key: 'DOODLE', label: 'Gładki', light: '#efeae2', dark: '#0f1214' },
+  { key: 'DEFAULT', label: 'Domyślny', light: light.wallpaper, dark: dark.wallpaper },
+  { key: 'DOODLE', label: 'Gładki', light: light.wallpaper, dark: dark.wallpaper },
   { key: 'SAND', label: 'Piasek', light: '#f3e6c8', dark: '#2b2418' },
   { key: 'PEACH', label: 'Brzoskwinia', light: '#fbd9c2', dark: '#2f1f14' },
   { key: 'ROSE', label: 'Róż', light: '#f5d3da', dark: '#2f181d' },

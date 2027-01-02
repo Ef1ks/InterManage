@@ -1,6 +1,6 @@
 # Push na main ze zmianą w mobile/: build aplikacji mobilnej na EAS (Expo), profil production (Android .aab, numer
-# builda rośnie sam po stronie EAS), a po buildzie EAS wysyła go do Google Play na testy wewnętrzne (eas.json,
-# submit.production: track internal). Workflow tylko zleca build i nie czeka; postęp jest na expo.dev.
+# builda rośnie sam po stronie EAS), a po buildzie EAS wysyła go do Google Play od razu na produkcję (eas.json,
+# submit.production: track production). Workflow tylko zleca build i nie czeka; postęp jest na expo.dev.
 # Wysyłka wymaga klucza konta usługi Google Play w EAS (Credentials → Android → Google Service Account Key for Play Store
 # Submissions).
 # Sekret repozytorium: EXPO_TOKEN (expo.dev → Account settings → Access tokens). Opis: mobile/README.md, „Budowanie”.
@@ -20,7 +20,7 @@ on:
         options: [android, ios, all]
         default: android
       submit:
-        description: 'Po buildzie wyślij do sklepu (Google Play: testy wewnętrzne, iOS: TestFlight)'
+        description: 'Po buildzie wyślij do sklepu (Google Play: produkcja, iOS: TestFlight)'
         type: boolean
         default: true
 
@@ -48,6 +48,18 @@ jobs:
           token: ${{ secrets.EXPO_TOKEN }}
       # EAS czyta konfigurację aplikacji przez pakiet expo, więc zależności muszą być zainstalowane.
       - run: npm ci
+      # Każde wydanie ma własny numer wersji: dwa pierwsze człony z app.json, ostatni to numer uruchomienia workflow
+      # (1.0.20, 1.0.21…). Zmiana zostaje tylko na tej maszynie, EAS wysyła pliki z katalogu roboczego.
+      - name: Numer wersji
+        run: |
+          node -e '
+            const fs = require("fs")
+            const config = JSON.parse(fs.readFileSync("app.json", "utf8"))
+            const [major, minor] = config.expo.version.split(".")
+            config.expo.version = [major, minor, process.env.GITHUB_RUN_NUMBER].join(".")
+            fs.writeFileSync("app.json", JSON.stringify(config, null, 2) + "\n")
+            console.log("Wersja " + config.expo.version)
+          '
       - name: Build na EAS
         run: >-
           eas build

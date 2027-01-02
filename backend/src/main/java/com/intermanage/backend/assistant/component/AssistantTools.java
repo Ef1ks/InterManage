@@ -50,6 +50,8 @@ import com.intermanage.backend.assistant.dto.AssistantTable;
 import com.intermanage.backend.assistant.dto.AssistantWebResult;
 import com.intermanage.backend.assistant.dto.AssistantToolCall;
 import com.intermanage.backend.assistant.dto.AssistantTransferProposal;
+import com.intermanage.backend.auth.entity.PermissionLevel;
+import com.intermanage.backend.auth.security.Access;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.auth.service.StoreRankCheck;
 import com.intermanage.backend.common.component.PairEan;
@@ -173,9 +175,9 @@ public class AssistantTools {
     private static final Pattern TRANSFER_NOTE_WORD = Pattern.compile("\\b(mm|mmk[aięi]|międzymagazyn\\w*)\\b",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private static final Predicate<AppUserPrincipal> ARTICLE_STATS = principal -> principal.isOwner()
-            || principal.has("SALES:VIEW") || principal.has("INVENTORY:VIEW") || principal.has("DATA_ENTRY:VIEW");
-    private static final Predicate<AppUserPrincipal> DATA_ENTRY = principal -> principal.isOwner()
-            || principal.has("DATA_ENTRY:VIEW");
+            || Access.ARTICLE_STATS_CATEGORIES.stream().anyMatch(principal::has);
+    private static final Predicate<AppUserPrincipal> PROTOCOLS = principal -> principal.isOwner()
+            || principal.has("DATA_ENTRY:VIEW") || principal.has("PROTOCOL_ENTRY:VIEW");
     private static final Predicate<AppUserPrincipal> SALES = principal -> principal.isOwner()
             || principal.has("SALES:VIEW");
     private static final Predicate<AppUserPrincipal> TRANSFER_NOTES = principal -> principal.isOwner()
@@ -825,7 +827,7 @@ public class AssistantTools {
                                         "description", "Towary na protokole"),
                                 "copies", Map.of("type", "integer", "description", "Ile kopii wydruku, 0 = bez wydruku; "
                                         + "podaj tylko, gdy osoba o tym napisała")), "kind", "items"),
-                        DATA_ENTRY, this::proposeProtocol),
+                        PROTOCOLS, this::proposeProtocol),
                 new Tool("read_document",
                         "Odczytuje dokument z plików tego pytania (PDF, zdjęcie, Excel, Word, CSV): WZ, wydanie dostawcy, faktura, lista "
                                 + "gratisów, kartka z towarami. Zwraca pozycje i artykuły z kartoteki; niczego nie "
@@ -1412,10 +1414,10 @@ public class AssistantTools {
     }
 
     private Object propose(Call call, boolean priceChange) {
-        if (!call.context.principal.isOwner() && !call.context.principal.has("DATA_ENTRY:EDIT")
+        if (!call.context.principal.isOwner() && !call.context.principal.has("ARTICLE_CHANGES:VIEW")
                 || !promotions.allowed(call.storeId(), call.context.principal.getId())) {
             throw new ToolError((priceChange ? "Ceny zmienia" : "Promocje zakłada")
-                    + " Kierownik albo wyższa ranga z edycją Wprowadzania danych. Ta osoba nie ma do tego dostępu");
+                    + " Kierownik albo wyższa ranga z modułem „Zmiany artykułów w Mercalys”. Ta osoba nie ma do tego dostępu");
         }
         JsonNode items = call.args.path("items");
         if (!items.isArray() || items.isEmpty()) {
@@ -2640,6 +2642,10 @@ public class AssistantTools {
         AssistantReportKind kind = Arrays.stream(AssistantReportKind.values())
                 .filter(one -> one.name().equals(wanted)).findFirst()
                 .orElseThrow(() -> new ToolError("Nie ma raportu " + wanted.toLowerCase(Locale.ROOT)));
+        if (!call.context.principal.isOwner() && !call.context.principal.has(
+                PermissionLevel.authority(kind.module(), PermissionLevel.VIEW))) {
+            throw new ToolError("Ta osoba nie ma dostępu do raportu „" + kind.module().label() + "” w tym sklepie");
+        }
         List<String> codes = new ArrayList<>();
         for (JsonNode code : call.args.path("nomenclatures")) {
             codes.add(code.asString("").replaceAll("\\s", ""));

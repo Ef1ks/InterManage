@@ -41,7 +41,7 @@ export function ChatContactCard({ person, colors: c }: { person: ChatPerson; col
           disabled={direct.isPending}
           accessibilityRole="button"
           accessibilityLabel={`Napisz do: ${person.name}`}
-          style={({ pressed }) => [styles.button, { borderTopColor: c.insetOut, opacity: pressed ? 0.6 : 1 }]}
+          style={({ pressed }) => [styles.button, { borderTopColor: c.inset, opacity: pressed ? 0.6 : 1 }]}
         >
           {direct.isPending ? (
             <ActivityIndicator size="small" color={c.accent} />

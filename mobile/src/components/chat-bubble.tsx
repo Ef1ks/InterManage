@@ -15,7 +15,7 @@ import { showError } from '@/components/Snackbar'
 import { openAttachment } from '@/lib/chat-files'
 import { dayLabel, DELETED_MESSAGE, emojiOnly, fileSize, messageTime } from '@/lib/chat-format'
 import type { OutboxEntry } from '@/lib/chat-outbox'
-import { nameColor, type ChatColors } from '@/lib/chat-themes'
+import { mineColors, nameColor, type ChatColors } from '@/lib/chat-themes'
 import type { Theme } from '@/lib/theme'
 import type { ChatAttachment, ChatMessage, ChatMessageStatus } from '@/lib/types'
 
@@ -179,8 +179,9 @@ const OUTBOX_LABELS: Record<OutboxEntry['state'], string> = {
 
 const isMediaFile = (type: string) => /^(image|video)\//.test(type)
 
-function Bubble({ row, theme: t, colors: c, dark, meId, group, selected, on }: Props) {
+function Bubble({ row, theme: t, colors, dark, meId, group, selected, on }: Props) {
   const { message, mine, startsRun, status, outbox } = row
+  const c = mine ? mineColors(colors) : colors
   const hidden = message.retracted && message.body === null && message.attachments.length === 0
   const voice = message.attachments.find((file) => file.kind === 'AUDIO') ?? null
   const media = message.attachments.filter((file) => file.kind === 'IMAGE' || file.kind === 'VIDEO')
@@ -223,7 +224,7 @@ function Bubble({ row, theme: t, colors: c, dark, meId, group, selected, on }: P
   const edited = !!message.editedAt && !message.retracted
   const ticks = mine && !message.retracted && !outbox
   const label = `${edited ? 'edytowano\u00a0' : ''}${time.replace(/ /g, '\u00a0')}`
-  const metaColor = onPicture ? '#fff' : failed ? t.danger : c.meta
+  const metaColor = onPicture ? '#fff' : failed ? c.danger : c.meta
   const meta = (
     <View style={styles.meta}>
       {message.starred ? <StarIcon color={metaColor} fill={metaColor} size={11} /> : null}
@@ -307,7 +308,6 @@ function Bubble({ row, theme: t, colors: c, dark, meId, group, selected, on }: P
             <ReplyQuote
               reply={message.replyTo}
               meId={meId}
-              mine={mine}
               colors={c}
               onPress={() => message.replyTo && on.jump(message.replyTo.id)}
               onLongPress={onLongPress}
@@ -368,13 +368,12 @@ function Bubble({ row, theme: t, colors: c, dark, meId, group, selected, on }: P
               name={file.fileName}
               size={file.sizeBytes}
               attachment={message.retracted ? null : file}
-              mine={mine}
               colors={c}
               onLongPress={onLongPress}
             />
           ))}
           {queuedDocuments.map((file) => (
-            <DocumentRow key={file.uri} name={file.name} size={file.sizeBytes ?? 0} attachment={null} mine colors={c} />
+            <DocumentRow key={file.uri} name={file.name} size={file.sizeBytes ?? 0} attachment={null} colors={c} />
           ))}
         </>
       )}
@@ -399,14 +398,12 @@ function DocumentRow({
   name,
   size,
   attachment,
-  mine,
   colors: c,
   onLongPress,
 }: {
   name: string
   size: number
   attachment: ChatAttachment | null
-  mine: boolean
   colors: ChatColors
   onLongPress?: () => void
 }) {
@@ -428,10 +425,7 @@ function DocumentRow({
       delayLongPress={350}
       accessibilityRole="button"
       accessibilityLabel={`Otwórz dokument: ${name}`}
-      style={({ pressed }) => [
-        styles.document,
-        { backgroundColor: mine ? c.insetOut : c.insetIn, opacity: pressed ? 0.7 : 1 },
-      ]}
+      style={({ pressed }) => [styles.document, { backgroundColor: c.inset, opacity: pressed ? 0.7 : 1 }]}
     >
       <View style={{ width: 28, alignItems: 'center' }}>{icon}</View>
       <View style={{ flex: 1 }}>

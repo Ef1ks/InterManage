@@ -13,7 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { useCan, useMe } from '@/features/auth/api'
+import { useCanAny, useMe } from '@/features/auth/api'
 import { formatMoney } from '@/features/documents/format'
 import { useSaveSupplierTaskAnswers, useSupplierTaskFiles } from '@/features/sales/supplier-tasks-api'
 import { turnoverSettingsPath } from '@/features/sales/TurnoverFileDialog'
@@ -67,7 +67,7 @@ export function SupplierTaskFilesDialog({ storeId }: { storeId: string }) {
   const [given, setGiven] = useState<SupplierTaskAnswer[]>([])
   const prepare = useSupplierTaskFiles(storeId)
   const save = useSaveSupplierTaskAnswers(storeId)
-  const canRemember = useCan('SALES', 'EDIT')
+  const canRemember = useCanAny(['REPORT_SUPPLIER_TURNOVER', 'REPORT_LOYALTY'], 'EDIT')
   const { data: me } = useMe()
 
   const questions = result?.questions ?? []

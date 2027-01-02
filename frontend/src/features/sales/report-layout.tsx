@@ -2,6 +2,7 @@ import { type ReactNode, useContext, useState } from 'react'
 import { SlidersHorizontalIcon } from 'lucide-react'
 
 import { BackLink } from '@/components/BackLink'
+import { usePageName } from '@/components/page-names'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Switch } from '@/components/ui/switch'
@@ -42,6 +43,8 @@ export function ReportHeader({
   children?: ReactNode
 }) {
   const embedded = useContext(EmbeddedReportContext)
+  const own = usePageName(title)
+  const description = own?.description ?? children
   return (
     <>
       <span data-wide-page hidden />
@@ -49,10 +52,10 @@ export function ReportHeader({
       <header className="mb-4 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
         <div className="max-w-3xl min-w-0">
           <div className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-            <h2 className="text-xl font-semibold tracking-tight">{title}</h2>
+            <h2 className="text-xl font-semibold tracking-tight">{own?.label ?? title}</h2>
             {freshness}
           </div>
-          {children && !embedded && <p className="text-sm text-pretty text-muted-foreground">{children}</p>}
+          {description && !embedded && <p className="text-sm text-pretty text-muted-foreground">{description}</p>}
         </div>
         {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
       </header>

@@ -32,7 +32,7 @@ function ArticleView({ storeId, itm8 }: { storeId: string; itm8: string }) {
   const t = useTheme()
   const dockInset = useDockInset()
   const { me } = useAuth()
-  const canEditData = !!me && (me.owner || me.permissions.DATA_ENTRY === 'EDIT')
+  const canEditData = !!me && (me.owner || !!me.permissions.ARTICLE_CHANGES)
   const article = useArticle(storeId, itm8)
   const overview = useReportsOverview(storeId)
   const deliveries = useDeliveries(storeId, itm8)

@@ -26,7 +26,7 @@ import jakarta.validation.Valid;
 /** Wydruk porównania sprzedaży (POST, bo lista rozwiniętych pozycji bywa długa). */
 @RestController
 @RequestMapping("/api/stores/{storeId}/reports/sales-comparison")
-@PreAuthorize("hasAuthority('SALES:VIEW') and " + Access.STORE)
+@PreAuthorize("hasAnyAuthority('REPORT_COMPARISON:VIEW', 'REPORT_DELI_COSTS:VIEW') and " + Access.STORE)
 public class SalesComparisonPrintController {
 
     private final SalesComparisonPrintService service;

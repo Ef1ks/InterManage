@@ -64,7 +64,7 @@ export function VoiceMessage({
           accessibilityRole="button"
           accessibilityLabel={`Szybkość odtwarzania: ${voiceRate()}`}
           hitSlop={8}
-          style={({ pressed }) => [styles.rate, { backgroundColor: c.insetOut, opacity: pressed ? 0.6 : 1 }]}
+          style={({ pressed }) => [styles.rate, { backgroundColor: c.inset, opacity: pressed ? 0.6 : 1 }]}
         >
           <Text style={{ color: c.text, fontSize: 12.5, fontWeight: '700' }}>
             {String(voiceRate()).replace('.', ',')}×

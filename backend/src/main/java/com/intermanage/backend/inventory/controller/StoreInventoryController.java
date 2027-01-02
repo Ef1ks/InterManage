@@ -30,15 +30,15 @@ import com.intermanage.backend.inventory.service.StoreInventoryService;
 import jakarta.validation.Valid;
 
 /**
- * Inwentura prowadzona w Mercalys: numer i początek liczenia (zmienia kierownik z {@code INVENTORY:EDIT}), pliki
+ * Inwentura prowadzona w Mercalys: numer i początek liczenia (zmienia kierownik z {@code INVENTORY_COUNT:EDIT}), pliki
  * i policzone artykuły w porównaniu ze stanem z dnia zatrzymania. Pliki wgrywa się w {@code /collector-files/{id}/load}.
  */
 @RestController
 @RequestMapping("/api/stores/{storeId}/inventories")
 public class StoreInventoryController {
 
-    private static final String VIEW = "hasAuthority('INVENTORY:VIEW') and " + Access.STORE;
-    private static final String EDIT = "hasAuthority('INVENTORY:EDIT') and " + Access.STORE;
+    private static final String VIEW = "hasAuthority('INVENTORY_COUNT:VIEW') and " + Access.STORE;
+    private static final String EDIT = "hasAuthority('INVENTORY_COUNT:EDIT') and " + Access.STORE;
 
     private final StoreInventoryService service;
 
@@ -54,7 +54,7 @@ public class StoreInventoryController {
 
     /** Trwająca inwentura; widzi ją też osoba, która wgrywa pliki z Kolektorów i Wprowadzania danych. */
     @GetMapping("/current")
-    @PreAuthorize("hasAnyAuthority('INVENTORY:VIEW', 'DATA_ENTRY:VIEW') and " + Access.STORE)
+    @PreAuthorize("hasAnyAuthority('INVENTORY_COUNT:VIEW', 'DATA_TOOLS:VIEW') and " + Access.STORE)
     public InventoryDtos.Current current(@PathVariable UUID storeId) {
         return service.current(storeId);
     }

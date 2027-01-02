@@ -32,7 +32,7 @@ import jakarta.validation.Valid;
 /**
  * Plik obrotów z dostawcami: szablon z portalu wraca z zakupem netto sklepu w kolumnach. Uzupełnienie niczego nie
  * zapisuje; odpowiedzi na pytania (dostawca + nomenklatura → kolumna) i odpowiedzi z poprawnego pliku z portalu zapisuje
- * {@code SALES:EDIT}, bo są wspólne dla wszystkich sklepów.
+ * {@code REPORT_SUPPLIER_TURNOVER:EDIT}, bo są wspólne dla wszystkich sklepów.
  */
 @RestController
 @RequestMapping("/api/stores/{storeId}/reports/supplier-turnover")
@@ -51,7 +51,7 @@ public class TurnoverFileController {
      * odpowiedzi: {@code answer=NIP|kod=idKategorii} albo {@code …=skip} (kilka).
      */
     @PostMapping(path = "/file", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @PreAuthorize("hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('REPORT_SUPPLIER_TURNOVER:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public TurnoverFileResult fill(@PathVariable UUID storeId, @RequestParam(required = false) MultipartFile file,
             @RequestParam(required = false) @DateTimeFormat(pattern = "yyyy-MM") YearMonth month,
             @RequestParam(name = "answer", required = false) List<String> answer) {
@@ -60,7 +60,7 @@ public class TurnoverFileController {
 
     /** Zapamiętuje odpowiedzi z okna; {@code month}: miesiąc pliku, przy którym padły. */
     @PostMapping("/rules")
-    @PreAuthorize("hasAuthority('SALES:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAnyAuthority('REPORT_SUPPLIER_TURNOVER:EDIT', 'REPORT_LOYALTY:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
     public List<TurnoverRuleResponse> saveRules(@PathVariable UUID storeId,
             @Valid @RequestBody TurnoverRulesRequest request,
             @RequestParam(required = false) @DateTimeFormat(pattern = "yyyy-MM") YearMonth month,
@@ -70,7 +70,7 @@ public class TurnoverFileController {
 
     /** Multipart {@code file}: plik obrotów uzupełniony w portalu; odpowiedzi wyliczone z zakupu tego sklepu. */
     @PostMapping(path = "/rules/from-file", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @PreAuthorize("hasAuthority('SALES:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('REPORT_SUPPLIER_TURNOVER:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
     public TurnoverRuleImport learn(@PathVariable UUID storeId, @RequestParam(required = false) MultipartFile file,
             @RequestParam(required = false) @DateTimeFormat(pattern = "yyyy-MM") YearMonth month,
             @AuthenticationPrincipal AppUserPrincipal principal) {

@@ -6,6 +6,7 @@ import java.util.UUID;
 
 import com.intermanage.backend.auth.entity.PermissionCategory;
 import com.intermanage.backend.auth.entity.PermissionLevel;
+import com.intermanage.backend.layout.dto.PageLayoutsResponse;
 import com.intermanage.backend.store.dto.StoreSummary;
 
 public record MeResponse(
@@ -20,7 +21,9 @@ public record MeResponse(
         boolean passwordChangeRequired,
         /** Sklepy do wyboru w przełączniku: właściciel wszystkie aktywne, pracownik przypisane aktywne. */
         List<StoreSummary> stores,
-        /** Kolejność kategorii menu bocznego sklepów, które ją zapisały (klucze grup z frontu). */
+        /** Wygląd sklepów: menu, kafelki i nazwy ustawione przez właściciela. */
+        PageLayoutsResponse pageLayouts,
+        /** Zawsze puste: dawna kolejność menu, czytają ją tylko karty przeglądarki otwarte przed wdrożeniem. */
         Map<UUID, List<String>> sidebarOrders,
         /** Własne zdjęcie w tle aplikacji tego konta, {@code null} = bez zdjęcia. */
         BackgroundResponse background,

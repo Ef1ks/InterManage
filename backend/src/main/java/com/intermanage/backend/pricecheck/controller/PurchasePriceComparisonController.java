@@ -28,12 +28,12 @@ import com.intermanage.backend.pricecheck.service.PurchasePriceComparisonService
 
 /**
  * Porównanie cen zakupu w sklepach (kafelek w Raportach). Bon i faktura przyjęcia idą przez raport, bo jego kolumny
- * to też inne sklepy użytkownika, a raport wymaga tylko {@code SALES:VIEW}. Łączenie artykułów sklepów:
+ * to też inne sklepy użytkownika, a raport wymaga tylko {@code REPORT_STORE_ARTICLES:VIEW}. Łączenie artykułów sklepów:
  * {@code /article-links} (moduł {@code product}).
  */
 @RestController
 @RequestMapping("/api/stores/{storeId}/reports/purchase-prices")
-@PreAuthorize("hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+@PreAuthorize("hasAuthority('REPORT_STORE_ARTICLES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
 public class PurchasePriceComparisonController {
 
     private final PurchasePriceComparisonService service;
@@ -79,6 +79,7 @@ public class PurchasePriceComparisonController {
 
     /** Bon dostawy przyjęcia PZ sklepu z raportu. */
     @GetMapping("/stores/{documentStoreId}/documents/{documentId}/delivery-note")
+    @PreAuthorize("hasAnyAuthority('REPORT_STORE_ARTICLES:VIEW', 'REPORT_PRICE_OPPORTUNITIES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public ResponseEntity<byte[]> deliveryNote(@PathVariable UUID storeId, @PathVariable UUID documentStoreId,
             @PathVariable UUID documentId, @AuthenticationPrincipal AppUserPrincipal principal) {
         var file = service.deliveryNote(storeId, principal.getId(), documentStoreId, documentId);
@@ -87,6 +88,7 @@ public class PurchasePriceComparisonController {
 
     /** Faktura KSeF przyjęcia PZ sklepu z raportu (PDF). */
     @GetMapping("/stores/{documentStoreId}/documents/{documentId}/invoice")
+    @PreAuthorize("hasAnyAuthority('REPORT_STORE_ARTICLES:VIEW', 'REPORT_PRICE_OPPORTUNITIES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public ResponseEntity<byte[]> invoice(@PathVariable UUID storeId, @PathVariable UUID documentStoreId,
             @PathVariable UUID documentId, @AuthenticationPrincipal AppUserPrincipal principal) {
         var file = service.invoice(storeId, principal.getId(), documentStoreId, documentId);

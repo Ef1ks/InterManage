@@ -37,13 +37,13 @@ import jakarta.validation.Valid;
 @RequestMapping("/api/stores/{storeId}/new-articles")
 public class NewArticleController {
 
-    private static final String VIEW = "hasAuthority('DATA_ENTRY:VIEW') and " + Access.STORE;
+    private static final String VIEW = "hasAuthority('DATA_TOOLS:VIEW') and " + Access.STORE;
 
-    private static final String LIST = "(hasAuthority('DATA_ENTRY:VIEW')"
+    private static final String LIST = "(hasAuthority('DATA_TOOLS:VIEW')"
             + " or hasAuthority('DELI_PRICES:VIEW') and #calculationId != null) and " + Access.STORE;
-    private static final String EDIT_REQUEST = "(hasAuthority('DATA_ENTRY:EDIT')"
+    private static final String EDIT_REQUEST = "(hasAuthority('ARTICLE_CHANGES:VIEW')"
             + " or hasAuthority('DELI_PRICES:EDIT') and #request.calculationId() != null) and " + Access.STORE;
-    private static final String EDIT_ORDER = "(hasAuthority('DATA_ENTRY:EDIT') or hasAuthority('DELI_PRICES:EDIT')"
+    private static final String EDIT_ORDER = "(hasAuthority('ARTICLE_CHANGES:VIEW') or hasAuthority('DELI_PRICES:EDIT')"
             + " and @newArticleService.fromCalculation(#storeId, #id)) and " + Access.STORE;
 
     private final NewArticleService service;

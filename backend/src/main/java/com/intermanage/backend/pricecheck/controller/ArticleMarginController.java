@@ -43,7 +43,7 @@ public class ArticleMarginController {
      * tylko sprzedane w tym okresie (wtedy sprzedana ilość jest z niego).
      */
     @GetMapping("/article-margins")
-    @PreAuthorize("hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('REPORT_LOW_MARGINS:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public ArticleMarginReport lowMargins(@PathVariable UUID storeId,
             @RequestParam(required = false) BigDecimal minGap,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate deliveredFrom,
@@ -56,7 +56,7 @@ public class ArticleMarginController {
 
     /** Oznacza artykuły jako sprawdzone przy podanych cenach; zwraca id wpisów do „Cofnij”. */
     @PostMapping("/article-margins/verifications")
-    @PreAuthorize("hasAuthority('SALES:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAnyAuthority('REPORT_LOW_MARGINS:EDIT', 'REPORT_CURRENT_PROMOTIONS:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
     public List<UUID> verify(@PathVariable UUID storeId, @Valid @RequestBody ArticleMarginVerificationRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return service.verify(storeId, request, principal.getId());
@@ -64,7 +64,7 @@ public class ArticleMarginController {
 
     /** Cofa weryfikacje (znacznik). */
     @PostMapping("/article-margins/verifications/cancel")
-    @PreAuthorize("hasAuthority('SALES:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAnyAuthority('REPORT_LOW_MARGINS:EDIT', 'REPORT_CURRENT_PROMOTIONS:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void cancel(@PathVariable UUID storeId, @Valid @RequestBody ArticleMarginVerificationIdsRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
@@ -73,7 +73,7 @@ public class ArticleMarginController {
 
     /** Przywraca cofnięte weryfikacje. */
     @PostMapping("/article-margins/verifications/restore")
-    @PreAuthorize("hasAuthority('SALES:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAnyAuthority('REPORT_LOW_MARGINS:EDIT', 'REPORT_CURRENT_PROMOTIONS:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void restore(@PathVariable UUID storeId, @Valid @RequestBody ArticleMarginVerificationIdsRequest request) {
         service.restore(storeId, request.ids());
@@ -81,7 +81,7 @@ public class ArticleMarginController {
 
     /** Promocje trwające dziś z marżą na cenie promocyjnej, bez artykułów z gazetki. */
     @GetMapping("/current-promotions")
-    @PreAuthorize("hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('REPORT_CURRENT_PROMOTIONS:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public ArticleMarginReport currentPromotions(@PathVariable UUID storeId) {
         return service.currentPromotions(storeId);
     }

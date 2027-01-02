@@ -202,7 +202,7 @@ export function PromoQuestion({
   proposals: PromoProposal[]
   onDecline: () => void
 }) {
-  const canEdit = useCan('DATA_ENTRY', 'EDIT')
+  const canEdit = useCan('ARTICLE_CHANGES')
   const { create } = usePromotionActions(storeId)
   const doubtful = proposals.filter(({ promotion }) => promotion.warning)
   const safe = proposals.filter(({ promotion }) => !promotion.warning)
@@ -338,7 +338,7 @@ function PromoTile({
   request: PromotionRequest
   proposals: PromoProposal[]
 }) {
-  const canEdit = useCan('DATA_ENTRY', 'EDIT')
+  const canEdit = useCan('ARTICLE_CHANGES')
   const { retry, restore, cancel } = usePromotionActions(storeId)
   const busy = retry.isPending || restore.isPending || cancel.isPending
   const prices = proposals.every(({ promotion }) => isPriceChange(promotion))

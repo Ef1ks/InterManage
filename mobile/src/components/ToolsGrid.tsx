@@ -160,7 +160,7 @@ function useTools(): Tool[] {
       badge: waiting ? { count: waiting, urgent: overdue > 0 } : undefined,
     })
   }
-  if (canSeeArticles && (me.owner || permissions.DATA_ENTRY === 'EDIT')) {
+  if (canSeeArticles && (me.owner || permissions.ARTICLE_CHANGES)) {
     tools.push({
       href: '/plu-card',
       label: 'Karta PLU ze zdjęcia',
@@ -170,7 +170,7 @@ function useTools(): Tool[] {
   if (me.owner || permissions.MEAT_PURCHASES) {
     tools.push({ href: '/meat', label: 'Zakup mięsa', icon: (color, size) => <BeefIcon color={color} size={size} /> })
   }
-  if (me.owner || permissions.DATA_ENTRY) {
+  if (me.owner || permissions.BAKERY_CHECK) {
     tools.push({
       href: '/bakery',
       label: 'Weryfikacja piekarni',

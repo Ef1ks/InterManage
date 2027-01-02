@@ -172,7 +172,7 @@ const recipeUnitOf = (costUnit: string): RecipeUnit => {
 }
 
 function Editor({ store, recipe }: { store: StoreSummary; recipe: Recipe | undefined }) {
-  const canEdit = useCan('BUTCHER_PRODUCTION', 'EDIT')
+  const canEdit = useCan('SMOKEHOUSE_RECIPES', 'EDIT')
   const navigate = useNavigate()
   const { save, remove, restore } = useRecipeMutations(store.id)
   const { link } = useRecipeLinks(store.id)

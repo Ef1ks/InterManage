@@ -7,10 +7,12 @@ import java.util.Set;
  *
  * <p>Zasady uprawnień (patrz docs/zasady-uprawnien.md):
  * <ul>
- * <li>VIEW to praca narzędziem: przeglądanie, wyszukiwanie, podpowiedzi, wydruki i pliki. Odczyt nigdy nie wymaga
+ * <li>VIEW (w aplikacji „Użytkowanie”) to praca narzędziem: przeglądanie, wyszukiwanie, podpowiedzi, wydruki i pliki. Odczyt nigdy nie wymaga
  * EDIT, poza danymi kont i konfiguracją połączeń.</li>
- * <li>EDIT zmienia wspólne dane i ustawienia narzędzia.</li>
- * <li>Narzędzie wymaga tylko swojej kategorii. Dane z innych modułów, których potrzebuje w pracy (np. faktury KSeF przy
+ * <li>EDIT („Zarządzanie”) zmienia wspólne dane i ustawienia narzędzia.</li>
+ * <li>{@code SALES} = dowolny raport, {@code DATA_TOOLS} = dowolne narzędzie danych sklepu: tylko do danych wspólnych
+ * dla wielu ekranów. Adres jednego ekranu wymaga jego modułu.</li>
+ * <li>Narzędzie wymaga tylko swojego modułu. Dane z innych modułów, których potrzebuje w pracy (np. faktury KSeF przy
  * wprowadzaniu danych), dostaje przez swoje uprawnienie.</li>
  * <li>Słowniki ({@link #STORE}) widzi każdy z dostępem do sklepu: kartoteka, dostawcy, nomenklatura, sklepy
  * zaprzyjaźnione, zaokrąglanie cen.</li>
@@ -26,10 +28,11 @@ public final class Access {
 
     /** Kto widzi kartę artykułu (kartoteka, wykres sprzedaży artykułu, dostawy, protokoły, historia cen). */
     public static final String ARTICLE_STATS_AUTHORITIES =
-            "hasAnyAuthority('SALES:VIEW', 'INVENTORY:VIEW', 'DATA_ENTRY:VIEW')";
+            "hasAnyAuthority('SALES:VIEW', 'INVENTORY:VIEW', 'INVENTORY_COUNT:VIEW', 'STOCKTAKE:VIEW', 'DATA_TOOLS:VIEW')";
 
     /** To samo co {@link #ARTICLE_STATS_AUTHORITIES}, do sprawdzenia w kodzie. */
-    public static final Set<String> ARTICLE_STATS_CATEGORIES = Set.of("SALES:VIEW", "INVENTORY:VIEW", "DATA_ENTRY:VIEW");
+    public static final Set<String> ARTICLE_STATS_CATEGORIES = Set.of("SALES:VIEW", "INVENTORY:VIEW", "INVENTORY_COUNT:VIEW",
+            "STOCKTAKE:VIEW", "DATA_TOOLS:VIEW");
 
     /** Karta artykułu w sklepie. */
     public static final String ARTICLE_STATS = ARTICLE_STATS_AUTHORITIES + " and " + STORE;

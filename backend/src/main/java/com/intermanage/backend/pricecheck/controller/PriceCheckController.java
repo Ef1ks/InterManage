@@ -49,14 +49,14 @@ import jakarta.validation.Valid;
 public class PriceCheckController {
 
     private static final String VIEW =
-            "hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)";
+            "hasAuthority('REPORT_BASE_PURCHASES:VIEW') and @storeAccess.canAccess(authentication, #storeId)";
     private static final String EDIT =
-            "hasAuthority('SALES:EDIT') and @storeAccess.canAccess(authentication, #storeId)";
+            "hasAuthority('REPORT_BASE_PURCHASES:EDIT') and @storeAccess.canAccess(authentication, #storeId)";
     /** Lista cadencier jest kartą w Imporcie danych, więc odczytuje ją i wgrywa też uprawnienie importów. */
     private static final String CADENCIER_VIEW =
-            "(hasAuthority('SALES:VIEW') or hasAuthority('IMPORTS:VIEW')) and @storeAccess.canAccess(authentication, #storeId)";
+            "(hasAuthority('REPORT_BASE_PURCHASES:VIEW') or hasAuthority('IMPORTS:VIEW')) and @storeAccess.canAccess(authentication, #storeId)";
     private static final String CADENCIER_EDIT =
-            "(hasAuthority('SALES:EDIT') or hasAuthority('IMPORTS:EDIT')) and @storeAccess.canAccess(authentication, #storeId)";
+            "(hasAuthority('REPORT_BASE_PURCHASES:EDIT') or hasAuthority('IMPORTS:EDIT')) and @storeAccess.canAccess(authentication, #storeId)";
 
     private final PriceCheckService priceCheckService;
     private final CadencierService cadencierService;
@@ -136,7 +136,7 @@ public class PriceCheckController {
 
     /** Własne kategorie raportu (rejony nomenklatury), w kolejności dodania. */
     @GetMapping("/categories")
-    @PreAuthorize(VIEW)
+    @PreAuthorize("hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public List<PriceCheckCategoryResponse> categories(@PathVariable UUID storeId) {
         return categoryService.list(storeId);
     }
@@ -198,14 +198,14 @@ public class PriceCheckController {
 
     /** Cofnięcie zmiany statusu (znacznik), także w raporcie przepłaconych artykułów. */
     @DeleteMapping("/reviews/{reviewId}")
-    @PreAuthorize(EDIT)
+    @PreAuthorize("hasAnyAuthority('REPORT_BASE_PURCHASES:EDIT', 'REPORT_OVERPAYMENTS:EDIT', 'REPORT_RECEIPTS:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
     public List<PriceCheckReviewResponse> removeReview(@PathVariable UUID storeId, @PathVariable UUID reviewId,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return priceCheckService.removeReview(storeId, reviewId, principal.getId());
     }
 
     @PostMapping("/reviews/{reviewId}/restore")
-    @PreAuthorize(EDIT)
+    @PreAuthorize("hasAnyAuthority('REPORT_BASE_PURCHASES:EDIT', 'REPORT_OVERPAYMENTS:EDIT', 'REPORT_RECEIPTS:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
     public List<PriceCheckReviewResponse> restoreReview(@PathVariable UUID storeId, @PathVariable UUID reviewId) {
         return priceCheckService.restoreReview(storeId, reviewId);
     }

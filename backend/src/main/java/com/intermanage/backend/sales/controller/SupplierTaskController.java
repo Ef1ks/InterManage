@@ -20,7 +20,7 @@ import com.intermanage.backend.sales.service.SupplierTaskService;
 import jakarta.validation.Valid;
 
 /**
- * Pliki zakupów dostawców z listy zadań. Przygotowanie niczego nie zapisuje; odpowiedzi zapamiętuje {@code SALES:EDIT},
+ * Pliki zakupów dostawców z listy zadań. Przygotowanie niczego nie zapisuje; odpowiedzi zapamiętuje {@code REPORT_SUPPLIER_TURNOVER:EDIT},
  * bo są wspólne dla sklepów.
  */
 @RestController
@@ -36,14 +36,14 @@ public class SupplierTaskController {
     }
 
     @PostMapping("/files")
-    @PreAuthorize("hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('REPORT_SUPPLIER_TURNOVER:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public SupplierTaskFilesResult files(@PathVariable UUID storeId,
             @Valid @RequestBody SupplierTaskFilesRequest request) {
         return files.files(storeId, request.year(), request.month(), request.answers());
     }
 
     @PostMapping("/answers")
-    @PreAuthorize("hasAuthority('SALES:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('REPORT_SUPPLIER_TURNOVER:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
     public void saveAnswers(@PathVariable UUID storeId, @Valid @RequestBody SupplierTaskAnswersRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         tasks.saveAnswers(request.answers(), principal.getId());

@@ -102,6 +102,9 @@ public class DataEntryController {
 
     private static final String VIEW =
             "hasAuthority('DATA_ENTRY:VIEW') and @storeAccess.canAccess(authentication, #storeId)";
+    /** Podpowiedzi, makra i pliki dla programu sklepu, wspólne dla wszystkich narzędzi danych. */
+    private static final String SHARED =
+            "hasAuthority('DATA_TOOLS:VIEW') and @storeAccess.canAccess(authentication, #storeId)";
     private static final String EDIT =
             "hasAuthority('DATA_ENTRY:EDIT') and @storeAccess.canAccess(authentication, #storeId)";
 
@@ -147,7 +150,7 @@ public class DataEntryController {
             "hasAnyAuthority('DATA_ENTRY:VIEW', 'MEAT_PURCHASES:VIEW', 'DELIVERY_INTAKE:VIEW')"
             + " and @storeAccess.canAccess(authentication, #storeId)";
     /** Lista towarów i propozycje przypięcia: też Przyjęcie dostaw (wybór artykułu pozycji bez EAN-u w podglądzie). */
-    private static final String LOOKUP = "hasAnyAuthority('DATA_ENTRY:VIEW', 'DELIVERY_INTAKE:VIEW')"
+    private static final String LOOKUP = "hasAnyAuthority('DATA_TOOLS:VIEW', 'DELIVERY_INTAKE:VIEW')"
             + " and @storeAccess.canAccess(authentication, #storeId)";
 
     /**
@@ -335,7 +338,7 @@ public class DataEntryController {
 
     /** Artykuły z kartoteki dla wpisanych EAN-ów albo ITM8 ({@code ?ean=…&ean=…}). */
     @GetMapping("/products")
-    @PreAuthorize(VIEW)
+    @PreAuthorize(SHARED)
     public List<CatalogProduct> products(@PathVariable UUID storeId, @RequestParam List<String> ean) {
         return service.lookup(storeId, ean, true);
     }
@@ -370,7 +373,7 @@ public class DataEntryController {
 
     /** Przypina kod pozycji dostawcy do artykułu: kolejne faktury tego dostawcy wczytują go od razu. */
     @PostMapping("/links")
-    @PreAuthorize(VIEW)
+    @PreAuthorize(SHARED)
     public ProductLink link(@PathVariable UUID storeId, @Valid @RequestBody ProductLinkRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return linkService.link(storeId, request, principal.getId());
@@ -378,7 +381,7 @@ public class DataEntryController {
 
     /** Odpięcie (znacznik). */
     @DeleteMapping("/links/{linkId}")
-    @PreAuthorize(VIEW)
+    @PreAuthorize(SHARED)
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void unlink(@PathVariable UUID storeId, @PathVariable UUID linkId,
             @AuthenticationPrincipal AppUserPrincipal principal) {
@@ -386,7 +389,7 @@ public class DataEntryController {
     }
 
     @GetMapping("/nomenclatures")
-    @PreAuthorize(VIEW)
+    @PreAuthorize(SHARED)
     public List<NomenclatureItem> nomenclatures(@PathVariable UUID storeId) {
         return service.nomenclature(storeId);
     }
@@ -440,7 +443,7 @@ public class DataEntryController {
 
     /** Plik nowych i zmienionych artykułów (CADBEZP, .xls) dla programu sklepu, zapisywany razem z plikiem XML. */
     @PostMapping("/export/product-file")
-    @PreAuthorize(VIEW)
+    @PreAuthorize(SHARED)
     public ResponseEntity<byte[]> exportProductFile(@PathVariable UUID storeId,
             @Valid @RequestBody ProductFileRequest request) {
         DataEntryService.ExportFile file = productFileService.file(storeId, request);
@@ -456,7 +459,7 @@ public class DataEntryController {
      * raport kartoteki.
      */
     @PostMapping("/product-drafts")
-    @PreAuthorize(VIEW)
+    @PreAuthorize(SHARED)
     public ProductDraftResult confirmProductFile(@PathVariable UUID storeId,
             @Valid @RequestBody ProductDraftRequest request, @AuthenticationPrincipal AppUserPrincipal principal) {
         return productFileService.confirm(storeId, request, principal.getId());
@@ -471,7 +474,7 @@ public class DataEntryController {
 
     /** „Cofnij” potwierdzenia pliku CADBEZP. */
     @PostMapping("/product-drafts/undo")
-    @PreAuthorize(VIEW)
+    @PreAuthorize(SHARED)
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void undoProductDrafts(@PathVariable UUID storeId, @Valid @RequestBody ProductDraftUndoRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
@@ -483,7 +486,7 @@ public class DataEntryController {
      * historii. W nagłówku kod dostawcy do komunikatu.
      */
     @PostMapping("/export/price-control")
-    @PreAuthorize(VIEW)
+    @PreAuthorize(SHARED)
     public ResponseEntity<byte[]> exportPriceControl(@PathVariable UUID storeId,
             @Valid @RequestBody PriceControlRequest request, @AuthenticationPrincipal AppUserPrincipal principal) {
         return priceControlFile(priceControlService.generate(storeId, request, principal.getId(),
@@ -492,62 +495,62 @@ public class DataEntryController {
 
     /** Niewgrane pliki CTRLPRIX sklepu (wszystkie) i ostatnie wgrane. */
     @GetMapping("/price-control-files")
-    @PreAuthorize(VIEW)
+    @PreAuthorize(SHARED)
     public PriceControlFiles priceControlFiles(@PathVariable UUID storeId) {
         return priceControlService.history(storeId);
     }
 
     /** Liczba niewgranych zmian cen do licznika w menu. */
     @GetMapping("/price-control-files/pending-count")
-    @PreAuthorize(VIEW)
+    @PreAuthorize(SHARED)
     public Map<String, Long> priceControlPendingCount(@PathVariable UUID storeId) {
         return Map.of("count", priceControlService.pendingCount(storeId));
     }
 
     /** Pliki widziane w folderze z końcówką .TraiteN: program sklepu je wczytał. */
     @PostMapping("/price-control-files/seen")
-    @PreAuthorize(VIEW)
+    @PreAuthorize(SHARED)
     public PriceControlFiles priceControlSeen(@PathVariable UUID storeId,
             @Valid @RequestBody PriceControlSeenRequest request, @AuthenticationPrincipal AppUserPrincipal principal) {
         return priceControlService.seen(storeId, request, principal.getId());
     }
 
     @PutMapping("/price-control-files/{id}/loaded")
-    @PreAuthorize(VIEW)
+    @PreAuthorize(SHARED)
     public PriceControlFiles priceControlMarkLoaded(@PathVariable UUID storeId, @PathVariable UUID id,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return priceControlService.markLoaded(storeId, id, principal.getId());
     }
 
     @DeleteMapping("/price-control-files/{id}/loaded")
-    @PreAuthorize(VIEW)
+    @PreAuthorize(SHARED)
     public PriceControlFiles priceControlUnmarkLoaded(@PathVariable UUID storeId, @PathVariable UUID id) {
         return priceControlService.unmarkLoaded(storeId, id);
     }
 
     @DeleteMapping("/price-control-files/{id}")
-    @PreAuthorize(VIEW)
+    @PreAuthorize(SHARED)
     public PriceControlFiles priceControlDelete(@PathVariable UUID storeId, @PathVariable UUID id,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return priceControlService.delete(storeId, id, principal.getId());
     }
 
     @PostMapping("/price-control-files/{id}/restore")
-    @PreAuthorize(VIEW)
+    @PreAuthorize(SHARED)
     public PriceControlFiles priceControlRestore(@PathVariable UUID storeId, @PathVariable UUID id) {
         return priceControlService.restore(storeId, id);
     }
 
     /** Plik CTRLPRIX z historii, z tą samą nazwą i treścią. */
     @GetMapping("/price-control-files/{id}/file")
-    @PreAuthorize(VIEW)
+    @PreAuthorize(SHARED)
     public ResponseEntity<byte[]> priceControlFile(@PathVariable UUID storeId, @PathVariable UUID id) {
         return priceControlFile(priceControlService.file(storeId, id));
     }
 
     /** Ponowny zapis zmiany cen: ta sama treść pod nazwą z bieżącą godziną (program sklepu pomija znane nazwy). */
     @PostMapping("/price-control-files/{id}/resave")
-    @PreAuthorize(VIEW)
+    @PreAuthorize(SHARED)
     public ResponseEntity<byte[]> priceControlResave(@PathVariable UUID storeId, @PathVariable UUID id) {
         return priceControlFile(priceControlService.resave(storeId, id));
     }
@@ -641,7 +644,7 @@ public class DataEntryController {
 
     /** Plik PROTO1-PROTO6 protokołu z artykułów tabeli; zapisuje go przeglądarka w folderze plików PROTO. */
     @PostMapping("/protocols/{kind}")
-    @PreAuthorize(VIEW)
+    @PreAuthorize(SHARED)
     public ResponseEntity<byte[]> protocol(@PathVariable UUID storeId, @PathVariable ProtocolKind kind,
             @Valid @RequestBody ProtocolRequest request, @AuthenticationPrincipal AppUserPrincipal principal) {
         ProtocolKind.requireNotTransfer(kind);
@@ -656,7 +659,7 @@ public class DataEntryController {
 
     /** Plik etykiet cenowych ETIQUETTE z artykułów tabeli; zapisuje go przeglądarka w folderze plików PROTO. */
     @PostMapping("/export/labels")
-    @PreAuthorize(VIEW)
+    @PreAuthorize(SHARED)
     public ResponseEntity<byte[]> labels(@PathVariable UUID storeId, @Valid @RequestBody LabelRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         DataEntryProtocolService.ProtocolFile file = protocolService.labels(request, principal.getUsername());
@@ -669,7 +672,7 @@ public class DataEntryController {
 
     /** Plik zamówienia COMMANDE z artykułów tabeli; zapisuje go przeglądarka w folderze plików PROTO. */
     @PostMapping("/export/order")
-    @PreAuthorize(VIEW)
+    @PreAuthorize(SHARED)
     public ResponseEntity<byte[]> order(@PathVariable UUID storeId, @Valid @RequestBody OrderFileRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         DataEntryProtocolService.ProtocolFile file = protocolService.order(request, principal.getUsername());
