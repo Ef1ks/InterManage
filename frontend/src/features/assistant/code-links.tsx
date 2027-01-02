@@ -198,7 +198,7 @@ export function CodeTiles({ storeId, proposals }: { storeId: string; proposals: 
 
 /** Kilka nieudanych kodów (np. przerwane makro) jeszcze raz, jednym makrem. */
 function RetryAllCodes({ storeId, links }: { storeId: string; links: ProductCodeLink[] }) {
-  const canEdit = useCan('DATA_ENTRY', 'EDIT')
+  const canEdit = useCan('ARTICLE_CHANGES')
   const { retryAll } = useCodeLinkActions(storeId)
   const failed = links.filter((link) => link.status === 'FAILED')
   if (!canEdit || failed.length < 2) return null
@@ -222,7 +222,7 @@ function LinkedCode({
   proposals: CodeProposal[]
   link: ProductCodeLink
 }) {
-  const canEdit = useCan('DATA_ENTRY', 'EDIT')
+  const canEdit = useCan('ARTICLE_CHANGES')
   const actions = useCodeLinkActions(storeId)
   const own = proposals.find((proposal) => proposal.itm8 === link.itm8)
   return (
@@ -252,7 +252,7 @@ export function CodeQuestion({
   onDecline: () => void
 }) {
   const groups = byCode(proposals)
-  const canEdit = useCan('DATA_ENTRY', 'EDIT')
+  const canEdit = useCan('ARTICLE_CHANGES')
   const actions = useCodeLinkActions(storeId)
   const [chosen, setChosen] = useState<Record<string, string>>({})
   const pick = (group: CodeGroup) =>
@@ -370,7 +370,7 @@ export function CodeRemovalQuestion({
   proposals: CodeProposal[]
   onDecline: () => void
 }) {
-  const canEdit = useCan('DATA_ENTRY', 'EDIT')
+  const canEdit = useCan('ARTICLE_CHANGES')
   const { create } = useCodeLinkActions(storeId)
   const many = proposals.length > 1
   return (
@@ -619,7 +619,7 @@ export function CodeLinksDialog({
   onOpenChange: (open: boolean) => void
 }) {
   const links = useCodeLinks(storeId, open)
-  const canEdit = useCan('DATA_ENTRY', 'EDIT')
+  const canEdit = useCan('ARTICLE_CHANGES')
   const actions = useCodeLinkActions(storeId)
 
   return (

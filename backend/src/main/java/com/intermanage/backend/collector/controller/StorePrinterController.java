@@ -20,10 +20,10 @@ import com.intermanage.backend.collector.dto.StorePrinterRequest;
 import com.intermanage.backend.collector.dto.StorePrinterResponse;
 import com.intermanage.backend.collector.service.StorePrinterService;
 
-/** Drukarki Bluetooth sklepu dla kolektorów (Kolektory, Urządzenia), jak same kolektory {@code INVENTORY:EDIT}. */
+/** Drukarki Bluetooth sklepu dla kolektorów (Kolektory, Urządzenia), jak same kolektory {@code COLLECTOR_DEVICES:VIEW}. */
 @RestController
 @RequestMapping("/api/stores/{storeId}/printers")
-@PreAuthorize("hasAuthority('INVENTORY:EDIT') and " + Access.STORE)
+@PreAuthorize("hasAuthority('COLLECTOR_DEVICES:VIEW') and " + Access.STORE)
 public class StorePrinterController {
 
     private final StorePrinterService service;

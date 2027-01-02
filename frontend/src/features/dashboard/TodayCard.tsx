@@ -23,7 +23,7 @@ const shortDay = new Intl.DateTimeFormat('pl-PL', { weekday: 'short', day: 'nume
  */
 export function TodayCard({ storeId }: { storeId: string }) {
   const { data } = useTodayPanel(storeId)
-  const canOpen = hasPermission(useCurrentUser(), 'SALES')
+  const canOpen = hasPermission(useCurrentUser(), 'REPORT_TODAY_SALES')
   if (!data?.expected) return null
   return (
     <Card>

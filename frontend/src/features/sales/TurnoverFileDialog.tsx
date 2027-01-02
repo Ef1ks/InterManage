@@ -14,7 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { useCan, useMe } from '@/features/auth/api'
+import { useCanAny, useMe } from '@/features/auth/api'
 import { formatMoney } from '@/features/documents/format'
 import { useFillTurnoverFile, useTurnoverCategoryActions, useTurnoverRuleActions } from '@/features/sales/api'
 import { ApiError, saveBlob } from '@/lib/api'
@@ -74,8 +74,8 @@ export function TurnoverFileDialog({ storeId }: { storeId: string }) {
   const fill = useFillTurnoverFile(storeId)
   const { fromTemplate } = useTurnoverCategoryActions()
   const rules = useTurnoverRuleActions(storeId)
-  // Odpowiedzi są wspólne dla sklepów, więc zapamiętuje je tylko SALES:EDIT; inni wybierają dla tego pliku.
-  const canRemember = useCan('SALES', 'EDIT')
+  // Odpowiedzi są wspólne dla sklepów, więc zapamiętuje je tylko Zarządzanie raportem; inni wybierają dla tego pliku.
+  const canRemember = useCanAny(['REPORT_SUPPLIER_TURNOVER', 'REPORT_LOYALTY'], 'EDIT')
   const portalInput = useRef<HTMLInputElement>(null)
   const { data: me } = useMe()
   const navigate = useNavigate()

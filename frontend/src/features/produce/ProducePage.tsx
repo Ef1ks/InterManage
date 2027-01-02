@@ -432,7 +432,7 @@ function LineRow({
 }) {
   const [expanded, setExpanded] = useState(false)
   const [linking, setLinking] = useState(false)
-  const canLink = useCan('DATA_ENTRY', 'EDIT')
+  const canLink = useCan('PRODUCE_PRICES', 'EDIT')
   const saleMargin = margin(line.salePrice, line)
   const suggestedMargin = margin(line.suggestedPrice, line)
   const priced = line.stores.filter((item) => item.salePrice != null)

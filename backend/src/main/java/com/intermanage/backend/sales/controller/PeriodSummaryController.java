@@ -38,9 +38,9 @@ import jakarta.validation.Valid;
 public class PeriodSummaryController {
 
     private static final String VIEW =
-            "hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)";
+            "hasAuthority('REPORT_PERIOD_SUMMARY:VIEW') and @storeAccess.canAccess(authentication, #storeId)";
     private static final String EDIT =
-            "hasAuthority('SALES:EDIT') and @storeAccess.canAccess(authentication, #storeId)";
+            "hasAuthority('REPORT_PERIOD_SUMMARY:EDIT') and @storeAccess.canAccess(authentication, #storeId)";
 
     private final PeriodSummaryService summaryService;
 
@@ -82,7 +82,7 @@ public class PeriodSummaryController {
     }
 
     @GetMapping("/region-budgets")
-    @PreAuthorize(VIEW)
+    @PreAuthorize("hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public List<RegionBudgetResponse> budgets(@PathVariable UUID storeId) {
         return summaryService.budgets(storeId);
     }

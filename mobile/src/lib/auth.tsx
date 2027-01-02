@@ -7,6 +7,12 @@ import type { Me, MobileLogin, StoreSummary, TwoFactorChallenge } from './types'
 
 const STORE_KEY = 'intermanage.store'
 
+/** Moduły, z którymi otwiera się kartę artykułu. */
+const ARTICLE_MODULES = ['INVENTORY', 'INVENTORY_COUNT', 'STOCKTAKE', 'SALES', 'DATA_TOOLS']
+
+/** Raporty dostępne w telefonie. */
+const PHONE_REPORTS = ['REPORT_COMPARISON', 'REPORT_PERIOD_SUMMARY', 'REPORT_COUNTER', 'REPORT_STOCK_GAPS']
+
 type AuthState = {
   /** `undefined` = jeszcze sprawdzamy zapamiętaną sesję. */
   me: Me | null | undefined
@@ -21,7 +27,7 @@ type AuthState = {
   selectStore: (storeId: string) => void
   /** Karta artykułu jak w API (`Access.ARTICLE_STATS`): Magazyn, raporty sprzedaży albo wprowadzanie danych. */
   canSeeArticles: boolean
-  /** Raporty sprzedaży w wybranym sklepie (`SALES:VIEW`). */
+  /** Którykolwiek raport dostępny w telefonie w wybranym sklepie. */
   canSeeReports: boolean
   /** Sklepy konta z uprawnieniem Wyniki sklepów (`STORE_RESULTS`), w kolejności listy sklepów. */
   resultStores: StoreSummary[]
@@ -140,8 +146,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       resendTwoFactor,
       logout,
       selectStore,
-      canSeeArticles: !!me && (me.owner || !!permissions.INVENTORY || !!permissions.SALES || !!permissions.DATA_ENTRY),
-      canSeeReports: !!me && (me.owner || !!permissions.SALES),
+      // SALES i DATA_TOOLS serwer wylicza sam: dostęp do któregokolwiek raportu i narzędzia danych.
+      canSeeArticles: !!me && (me.owner || ARTICLE_MODULES.some((module) => !!permissions[module])),
+      canSeeReports: !!me && (me.owner || PHONE_REPORTS.some((module) => !!permissions[module])),
       resultStores: me ? stores.filter((item) => me.owner || !!me.storePermissions?.[item.id]?.STORE_RESULTS) : [],
     }
   }, [me, storeId, login, verifyTwoFactor, resendTwoFactor, logout, selectStore])

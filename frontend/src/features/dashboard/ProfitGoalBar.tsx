@@ -17,7 +17,7 @@ const money = (value: number) => `${whole.format(value)} zł`
  * sklep jest przed planem albo ile brakuje do planu.
  */
 export function ProfitGoalBar({ storeId, lastSaleDate }: { storeId: string; lastSaleDate: string }) {
-  const canSetGoal = canInStore(useCurrentUser(), storeId, 'SALES', 'EDIT')
+  const canSetGoal = canInStore(useCurrentUser(), storeId, 'REPORT_PERIOD_SUMMARY', 'EDIT')
   const progress = useProfitTargetProgress(storeId, lastSaleDate)
   const data = progress.data
   if (!data) return null

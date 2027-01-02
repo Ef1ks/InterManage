@@ -21,7 +21,7 @@ import com.intermanage.backend.dataentry.service.PriceRoundingService;
 import jakarta.validation.Valid;
 
 /**
- * Przedziały zaokrąglania cen sugerowanych: ustawia je osoba z {@code SALES:EDIT} (Ustawienia sklepu, obok marży
+ * Przedziały zaokrąglania cen sugerowanych: ustawia je osoba z {@code REPORT_RECEIPTS:EDIT} (Ustawienia sklepu, obok marży
  * wymaganej), a czyta też wprowadzanie danych.
  */
 @RestController
@@ -29,7 +29,7 @@ import jakarta.validation.Valid;
 public class PriceRoundingController {
 
     private static final String EDIT =
-            "hasAuthority('SALES:EDIT') and @storeAccess.canAccess(authentication, #storeId)";
+            "hasAuthority('REPORT_RECEIPTS:EDIT') and @storeAccess.canAccess(authentication, #storeId)";
 
     private final PriceRoundingService service;
 

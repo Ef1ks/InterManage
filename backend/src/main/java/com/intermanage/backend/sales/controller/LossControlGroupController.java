@@ -32,7 +32,7 @@ import jakarta.validation.Valid;
 public class LossControlGroupController {
 
     private static final String CAN_EDIT =
-            "hasAuthority('SALES:EDIT') and @storeAccess.canAccess(authentication, #storeId)";
+            "hasAuthority('REPORT_PROTOCOLS:EDIT') and @storeAccess.canAccess(authentication, #storeId)";
 
     private final LossControlGroupService service;
 
@@ -41,14 +41,14 @@ public class LossControlGroupController {
     }
 
     @GetMapping
-    @PreAuthorize("hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('REPORT_PROTOCOLS:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public List<LossControlGroupResponse> list(@PathVariable UUID storeId) {
         return service.list(storeId);
     }
 
     /** Gratisy za pokrycie strat podpiętych dostawców z miesiącem rozliczenia w miesiącach okresu raportu. */
     @GetMapping("/settlements")
-    @PreAuthorize("hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('REPORT_PROTOCOLS:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public LossControlSettlements settlements(@PathVariable UUID storeId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {

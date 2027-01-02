@@ -43,7 +43,7 @@ public class SupplierController {
     private static final String STORE = " and @storeAccess.canAccess(authentication, #storeId)";
     private static final String EDIT = "hasAuthority('SUPPLIERS:EDIT')" + STORE;
     /** Zakładanie dostawcy w Mercalys idzie z wprowadzania danych, gdy sprzedawcy z faktury nie ma na liście. */
-    private static final String MERCALYS = "hasAnyAuthority('SUPPLIERS:EDIT', 'DATA_ENTRY:VIEW')" + STORE;
+    private static final String MERCALYS = "hasAnyAuthority('SUPPLIERS:EDIT', 'DATA_TOOLS:VIEW')" + STORE;
 
     private final SupplierDirectoryService directory;
 

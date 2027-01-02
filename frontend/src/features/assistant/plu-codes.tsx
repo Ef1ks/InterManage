@@ -189,7 +189,7 @@ export function PluQuestion({
   proposals: PluProposal[]
   onDecline: () => void
 }) {
-  const canEdit = useCan('DATA_ENTRY', 'EDIT')
+  const canEdit = useCan('ARTICLE_CHANGES')
   const { create } = usePluCodeActions(storeId)
   const many = proposals.length > 1
   const freeCode = proposals.some((proposal) => !proposal.scaleEan)
@@ -323,7 +323,7 @@ export function LabelsQuestion({
 }
 
 function PluTile({ storeId, proposal, request }: { storeId: string; proposal: PluProposal; request: PluCode }) {
-  const canEdit = useCan('DATA_ENTRY', 'EDIT')
+  const canEdit = useCan('ARTICLE_CHANGES')
   const actions = usePluCodeActions(storeId)
   return (
     <section aria-label={`Kod PLU: ${proposal.name ?? proposal.itm8}`} className={TILE}>
@@ -337,7 +337,7 @@ function PluTile({ storeId, proposal, request }: { storeId: string; proposal: Pl
 
 /** Przy kilku artykułach: ponowienie wszystkich nieudanych jednym makrem i wszystkie cenówki w jednym pliku. */
 function PluGroupActions({ storeId, requests }: { storeId: string; requests: PluCode[] }) {
-  const canEdit = useCan('DATA_ENTRY', 'EDIT')
+  const canEdit = useCan('ARTICLE_CHANGES')
   const { retry } = usePluCodeActions(storeId)
   const labels = useCreateLabels(storeId)
   const failed = requests.filter((request) => request.status === 'FAILED')

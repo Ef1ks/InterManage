@@ -37,7 +37,7 @@ import jakarta.validation.Valid;
  */
 @RestController
 @RequestMapping("/api/stores/{storeId}/supplier-returns")
-@PreAuthorize("hasAuthority('DATA_ENTRY:VIEW') and " + Access.STORE)
+@PreAuthorize("hasAuthority('SUPPLIER_RETURNS:VIEW') and " + Access.STORE)
 public class SupplierReturnController {
 
     private static final MediaType XLSX = MediaType.parseMediaType(
@@ -61,6 +61,8 @@ public class SupplierReturnController {
     }
 
     @PostMapping("/from-collector")
+    @PreAuthorize("hasAnyAuthority('SUPPLIER_RETURNS:VIEW', 'COLLECTOR_LISTS:VIEW', 'DATA_ENTRY:VIEW', 'PROTOCOL_ENTRY:VIEW') and "
+            + Access.STORE)
     @ResponseStatus(HttpStatus.CREATED)
     public SupplierReturnDtos.Details fromCollector(@PathVariable UUID storeId,
             @Valid @RequestBody SupplierReturnDtos.FromCollectorRequest request,
@@ -69,6 +71,8 @@ public class SupplierReturnController {
     }
 
     @PostMapping("/from-protocols")
+    @PreAuthorize("hasAnyAuthority('SUPPLIER_RETURNS:VIEW', 'COLLECTOR_LISTS:VIEW', 'DATA_ENTRY:VIEW', 'PROTOCOL_ENTRY:VIEW') and "
+            + Access.STORE)
     @ResponseStatus(HttpStatus.CREATED)
     public SupplierReturnDtos.Details fromProtocols(@PathVariable UUID storeId,
             @Valid @RequestBody SupplierReturnDtos.FromProtocolsRequest request,

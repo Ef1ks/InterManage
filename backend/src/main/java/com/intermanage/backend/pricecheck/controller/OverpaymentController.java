@@ -46,7 +46,7 @@ public class OverpaymentController {
      * dni przed przyjęciem.
      */
     @GetMapping
-    @PreAuthorize("hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('REPORT_OVERPAYMENTS:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public OverpaymentReport report(@PathVariable UUID storeId,
             @RequestParam(defaultValue = "" + OverpaymentService.HISTORY_DAYS) int maxReferenceDays) {
         return overpaymentService.report(storeId, maxReferenceDays);
@@ -54,7 +54,7 @@ public class OverpaymentController {
 
     /** Zastępuje listę dostawców pomijanych w raporcie; zwraca raport po zmianie. */
     @PutMapping("/excluded-suppliers")
-    @PreAuthorize("hasAuthority('SALES:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('REPORT_OVERPAYMENTS:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
     public OverpaymentReport excludedSuppliers(@PathVariable UUID storeId,
             @Valid @RequestBody DeliveryReportExcludedSuppliersRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
@@ -63,7 +63,7 @@ public class OverpaymentController {
 
     /** Nowy status wyjaśniania przyjęcia; zwraca historię zmian od najnowszej. */
     @PostMapping("/documents/{documentId}/reviews")
-    @PreAuthorize("hasAuthority('SALES:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('REPORT_OVERPAYMENTS:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
     public List<PriceCheckReviewResponse> review(@PathVariable UUID storeId, @PathVariable UUID documentId,
             @Valid @RequestBody PriceCheckReviewRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {

@@ -67,7 +67,7 @@ export function InventoryDifferences({
   files: CollectorFile[]
 }) {
   const inventoryId = inventory.id
-  const canEdit = useCan('INVENTORY', 'EDIT') && !inventory.closedAt
+  const canEdit = useCan('INVENTORY_COUNT', 'EDIT') && !inventory.closedAt
   const [params, setParams] = useSearchParams()
   const filters = readFilters(params)
   const search = useSearchParamText('szukaj')

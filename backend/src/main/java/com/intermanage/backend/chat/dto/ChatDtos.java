@@ -88,8 +88,16 @@ public final class ChatDtos {
             boolean canFinish, boolean canReopen) {
     }
 
-    /** Jedna sprawa; {@code doneBy} puste = załatwiona, ale nie wiadomo przez kogo. */
-    public record NoticeItem(UUID id, String label, String detail, String url, Instant doneAt, String doneBy) {
+    /**
+     * Jedna sprawa; {@code doneBy} puste = załatwiona, ale nie wiadomo przez kogo. {@code progress}: ponowienie już
+     * czeka albo działa, {@code retry}: przycisk ponowienia (puste = nie da się stąd).
+     */
+    public record NoticeItem(UUID id, String label, String detail, String url, Instant doneAt, String doneBy,
+            String progress, NoticeRetry retry) {
+    }
+
+    /** {@code path}: {@code POST /api/stores/{storeId}/<path>}, {@code confirm}: o co zapytać przed wysłaniem. */
+    public record NoticeRetry(String path, String label, String confirm) {
     }
 
     public record NoticeRequest(boolean done) {

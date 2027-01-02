@@ -42,7 +42,7 @@ const time = (value: string) =>
  * przebieg staje i pokazuje je tutaj.
  */
 export function FullDeliveryDialog({ storeId, delivery, open, onOpenChange }: Props) {
-  const canRun = useCan('DATA_ENTRY', 'EDIT')
+  const canRun = useCan('BASE_DELIVERY', 'EDIT')
   const { data: computers = [] } = useAgentComputers(storeId, open && canRun)
   const run = useBaseDeliveryRun(storeId, open ? (delivery?.id ?? null) : null)
   const start = useStartBaseDeliveryRun(storeId, delivery?.id ?? '')

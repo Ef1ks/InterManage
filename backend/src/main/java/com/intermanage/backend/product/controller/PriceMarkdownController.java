@@ -48,13 +48,13 @@ public class PriceMarkdownController {
     private static final String EDIT =
             "hasAuthority('INVENTORY:EDIT') and @storeAccess.canAccess(authentication, #storeId)";
     /**
-     * Lista cenówek i jej plik: też ustawianie promocji ({@code DATA_ENTRY:VIEW}), bo każdy artykuł z jego makra trafia
+     * Lista cenówek i jej plik: też ustawianie promocji ({@code DATA_TOOLS:VIEW}), bo każdy artykuł z jego makra trafia
      * na listę, a cenówki drukuje osoba, która ustawiła promocje.
      */
     private static final String LABELS =
-            "(hasAuthority('INVENTORY:EDIT') or hasAuthority('DATA_ENTRY:VIEW')) and @storeAccess.canAccess(authentication, #storeId)";
+            "(hasAuthority('INVENTORY:EDIT') or hasAuthority('DATA_TOOLS:VIEW')) and @storeAccess.canAccess(authentication, #storeId)";
     private static final String LIST =
-            "(hasAuthority('INVENTORY:VIEW') or hasAuthority('DATA_ENTRY:VIEW')) and @storeAccess.canAccess(authentication, #storeId)";
+            "(hasAuthority('INVENTORY:VIEW') or hasAuthority('DATA_TOOLS:VIEW')) and @storeAccess.canAccess(authentication, #storeId)";
 
     private final PriceMarkdownService markdowns;
 

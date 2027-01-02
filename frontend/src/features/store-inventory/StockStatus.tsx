@@ -24,7 +24,7 @@ import { useFreezeStocks } from './api'
 /** Z jakiego raportu są stany w porównaniu i czy jeszcze się zmienią; do tego listy, których brakuje w różnicach. */
 export function StockStatus({ storeId, details }: { storeId: string; details: InventoryDetails }) {
   const { inventory, stockReportAt, files } = details
-  const canEdit = useCan('INVENTORY', 'EDIT')
+  const canEdit = useCan('INVENTORY_COUNT', 'EDIT')
   const freeze = useFreezeStocks(storeId, inventory.id)
   const [asking, setAsking] = useState(false)
   const waiting = files.filter((file) => file.status === 'WAITING').length

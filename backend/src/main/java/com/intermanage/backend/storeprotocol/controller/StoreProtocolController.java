@@ -23,7 +23,7 @@ import jakarta.validation.Valid;
  */
 @RestController
 @RequestMapping("/api/stores/{storeId}/store-protocols")
-@PreAuthorize("hasAuthority('DATA_ENTRY:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+@PreAuthorize("hasAnyAuthority('DATA_ENTRY:VIEW', 'PROTOCOL_ENTRY:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
 public class StoreProtocolController {
 
     private final StoreProtocolService service;

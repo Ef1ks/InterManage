@@ -15,7 +15,7 @@ export function SlowMovingExcludedDialog({ storeId }: { storeId: string }) {
   const excluded = useSlowMovingExcluded(storeId)
   const remove = useRemoveSlowMovingExcluded(storeId)
   const exclude = useExcludeSlowMoving(storeId)
-  const canEdit = useCan('SALES', 'EDIT')
+  const canEdit = useCan('REPORT_SLOW_MOVING', 'EDIT')
   const [open, setOpen] = useState(false)
   const items = excluded.data ?? []
   if (items.length === 0 && !open) return null

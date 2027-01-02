@@ -40,7 +40,7 @@ const FILTER_VALUES: Record<Filter, string | null> = {
 
 /** Gotowe wyroby sklepu: wyszukiwarka, filtr nieprzypiętych, wgranie z pliku E-haccp i nowy wyrób. */
 export function RecipesList({ store }: { store: StoreSummary }) {
-  const canEdit = useCan('BUTCHER_PRODUCTION', 'EDIT')
+  const canEdit = useCan('SMOKEHOUSE_RECIPES', 'EDIT')
   const navigate = useNavigate()
   const { data, isPending, isError, refetch } = useRecipes(store.id)
   // Cena wyrobu z jego kalkulacji (receptura z przypiętym artykułem).

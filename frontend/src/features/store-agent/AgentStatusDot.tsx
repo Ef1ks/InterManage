@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils'
 export function AgentStatusDot() {
   const state = useAgentState()
   const canSeeAgents = useCan('STORE_AGENT')
-  const canEditFeatures = useCan('DATA_ENTRY', 'EDIT')
+  const canEditFeatures = useCan('DATA_TOOLS', 'EDIT')
   const store = useCurrentStore()
   const known = state && state.storeId === store?.id ? state.status : null
   const status = known ?? (store ? rememberedAgentStatus(store.id) : null)

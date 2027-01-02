@@ -36,10 +36,10 @@ import jakarta.validation.Valid;
 public class CadPriorityController {
 
     private static final String VIEW =
-            "hasAuthority('DATA_ENTRY:VIEW') and @storeAccess.canAccess(authentication, #storeId)";
+            "hasAuthority('CAD_PRIORITY:VIEW') and @storeAccess.canAccess(authentication, #storeId)";
 
     private static final String EDIT =
-            "hasAuthority('DATA_ENTRY:EDIT') and @storeAccess.canAccess(authentication, #storeId)";
+            "hasAuthority('CAD_PRIORITY:EDIT') and @storeAccess.canAccess(authentication, #storeId)";
 
     private final CadPriorityService service;
 

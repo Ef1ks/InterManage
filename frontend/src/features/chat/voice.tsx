@@ -59,7 +59,7 @@ export function VoiceMessage({ attachmentId, durationMs, waveform, author }: Pro
             type="button"
             onClick={nextVoiceRate}
             aria-label={`Szybkość odtwarzania: ${voiceRate()}`}
-            className="flex h-6 w-10 items-center justify-center rounded-full bg-black/12 text-xs font-semibold tabular-nums hover:bg-black/20 dark:bg-white/15 dark:hover:bg-white/25"
+            className="flex h-6 w-10 items-center justify-center rounded-full bg-foreground/12 text-xs font-semibold tabular-nums hover:bg-foreground/20"
           >
             {String(voiceRate()).replace('.', ',')}×
           </button>
@@ -78,7 +78,7 @@ export function VoiceMessage({ attachmentId, durationMs, waveform, author }: Pro
         disabled={!attachmentId}
         onClick={() => attachmentId && toggleVoice(attachmentId)}
         aria-label={playback?.playing ? 'Zatrzymaj' : 'Odtwórz wiadomość głosową'}
-        className="flex size-9 shrink-0 items-center justify-center rounded-full transition-[background-color,scale] duration-100 hover:bg-black/8 active:scale-95 disabled:opacity-40 motion-reduce:transition-none dark:hover:bg-white/10 [&_svg]:size-5"
+        className="flex size-9 shrink-0 items-center justify-center rounded-full transition-[background-color,scale] duration-100 hover:bg-foreground/10 active:scale-95 disabled:opacity-40 motion-reduce:transition-none [&_svg]:size-5"
       >
         {playback?.playing ? (
           <PauseIcon className="fill-current" />

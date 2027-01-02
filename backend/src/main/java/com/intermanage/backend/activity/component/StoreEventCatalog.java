@@ -137,6 +137,7 @@ public final class StoreEventCatalog {
             Map.entry("file-queue", "plik w kolejce"), Map.entry("sidebar-order", "kolejność menu"),
             Map.entry("file-locations", "ścieżki plików"), Map.entry("proto-settings", "ustawienia protokołów"),
             Map.entry("nomenclature-margins", "marża wymagana"), Map.entry("price-rounding", "zaokrąglanie cen"),
+            Map.entry("page-layouts", "wygląd i nazwy"),
             Map.entry("supplier-sale-prices", "stała cena dostawcy"), Map.entry("users", "użytkownik"),
             Map.entry("roles", "rola"), Map.entry("stores", "sklep"), Map.entry("backup", "kopia zapasowa"),
             Map.entry("downloads", "plik do pobrania"), Map.entry("shortcuts", "skrót do folderu"),

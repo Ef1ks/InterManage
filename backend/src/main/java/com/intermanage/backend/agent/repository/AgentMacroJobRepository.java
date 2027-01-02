@@ -221,6 +221,9 @@ public interface AgentMacroJobRepository extends JpaRepository<AgentMacroJob, UU
             order by j.finishedAt""")
     List<AgentMacroJob> findUnfinishedFailures(UUID storeId, Collection<AgentMacroKind> kinds, Instant after);
 
+    List<AgentMacroJob> findByStoreIdAndKindAndReferenceIsNullAndCreatedAtAfter(UUID storeId, AgentMacroKind kind,
+            Instant after);
+
     /** Zlecenia danego rodzaju o tych odnośnikach (np. korekty po id faktury), żeby automat nie zlecił ich drugi raz. */
     List<AgentMacroJob> findByStoreIdAndKindAndReferenceIn(UUID storeId, AgentMacroKind kind,
             Collection<String> references);

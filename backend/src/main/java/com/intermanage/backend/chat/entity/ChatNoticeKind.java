@@ -1,5 +1,7 @@
 package com.intermanage.backend.chat.entity;
 
+import java.util.Map;
+
 import com.intermanage.backend.auth.entity.PermissionCategory;
 import com.intermanage.backend.auth.entity.PermissionLevel;
 
@@ -19,7 +21,7 @@ public enum ChatNoticeKind {
     DELIVERY_OVERDUE(PermissionCategory.DELIVERY_INTAKE, "/nowe-dostawy", "/delivery-intake", true,
             "Dostawa czeka za długo", "dostawy czekają za długo", "dostaw czeka za długo"),
     /** Makra danych sklepu: ceny, nowe artykuły, kody MEA, protokoły, korekty, dostawa z bazy. */
-    MACRO_DATA(PermissionCategory.DATA_ENTRY, "/wprowadzanie-danych?makra=tak", null, true,
+    MACRO_DATA(PermissionCategory.DATA_TOOLS, "/wprowadzanie-danych?makra=tak", null, true,
             "Makro się zatrzymało", "makra się zatrzymały", "makr się zatrzymało"),
     /** Makra, które serwer zleca co godzinę: etykiety, sprzedaż, raporty z kasy. */
     MACRO_STORE(PermissionCategory.STORE_AGENT, "/ustawienia-sklepu/agent", null, true,
@@ -36,14 +38,14 @@ public enum ChatNoticeKind {
             "Przyjęcie MM bez wydania", "przyjęcia MM bez wydania", "przyjęć MM bez wydania"),
     TRANSFER_STORE(PermissionCategory.TRANSFERS, "/zakupy/mm", "/transfers", false,
             "MM bez wskazanego sklepu", "MM bez wskazanego sklepu", "MM bez wskazanego sklepu"),
-    LEAFLET(PermissionCategory.DATA_ENTRY, "/gazetka", null, true,
+    LEAFLET(PermissionCategory.LEAFLET, "/gazetka", null, true,
             "Nowa gazetka z portalu", "nowe gazetki z portalu", "nowych gazetek z portalu"),
-    COLLECTOR_LIST(PermissionCategory.DATA_ENTRY, "/kolektory/dane", null, true,
+    COLLECTOR_LIST(PermissionCategory.COLLECTOR_LISTS, "/kolektory/dane", null, true,
             "Nowa lista z kolektora", "nowe listy z kolektora", "nowych list z kolektora"),
-    COLLECTOR_INVENTORY(PermissionCategory.DATA_ENTRY, "/kolektory/inwentaryzacje?pokaz=czeka", null, true,
+    COLLECTOR_INVENTORY(PermissionCategory.COLLECTOR_INVENTORIES, "/kolektory/inwentaryzacje?pokaz=czeka", null, true,
             "Inwentaryzacja czeka na wczytanie", "inwentaryzacje czekają na wczytanie",
             "inwentaryzacji czeka na wczytanie"),
-    COLLECTOR_ORDER(PermissionCategory.DATA_ENTRY, "/kolektory/zamowienia?pokaz=czeka", null, true,
+    COLLECTOR_ORDER(PermissionCategory.COLLECTOR_ORDERS, "/kolektory/zamowienia?pokaz=czeka", null, true,
             "Zamówienie czeka na wczytanie", "zamówienia czekają na wczytanie", "zamówień czeka na wczytanie");
 
     private final PermissionCategory category;
@@ -69,9 +71,17 @@ public enum ChatNoticeKind {
         return category;
     }
 
-    /** Towar z MM liczą telefonem też osoby z samym podglądem; resztą zajmuje się ten, kto może ją zmienić. */
-    public PermissionLevel level() {
-        return this == TRANSFER_COUNT || this == TRANSFER_RECOUNT ? PermissionLevel.VIEW : PermissionLevel.EDIT;
+    /**
+     * Czy osoba z tymi uprawnieniami dostaje powiadomienie. Towar z MM liczą telefonem też osoby z samym podglądem;
+     * resztą zajmuje się ten, kto prowadzi moduł, a pliki z kolektora wczytuje ten, kto zleca makra.
+     */
+    public boolean reaches(Map<PermissionCategory, PermissionLevel> permissions) {
+        boolean counting = this == TRANSFER_COUNT || this == TRANSFER_RECOUNT;
+        PermissionLevel level = permissions.get(category);
+        if (level == null || !level.includes(counting ? PermissionLevel.VIEW : category.highest())) {
+            return false;
+        }
+        return category.manageable() || permissions.get(PermissionCategory.DATA_TOOLS) == PermissionLevel.EDIT;
     }
 
     /** O makrach, które stanęły, wie też właściciel aplikacji. */

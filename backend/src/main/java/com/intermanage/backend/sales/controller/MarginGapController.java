@@ -21,7 +21,7 @@ import com.intermanage.backend.sales.service.MarginGapService;
 /** Gorsza marża wobec innego sklepu (tryb porównania sprzedaży ze sklepem). */
 @RestController
 @RequestMapping("/api/stores/{storeId}/reports/margin-gap")
-@PreAuthorize("hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+@PreAuthorize("hasAnyAuthority('REPORT_COMPARISON:VIEW', 'REPORT_DELI_COSTS:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
 public class MarginGapController {
 
     private final MarginGapService service;

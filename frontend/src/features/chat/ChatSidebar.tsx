@@ -440,7 +440,7 @@ function MessageHit({
   )
 }
 
-/** Szukany tekst w wyniku na zielono, jak w WhatsAppie. */
+/** Szukany tekst w wyniku wyróżniony. */
 export function Highlighted({ text, query }: { text: string; query: string }) {
   const at = text.toLowerCase().indexOf(query.trim().toLowerCase())
   if (at < 0 || !query.trim()) return text

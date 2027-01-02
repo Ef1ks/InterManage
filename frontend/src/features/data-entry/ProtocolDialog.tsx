@@ -7,7 +7,7 @@ import { SavedFolder } from '@/components/SavedFolder'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useAgentComputers } from '@/features/agent-macros/api'
-import { useCan } from '@/features/auth/api'
+import { useCan, useCanAny } from '@/features/auth/api'
 import { storeSettingsPaths } from '@/features/store-settings/paths'
 import { useIssueTransfer } from '@/features/transfers/api'
 import { IssueTransferForm } from '@/features/transfers/IssueTransferForm'
@@ -85,7 +85,7 @@ export function ProtocolDialog({ storeId, lines, skipped, open, onOpenChange }: 
   )
   // Po zapisie w folderze: pytanie, czy wprowadzić protokół w Mercalys na komputerze sklepu i ile kopii wydrukować.
   const [saved, setSaved] = useState<{ fileName: string; label: string } | null>(null)
-  const canRunMacro = useCan('DATA_ENTRY', 'VIEW')
+  const canRunMacro = useCanAny(['DATA_ENTRY', 'BASE_DELIVERY', 'PROTOCOL_ENTRY'])
   const { data: computers = [] } = useAgentComputers(storeId, open && canRunMacro)
   const macroReady = canRunMacro && computers.length > 0
   const visible = PROTOCOLS.filter((protocol) => !settings?.hiddenProtocols.includes(protocol.kind))

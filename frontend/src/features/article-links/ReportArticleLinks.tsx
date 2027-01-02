@@ -6,7 +6,8 @@ import { useArticleLinkOptions } from '@/features/article-links/api'
 import { ArticleLinkDialog, type LinkStore } from '@/features/article-links/ArticleLinkDialog'
 import { isLocalItm8, shortItm8 } from '@/features/article-links/format'
 import { ReportLinksContext, useReportLinks } from '@/features/article-links/report-links'
-import { useCan } from '@/features/auth/api'
+import { useCanAny } from '@/features/auth/api'
+import { LINKING_MODULES } from '@/features/sales/modules'
 import type { DateRange } from '@/features/sales/periods'
 import { useCurrentStore } from '@/features/stores/current-store'
 import type { ArticleLinkSource } from '@/lib/types'
@@ -30,7 +31,7 @@ export function ReportArticleLinks({
   range: DateRange
   children: ReactNode
 }) {
-  const canEdit = useCan('SALES', 'EDIT')
+  const canEdit = useCanAny(LINKING_MODULES, 'EDIT')
   const [linking, setLinking] = useState<Linking | null>(null)
   const active = stores.length > 0
   const value = useMemo(

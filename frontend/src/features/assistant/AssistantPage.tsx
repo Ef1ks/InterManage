@@ -594,7 +594,7 @@ function ChatPanel({
         </Button>
         <span
           aria-hidden
-          className="mx-1 flex size-10 shrink-0 items-center justify-center rounded-full bg-chat-out text-chat-accent max-sm:hidden"
+          className="mx-1 flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground max-sm:hidden"
         >
           <SparklesIcon className="size-5" />
         </span>

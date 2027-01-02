@@ -109,7 +109,7 @@ export function AppWindowsBar({
   favoritesSlot: HTMLElement | null
 }) {
   const me = useCurrentUser()
-  const groups = useNavGroups(me)
+  const groups = useNavGroups(me, { withHidden: true })
   const navigate = useNavigate()
   const { windows, activeId, activeWindow, url, currentStoreId, setWindows, openWindow, openInNew, openInBackground } =
     controller

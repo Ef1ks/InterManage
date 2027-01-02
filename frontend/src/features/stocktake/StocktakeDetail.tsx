@@ -84,7 +84,7 @@ function Loaded({ store, stocktake }: { store: StoreSummary; stocktake: Stocktak
   const [params, setParams] = useSearchParams()
   const { text, setText, debounced } = useSearchParamText('szukaj')
   const [chart, setChart] = useState<SalesChartTarget | null>(null)
-  const canEdit = useCan('INVENTORY', 'EDIT')
+  const canEdit = useCan('STOCKTAKE', 'EDIT')
   const overview = useSalesReportsOverview(store.id)
 
   const view = viewOf(params.get('widok'))

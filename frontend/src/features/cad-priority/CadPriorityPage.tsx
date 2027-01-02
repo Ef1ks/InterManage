@@ -133,7 +133,7 @@ function Priorities({ storeId, report }: { storeId: string; report: CadPriorityR
   const [checks, setChecks] = useState<Map<string, boolean>>(new Map())
   const [choices, setChoices] = useState<Map<string, string>>(new Map())
   const [task, setTask] = useState<TaskFilter>('all')
-  const canEdit = useCan('DATA_ENTRY', 'EDIT')
+  const canEdit = useCan('CAD_PRIORITY', 'EDIT')
   const { data: computers = [] } = useAgentComputers(storeId, canEdit)
   const refresh = useRefreshCadPriorities(storeId)
   const remote = useRemoteMacro(storeId, {

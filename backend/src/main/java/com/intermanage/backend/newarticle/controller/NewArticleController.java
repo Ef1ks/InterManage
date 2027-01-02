@@ -37,13 +37,13 @@ import jakarta.validation.Valid;
 @RequestMapping("/api/stores/{storeId}/new-articles")
 public class NewArticleController {
 
-    private static final String VIEW = "hasAuthority('DATA_ENTRY:VIEW') and " + Access.STORE;
+    private static final String VIEW = "hasAuthority('DATA_TOOLS:VIEW') and " + Access.STORE;
 
-    private static final String LIST = "(hasAuthority('DATA_ENTRY:VIEW')"
+    private static final String LIST = "(hasAuthority('DATA_TOOLS:VIEW')"
             + " or hasAuthority('DELI_PRICES:VIEW') and #calculationId != null) and " + Access.STORE;
-    private static final String EDIT_REQUEST = "(hasAuthority('DATA_ENTRY:EDIT')"
+    private static final String EDIT_REQUEST = "(hasAuthority('ARTICLE_CHANGES:VIEW')"
             + " or hasAuthority('DELI_PRICES:EDIT') and #request.calculationId() != null) and " + Access.STORE;
-    private static final String EDIT_ORDER = "(hasAuthority('DATA_ENTRY:EDIT') or hasAuthority('DELI_PRICES:EDIT')"
+    private static final String EDIT_ORDER = "(hasAuthority('ARTICLE_CHANGES:VIEW') or hasAuthority('DELI_PRICES:EDIT')"
             + " and @newArticleService.fromCalculation(#storeId, #id)) and " + Access.STORE;
 
     private final NewArticleService service;
@@ -73,8 +73,9 @@ public class NewArticleController {
     @GetMapping("/price")
     @PreAuthorize(VIEW)
     public NewArticlePrice price(@PathVariable UUID storeId, @RequestParam(required = false) UUID supplierId,
-            @RequestParam String subfamily, @RequestParam BigDecimal unitNet, @RequestParam BigDecimal vat) {
-        return new NewArticlePrice(drafts.price(storeId, supplierId, subfamily, unitNet, vat));
+            @RequestParam String subfamily, @RequestParam BigDecimal unitNet, @RequestParam BigDecimal vat,
+            @RequestParam(required = false) String name) {
+        return new NewArticlePrice(drafts.price(storeId, supplierId, subfamily, unitNet, vat, name));
     }
 
     @PostMapping

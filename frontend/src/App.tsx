@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { createBrowserRouter, Navigate, type RouteObject, RouterProvider, useLocation } from 'react-router'
 
+import { AppErrorPage } from '@/components/AppErrorPage'
 import { AppLayout } from '@/components/layout/AppLayout'
 import { MOVED_GROUP_PATHS, NAV_GROUP_PATHS } from '@/components/layout/navigation'
 import { AccountPage } from '@/features/auth/AccountPage'
@@ -77,10 +78,12 @@ import { TEAM_PATH } from '@/features/staff-team/api'
 import { TeamNowPage } from '@/features/staff-team/TeamNowPage'
 import { StaffRecordsPage } from '@/features/staff-records/StaffRecordsPage'
 import { SuppliersPage } from '@/features/suppliers/SuppliersPage'
-import { TOOL_ROUTES } from '@/features/tools/categories'
+import { TOOL_ROUTES, type ToolCategory } from '@/features/tools/categories'
+import { PageLayoutPage } from '@/features/page-layout/PageLayoutPage'
+import { groupPagePath, pageLayoutPath } from '@/features/page-layout/paths'
 import { NavGroupPage } from '@/features/tools/NavGroupPage'
 import { ToolPlaceholderPage } from '@/features/tools/ToolPlaceholderPage'
-import type { PermissionCategory, ToolCategory } from '@/lib/types'
+import type { PermissionCategory } from '@/lib/types'
 import { DashboardPage } from '@/pages/DashboardPage'
 import { CashPage } from '@/features/cash/CashPage'
 import { StoreLogPage } from '@/features/store-log/StoreLogPage'
@@ -177,6 +180,7 @@ const routes: RouteObject[] = [
       { path: changelogPath, element: <ChangelogPage /> },
       // Główne kategorie z menu: kafelki narzędzi grupy (uprawnienia sprawdza każde narzędzie osobno).
       ...NAV_GROUP_PATHS.map((path) => ({ path, element: <NavGroupPage /> })),
+      { path: groupPagePath(':key'), element: <NavGroupPage /> },
       ...Object.entries(MOVED_GROUP_PATHS).map(([path, to]) => ({ path, element: <Navigate to={to} replace /> })),
       { path: '/sprzedaz/*', element: <MovedSalesRedirect /> },
       ...toolRoutes,
@@ -184,16 +188,16 @@ const routes: RouteObject[] = [
         // Receptury wędlin: gotowe wyroby rzeźni ze składem, z nich liczy się karta HACCP.
         path: `${recipesPath}/*`,
         element: (
-          <RequireAuth permission={{ category: 'BUTCHER_PRODUCTION' }}>
+          <RequireAuth permission={{ category: 'SMOKEHOUSE_RECIPES' }}>
             <DeliRecipesPage />
           </RequireAuth>
         ),
       },
       {
-        // Weryfikacja piekarni: te same faktury i przypięcia kodów co wprowadzanie danych.
+        // Weryfikacja piekarni.
         path: `${bakeryPath}/*`,
         element: (
-          <RequireAuth permission={{ category: 'DATA_ENTRY' }}>
+          <RequireAuth permission={{ category: 'BAKERY_CHECK' }}>
             <BakeryCheckPage />
           </RequireAuth>
         ),
@@ -202,34 +206,34 @@ const routes: RouteObject[] = [
         // Dostawa z bazy i kody MEA: kto wprowadza faktury, wprowadza też dokumenty z bazy.
         path: `${basePath}/*`,
         element: (
-          <RequireAuth permission={{ category: 'DATA_ENTRY' }}>
+          <RequireAuth permission={{ category: 'BASE_DELIVERY' }}>
             <BaseDeliveryPage />
           </RequireAuth>
         ),
       },
       {
-        // Kontrola cen zakupów świeżych: ceny warzyw i mięsa z lady z dostaw z bazy i faktur, uprawnienie jak wprowadzanie danych.
+        // Kontrola cen zakupów świeżych: ceny warzyw i mięsa z lady z dostaw z bazy i faktur.
         path: producePath,
         element: (
-          <RequireAuth permission={{ category: 'DATA_ENTRY' }}>
+          <RequireAuth permission={{ category: 'PRODUCE_PRICES' }}>
             <ProducePage />
           </RequireAuth>
         ),
       },
       {
-        // ITM8 z cadencier do ustawienia jako priorytetowe, uprawnienie jak wprowadzanie danych.
+        // ITM8 z cadencier do ustawienia jako priorytetowe.
         path: cadPriorityPath,
         element: (
-          <RequireAuth permission={{ category: 'DATA_ENTRY' }}>
+          <RequireAuth permission={{ category: 'CAD_PRIORITY' }}>
             <CadPriorityPage />
           </RequireAuth>
         ),
       },
       {
-        // PLU na kodach priorytetowych (rejony 32 i 33), uprawnienie jak wprowadzanie danych.
+        // PLU na kodach priorytetowych (rejony 32 i 33).
         path: pluPriorityPath,
         element: (
-          <RequireAuth permission={{ category: 'DATA_ENTRY' }}>
+          <RequireAuth permission={{ category: 'PLU_PRIORITY' }}>
             <PluPriorityPage />
           </RequireAuth>
         ),
@@ -238,7 +242,7 @@ const routes: RouteObject[] = [
         // Protokoły: okrojone wprowadzanie danych (EAN i ilość), ten sam plik protokołu co we wprowadzaniu danych.
         path: protocolEntryPath,
         element: (
-          <RequireAuth permission={{ category: 'DATA_ENTRY' }}>
+          <RequireAuth permission={{ category: 'PROTOCOL_ENTRY' }}>
             <ProtocolEntryPage />
           </RequireAuth>
         ),
@@ -246,7 +250,7 @@ const routes: RouteObject[] = [
       {
         path: collectorPaths.lists,
         element: (
-          <RequireAuth permission={{ category: 'DATA_ENTRY' }}>
+          <RequireAuth permission={{ category: 'COLLECTOR_LISTS' }}>
             <CollectorListsPage />
           </RequireAuth>
         ),
@@ -254,7 +258,7 @@ const routes: RouteObject[] = [
       {
         path: collectorPaths.inventories,
         element: (
-          <RequireAuth permission={{ category: 'DATA_ENTRY' }}>
+          <RequireAuth permission={{ category: 'COLLECTOR_INVENTORIES' }}>
             <CollectorFilesPage kind="INVENTORY" />
           </RequireAuth>
         ),
@@ -262,16 +266,16 @@ const routes: RouteObject[] = [
       {
         path: collectorPaths.orders,
         element: (
-          <RequireAuth permission={{ category: 'DATA_ENTRY' }}>
+          <RequireAuth permission={{ category: 'COLLECTOR_ORDERS' }}>
             <CollectorFilesPage kind="ORDER" />
           </RequireAuth>
         ),
       },
       {
-        // Zwroty do dostawcy: kto przyjmuje towar, ten go oddaje (uprawnienie jak wprowadzanie danych).
+        // Zwroty do dostawcy: kto przyjmuje towar, ten go oddaje.
         path: supplierReturnsPath,
         element: (
-          <RequireAuth permission={{ category: 'DATA_ENTRY' }}>
+          <RequireAuth permission={{ category: 'SUPPLIER_RETURNS' }}>
             <SupplierReturnsPage />
           </RequireAuth>
         ),
@@ -279,7 +283,7 @@ const routes: RouteObject[] = [
       {
         path: collectorPaths.promotions,
         element: (
-          <RequireAuth permission={{ category: 'DATA_ENTRY' }}>
+          <RequireAuth permission={{ category: 'COLLECTOR_PROMOTIONS' }}>
             <CollectorPromotionsPage />
           </RequireAuth>
         ),
@@ -287,7 +291,7 @@ const routes: RouteObject[] = [
       {
         path: collectorPaths.devices,
         element: (
-          <RequireAuth permission={{ category: 'INVENTORY', level: 'EDIT' }}>
+          <RequireAuth permission={{ category: 'COLLECTOR_DEVICES' }}>
             <CollectorDevicesPage />
           </RequireAuth>
         ),
@@ -298,16 +302,16 @@ const routes: RouteObject[] = [
       {
         path: meaPath,
         element: (
-          <RequireAuth permission={{ category: 'DATA_ENTRY' }}>
+          <RequireAuth permission={{ category: 'MEA_CODES' }}>
             <MeaCodesPage />
           </RequireAuth>
         ),
       },
       {
-        // Moduł MEA: lista z portalu Grupy Muszkieterów, uprawnienie jak wprowadzanie danych.
+        // Moduł MEA: lista z portalu Grupy Muszkieterów.
         path: meaOnlinePath,
         element: (
-          <RequireAuth permission={{ category: 'DATA_ENTRY' }}>
+          <RequireAuth permission={{ category: 'MEA_ONLINE' }}>
             <MeaPage />
           </RequireAuth>
         ),
@@ -316,16 +320,16 @@ const routes: RouteObject[] = [
         // Dokument MEA z ilościami R1-R4 (jak okno dokumentu w eMEA).
         path: `${meaOnlinePath}/:number`,
         element: (
-          <RequireAuth permission={{ category: 'DATA_ENTRY' }}>
+          <RequireAuth permission={{ category: 'MEA_ONLINE' }}>
             <MeaDocumentPage />
           </RequireAuth>
         ),
       },
       {
-        // Opracowanie gazetki: jak dostawa z bazy, z uprawnieniem wprowadzania danych.
+        // Opracowanie gazetki: jak dostawa z bazy.
         path: leafletPath,
         element: (
-          <RequireAuth permission={{ category: 'DATA_ENTRY' }}>
+          <RequireAuth permission={{ category: 'LEAFLET' }}>
             <LeafletPage />
           </RequireAuth>
         ),
@@ -333,7 +337,7 @@ const routes: RouteObject[] = [
       {
         path: promoSetupPath,
         element: (
-          <RequireAuth permission={{ category: 'DATA_ENTRY' }}>
+          <RequireAuth permission={{ category: 'PROMO_SETUP' }}>
             <PromoSetupPage />
           </RequireAuth>
         ),
@@ -341,7 +345,7 @@ const routes: RouteObject[] = [
       {
         path: leafletLabelsPath,
         element: (
-          <RequireAuth anyCategory={['DATA_ENTRY', 'INVENTORY']}>
+          <RequireAuth permission={{ category: 'LEAFLET_LABELS' }}>
             <LeafletLabelCheckPage />
           </RequireAuth>
         ),
@@ -349,7 +353,7 @@ const routes: RouteObject[] = [
       {
         path: `${inventoryPath}/*`,
         element: (
-          <RequireAuth permission={{ category: 'INVENTORY' }}>
+          <RequireAuth permission={{ category: 'INVENTORY_COUNT' }}>
             <StoreInventoryPage />
           </RequireAuth>
         ),
@@ -357,7 +361,7 @@ const routes: RouteObject[] = [
       {
         path: `${stocktakePath}/*`,
         element: (
-          <RequireAuth permission={{ category: 'INVENTORY' }}>
+          <RequireAuth permission={{ category: 'STOCKTAKE' }}>
             <StocktakePage />
           </RequireAuth>
         ),
@@ -368,6 +372,14 @@ const routes: RouteObject[] = [
         element: (
           <RequireAuth>
             <StoreSettingsPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: pageLayoutPath,
+        element: (
+          <RequireAuth ownerOnly>
+            <PageLayoutPage />
           </RequireAuth>
         ),
       },
@@ -430,6 +442,6 @@ const routes: RouteObject[] = [
 let router: ReturnType<typeof createBrowserRouter> | undefined
 
 export function App() {
-  router ??= createBrowserRouter(routes)
+  router ??= createBrowserRouter([{ errorElement: <AppErrorPage />, children: routes }])
   return <RouterProvider router={router} />
 }

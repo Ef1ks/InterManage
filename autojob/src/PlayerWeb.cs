@@ -685,18 +685,52 @@ sealed partial class Player
         return "?";
     }
 
+    /// <summary>
+    /// Wpis, któremu strona przeładowała się pod klawiszami (nowe okno): pole szukane jest od nowa, najwyżej dwa razy, i tylko
+    /// gdy żadne inne pole nie złapało części wpisu. Tab ani Enter jeszcze nie poszły, więc niczego to nie powtarza.
+    /// </summary>
+    sealed class Retyping
+    {
+        int lost;
+        Dictionary<string, string>? before;
+
+        public string Problem { get; private set; } = "";
+
+        /// <summary>Prawda: pisać od nowa. Fałsz: result to wynik wpisu.</summary>
+        public bool Again(UiNode node, string keys, Func<string> type, out string result)
+        {
+            before ??= node.OtherFields();
+            if (lost > 0 && node.StrayField(before, keys) is { Length: > 0 } stray)
+            {
+                result = Problem + " Część wpisu trafiła do pola \"" + stray + "\".";
+                return false;
+            }
+            result = type();
+            if (!node.LostField || lost >= 2)
+                return false;
+            lost++;
+            Problem = result;
+            UiTrace.Add("pole zniknęło w trakcie wpisu, piszę od nowa (" + lost + ")");
+            return true;
+        }
+    }
+
     /// <summary>Pola własne Mercalys reagują na klawisze, a nie na zmianę wartości: potrzebny jest fokus i prawdziwe naciśnięcie.</summary>
     string WebKey(string title, string field, string keys, int timeoutMs)
     {
         Typing.Translate(keys); // zły zapis klawiszy zatrzymuje makro, zanim cokolwiek się wciśnie
         var deadline = Tick + timeoutMs;
         var found = false;
+        var retyping = new Retyping();
+    search:
         while (true)
         {
             foreach (var hwnd in Win.List(title))
             {
                 foreach (var doc in Html.Documents(hwnd))
                 {
+                    if (retyping.Problem != "" && !Html.PageLoaded(doc))
+                        continue;
                     foreach (var element in Html.FormElements(doc))
                     {
                         if (!(Ahk.Eq(Com.Str(element, "id"), field) || Ahk.Eq(Com.Str(element, "name"), field)) || !Html.IsShown(element))
@@ -718,7 +752,13 @@ sealed partial class Player
                         if (focused || Html.HasFocus(doc, element))
                         {
                             if (element is UiNode node)
-                                return node.TypeKeys(keys);
+                            {
+                                if (!retyping.Again(node, keys, () => node.TypeKeys(keys), out var result))
+                                    return result;
+                                deadline = Tick + timeoutMs;
+                                Pause(300);
+                                goto search;
+                            }
                             Typing.Send(keys);
                             return "";
                         }
@@ -726,7 +766,8 @@ sealed partial class Player
                 }
             }
             if (Tick >= deadline)
-                return found ? "Nie udało się ustawić kursora w polu \"" + field + "\" w oknie \"" + title + "\"."
+                return retyping.Problem != "" ? retyping.Problem
+                    : found ? "Nie udało się ustawić kursora w polu \"" + field + "\" w oknie \"" + title + "\"."
                     : "Nie ma pola \"" + field + "\" w oknie \"" + title + "\".";
             Pause(100);
         }
@@ -976,19 +1017,24 @@ sealed partial class Player
     string WebSetValue(string title, string field, string value, int timeoutMs)
     {
         var deadline = Tick + timeoutMs;
+        var retyping = new Retyping();
+    search:
         while (true)
         {
             foreach (var hwnd in Win.List(title))
             {
                 foreach (var doc in Html.Documents(hwnd))
                 {
+                    if (retyping.Problem != "" && !Html.PageLoaded(doc))
+                        continue;
                     foreach (var element in Html.FormElements(doc))
                     {
                         if (!Ahk.Eq(Com.Str(element, "id"), field) && !Ahk.Eq(Com.Str(element, "name"), field))
                             continue;
                         if (Com.Truthy(element, "disabled") || !Html.IsShown(element))
                             continue;
-                        if (Ahk.Eq(Com.Str(element, "value"), value))
+                        // Po przerwanym wpisie sama wartość nie wystarcza: pole trzeba jeszcze zatwierdzić Tabem.
+                        if (retyping.Problem == "" && Ahk.Eq(Com.Str(element, "value"), value))
                             return "";
                         if (int.TryParse(Com.Str(element, "maxLength"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var limit)
                             && limit > 0 && limit < 100000 && value.Length > limit)
@@ -1000,7 +1046,11 @@ sealed partial class Player
                             try { node.Call("focus", new object?[0]); }
                             catch { break; } // strona się przeładowała: szukamy pola od nowa
                             Pause(100);
-                            return node.EnterText(value);
+                            if (!retyping.Again(node, value, () => node.EnterText(value), out var result))
+                                return result;
+                            deadline = Tick + timeoutMs;
+                            Pause(300);
+                            goto search;
                         }
                         try
                         {
@@ -1020,7 +1070,7 @@ sealed partial class Player
                 }
             }
             if (Tick >= deadline)
-                return "Nie ma pola \"" + field + "\" w oknie \"" + title + "\".";
+                return retyping.Problem != "" ? retyping.Problem : "Nie ma pola \"" + field + "\" w oknie \"" + title + "\".";
             Pause(100);
         }
     }

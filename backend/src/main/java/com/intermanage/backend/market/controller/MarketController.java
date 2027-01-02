@@ -48,7 +48,8 @@ public class MarketController {
     private static final String STATUS = "hasAnyAuthority('STORE_AGENT:VIEW', 'IMPORTS:VIEW') and " + Access.STORE;
     private static final String SETTINGS = "hasAuthority('STORE_AGENT:EDIT') and " + Access.STORE;
     private static final String IMPORTS = "hasAuthority('IMPORTS:EDIT') and " + Access.STORE;
-    private static final String SALES = "hasAuthority('SALES:VIEW') and " + Access.STORE;
+    private static final String HOURLY = "hasAuthority('REPORT_HOURLY_SALES:VIEW') and " + Access.STORE;
+    private static final String TILL_PRICES = "hasAuthority('REPORT_TILL_PRICES:VIEW') and " + Access.STORE;
 
     private final MarketAccountService accounts;
     private final MarketReportService reports;
@@ -88,7 +89,7 @@ public class MarketController {
     }
 
     @GetMapping("/reports/hourly-sales")
-    @PreAuthorize(SALES)
+    @PreAuthorize(HOURLY)
     public HourlySalesReport hourlySales(@PathVariable UUID storeId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate day,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate previousDay) {
@@ -96,7 +97,7 @@ public class MarketController {
     }
 
     @GetMapping("/reports/till-price-changes")
-    @PreAuthorize(SALES)
+    @PreAuthorize(TILL_PRICES)
     public TillPriceChangesReport tillPriceChanges(@PathVariable UUID storeId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,

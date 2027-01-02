@@ -62,10 +62,22 @@ public class AiUsageMeter {
                 scope.add(model, prompt, output, thoughts, total);
             }
             usages.save(new AiUsage(scope != null ? scope.storeId : null, scope != null ? scope.userId : null,
-                    feature, model, prompt, output, thoughts, cached, total));
+                    feature, model, prompt, output, thoughts, cached, total, webSearches(response)));
         } catch (RuntimeException e) {
             log.warn("Nie udało się zapisać zużycia tokenów AI", e);
         }
+    }
+
+    /** Ile różnych wyszukiwań Google wykonał model; Google może policzyć więcej, niż podaje w odpowiedzi. */
+    public static int webSearches(JsonNode response) {
+        Set<String> queries = new TreeSet<>();
+        for (JsonNode query : response.path("candidates").path(0).path("groundingMetadata")
+                .path("webSearchQueries")) {
+            if (!query.asString("").isBlank()) {
+                queries.add(query.asString("").strip());
+            }
+        }
+        return queries.size();
     }
 
     /** Zakres jednego żądania: sklep, osoba i suma tokenów jego zapytań do modelu. */

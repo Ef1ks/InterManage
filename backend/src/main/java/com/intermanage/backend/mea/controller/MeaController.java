@@ -75,7 +75,7 @@ public class MeaController {
     }
 
     @GetMapping
-    @PreAuthorize("hasAuthority('DATA_ENTRY:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('MEA_ONLINE:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public MeaListResponse list(@PathVariable UUID storeId) {
         try {
             MeaListResponse list = service.list(storeId);
@@ -88,7 +88,7 @@ public class MeaController {
     }
 
     @GetMapping("/documents/{number}")
-    @PreAuthorize("hasAuthority('DATA_ENTRY:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('MEA_ONLINE:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public MeaDocumentResponse document(@PathVariable UUID storeId, @PathVariable String number) {
         try {
             return documents.document(storeId, number);
@@ -102,7 +102,7 @@ public class MeaController {
      * tygodnie pod pozycjami dokumentu MEA i dni w panelu artykułu.
      */
     @GetMapping("/article-sales")
-    @PreAuthorize("hasAuthority('DATA_ENTRY:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('MEA_ONLINE:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public MeaArticleSales articleSales(@PathVariable UUID storeId,
             @RequestParam(name = "itm8", required = false) List<String> itm8s,
             @RequestParam(defaultValue = "" + MeaSalesService.DEFAULT_WEEKS) int weeks) {
@@ -113,14 +113,14 @@ public class MeaController {
      * MEA, w których formularzu jest artykuł pasujący do wyszukiwania (nazwa, marka, EAN, ITM8; wyszukiwarka listy MEA).
      */
     @GetMapping("/article-search")
-    @PreAuthorize("hasAuthority('DATA_ENTRY:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('MEA_ONLINE:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public MeaArticleSearch articleSearch(@PathVariable UUID storeId, @RequestParam(defaultValue = "") String query) {
         return articleSearch.search(query);
     }
 
     /** Wgrane opisy gazetek z centrali (wspólne dla sklepów), od najnowszej gazetki. */
     @GetMapping("/leaflets")
-    @PreAuthorize("hasAuthority('DATA_ENTRY:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('MEA_ONLINE:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public List<MeaLeafletSummary> leaflets(@PathVariable UUID storeId) {
         return leaflets.list();
     }
@@ -129,7 +129,7 @@ public class MeaController {
      * Sprawdza portal od razu (w tle robi to zadanie MEA co kwadrans) sesją tego sklepu i pobiera nowe opisy gazetek.
      */
     @PostMapping("/leaflets/sync")
-    @PreAuthorize("hasAuthority('DATA_ENTRY:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('MEA_ONLINE:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public MeaLeafletSummary.Sync syncLeaflets(@PathVariable UUID storeId) {
         try {
             int downloaded = leaflets.syncFromPortal(storeId);
@@ -144,7 +144,7 @@ public class MeaController {
      * poprzednie.
      */
     @PostMapping(value = "/leaflets", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @PreAuthorize("hasAuthority('DATA_ENTRY:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('MEA_ONLINE:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public MeaLeafletSummary uploadLeaflet(@PathVariable UUID storeId, @RequestParam("file") MultipartFile file,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return leaflets.upload(file, principal.getId());
@@ -152,7 +152,7 @@ public class MeaController {
 
     /** Stan odczytów dziennika ATHOS (Histo.Log) w sklepie. */
     @GetMapping("/athos")
-    @PreAuthorize("hasAuthority('DATA_ENTRY:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('MEA_ONLINE:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public MeaAthosStatus athosStatus(@PathVariable UUID storeId) {
         return athos.status(storeId);
     }
@@ -162,7 +162,7 @@ public class MeaController {
      * tylko po jego zmianie). {@code modified}: data zmiany pliku w milisekundach.
      */
     @PostMapping(value = "/athos", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @PreAuthorize("hasAuthority('DATA_ENTRY:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('MEA_ONLINE:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public MeaAthosStatus athosHistory(@PathVariable UUID storeId, @RequestParam("file") MultipartFile file,
             @RequestParam(value = "modified", required = false) Long modified,
             @AuthenticationPrincipal AppUserPrincipal principal) throws IOException {
@@ -176,7 +176,7 @@ public class MeaController {
      * comrnis serwera sklepu; {@code X-Mea-Order-Id} to wpis, który po zapisie potwierdza {@code .../saved}.
      */
     @PostMapping("/documents/{number}/athos-order")
-    @PreAuthorize("hasAuthority('DATA_ENTRY:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('MEA_ONLINE:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public ResponseEntity<byte[]> athosOrder(@PathVariable UUID storeId, @PathVariable String number,
             @RequestBody MeaOrderRequest request, @AuthenticationPrincipal AppUserPrincipal principal) {
         MeaOrderService.Prepared prepared;
@@ -198,7 +198,7 @@ public class MeaController {
      * z dostępem do ATHOS. Plik tego MEA, który jeszcze czekał, zastępuje nowy.
      */
     @PostMapping("/documents/{number}/athos-queue")
-    @PreAuthorize("hasAuthority('DATA_ENTRY:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('MEA_ONLINE:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public MeaQueueItem queueAthosOrder(@PathVariable UUID storeId, @PathVariable String number,
             @RequestBody MeaOrderRequest request, @AuthenticationPrincipal AppUserPrincipal principal) {
         try {
@@ -214,14 +214,14 @@ public class MeaController {
 
     /** Pliki czekające w kolejce sklepu, od najstarszego. */
     @GetMapping("/athos-queue")
-    @PreAuthorize("hasAuthority('DATA_ENTRY:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('MEA_ONLINE:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public List<MeaQueueItem> athosQueue(@PathVariable UUID storeId) {
         return orders.queue(storeId).stream().map(MeaController::queueItem).toList();
     }
 
     /** ZIP R… z kolejki do zapisu w folderze comrnis; po zapisie potwierdza go {@code .../athos-orders/{id}/saved}. */
     @GetMapping("/athos-queue/{orderId}/file")
-    @PreAuthorize("hasAuthority('DATA_ENTRY:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('MEA_ONLINE:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public ResponseEntity<byte[]> athosQueueFile(@PathVariable UUID storeId, @PathVariable UUID orderId) {
         MeaOrderService.Prepared prepared = orders.queuedFile(storeId, orderId);
         return ResponseEntity.ok()
@@ -234,7 +234,7 @@ public class MeaController {
 
     /** Zdejmuje plik z kolejki (znacznik, toast „Przywróć”). */
     @DeleteMapping("/athos-queue/{orderId}")
-    @PreAuthorize("hasAuthority('DATA_ENTRY:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('MEA_ONLINE:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void removeFromAthosQueue(@PathVariable UUID storeId, @PathVariable UUID orderId,
             @AuthenticationPrincipal AppUserPrincipal principal) {
@@ -242,7 +242,7 @@ public class MeaController {
     }
 
     @PostMapping("/athos-queue/{orderId}/restore")
-    @PreAuthorize("hasAuthority('DATA_ENTRY:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('MEA_ONLINE:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void restoreToAthosQueue(@PathVariable UUID storeId, @PathVariable UUID orderId) {
         orders.restoreToQueue(storeId, orderId);
@@ -258,20 +258,20 @@ public class MeaController {
 
     /** Plik zamówienia leży już w folderze comrnis: MEA jest wysłane. */
     @PostMapping("/athos-orders/{orderId}/saved")
-    @PreAuthorize("hasAuthority('DATA_ENTRY:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('MEA_ONLINE:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void athosOrderSaved(@PathVariable UUID storeId, @PathVariable UUID orderId) {
         orders.saved(storeId, orderId);
     }
 
     @GetMapping("/settings")
-    @PreAuthorize("hasAuthority('DATA_ENTRY:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('MEA_ONLINE:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public MeaSettingsResponse settings(@PathVariable UUID storeId) {
         return service.settings(storeId);
     }
 
     @PutMapping("/settings")
-    @PreAuthorize("hasAuthority('DATA_ENTRY:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('MEA_ONLINE:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
     public MeaSettingsResponse save(@PathVariable UUID storeId, @RequestBody MeaSettingsRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return service.save(storeId, request, principal.getId());

@@ -25,7 +25,7 @@ public class NegativeStockController {
     }
 
     @GetMapping
-    @PreAuthorize("hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('REPORT_NEGATIVE_STOCK:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public NegativeStockReport report(@PathVariable UUID storeId, @ModelAttribute NegativeStockRequest request) {
         return reportService.report(storeId, request);
     }

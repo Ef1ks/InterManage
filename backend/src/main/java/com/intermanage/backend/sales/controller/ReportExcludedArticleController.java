@@ -33,7 +33,7 @@ import jakarta.validation.Valid;
 public class ReportExcludedArticleController {
 
     private static final String VIEW =
-            "hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)";
+            "hasAuthority(#report.module().name() + ':VIEW') and @storeAccess.canAccess(authentication, #storeId)";
 
     private final ReportArticleExclusionService exclusions;
 

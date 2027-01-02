@@ -26,11 +26,11 @@ import jakarta.validation.constraints.Size;
 /**
  * Działy na tle sklepu (kafelek w Raportach): które działy rosną wyraźnie szybciej albo wolniej niż cały sklep i
  * dlaczego. Wyjaśnienia AI to też odczyt raportu (zapisują się tylko jako pamięć odpowiedzi modelu), więc wystarcza
- * {@code SALES:VIEW}.
+ * {@code REPORT_DEPARTMENT_GROWTH:VIEW}.
  */
 @RestController
 @RequestMapping("/api/stores/{storeId}/reports/department-growth")
-@PreAuthorize("hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+@PreAuthorize("hasAuthority('REPORT_DEPARTMENT_GROWTH:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
 public class DepartmentGrowthController {
 
     private final DepartmentGrowthService service;

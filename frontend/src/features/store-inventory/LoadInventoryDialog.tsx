@@ -68,7 +68,7 @@ export function LoadInventoryPanel({
 }) {
   const current = useCurrentInventory(storeId)
   const { data: computers = [] } = useAgentComputers(storeId, true)
-  const canSeeInventory = useCan('INVENTORY', 'VIEW')
+  const canSeeInventory = useCan('INVENTORY_COUNT')
   const folder = useProtoFolder(storeId)
   const queryClient = useQueryClient()
   const navigate = useNavigate()

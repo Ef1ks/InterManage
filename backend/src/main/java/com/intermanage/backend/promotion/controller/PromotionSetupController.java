@@ -26,7 +26,7 @@ import com.intermanage.backend.promotion.service.PromotionSetupService;
 /** Ustawianie promocji (uprawnienie jak wprowadzanie danych). */
 @RestController
 @RequestMapping("/api/stores/{storeId}/promotion-setup")
-@PreAuthorize("hasAuthority('DATA_ENTRY:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+@PreAuthorize("hasAuthority('PROMO_SETUP:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
 public class PromotionSetupController {
 
     private final PromotionSetupService service;
@@ -40,6 +40,7 @@ public class PromotionSetupController {
 
     /** Artykuły dla wpisanych kodów ({@code ?code=…&code=…}). */
     @GetMapping("/articles")
+    @PreAuthorize("hasAuthority('DATA_TOOLS:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public List<PromotionSetupArticle> articles(@PathVariable UUID storeId, @RequestParam List<String> code) {
         return service.articles(storeId, code);
     }

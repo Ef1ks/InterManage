@@ -15,7 +15,7 @@ import { toast } from 'sonner'
 import { SegmentedField } from '@/components/form/segmented-field'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { useCan } from '@/features/auth/api'
+import { useCanAny } from '@/features/auth/api'
 import { formatMoney } from '@/features/documents/format'
 import { ApiError, api } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -249,7 +249,7 @@ export function ProtocolQuestion({
   proposals: ProtocolProposal[]
   onDecline: () => void
 }) {
-  const canUse = useCan('DATA_ENTRY')
+  const canUse = useCanAny(['DATA_ENTRY', 'PROTOCOL_ENTRY'])
   const { create } = useProtocolActions(storeId)
   /** Klucz: propozycja i miejsce pozycji na liście. */
   const [edits, setEdits] = useState<Record<string, ItemEdit>>({})
@@ -426,7 +426,7 @@ function ProtocolTile({
   request: ProtocolRequest
   items: ProtocolItem[]
 }) {
-  const canUse = useCan('DATA_ENTRY')
+  const canUse = useCanAny(['DATA_ENTRY', 'PROTOCOL_ENTRY'])
   const { retry, restore, cancel } = useProtocolActions(storeId)
   const busy = retry.isPending || restore.isPending || cancel.isPending
   const { tone, icon: Icon, label } = statusOf(request)

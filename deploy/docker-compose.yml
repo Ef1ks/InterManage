@@ -3,7 +3,7 @@
 name: intermanage
 
 services:
-  # PostgreSQL stoi w osobnym LXC (192.168.33.110), adres i dane logowania są w .env.
+  # PostgreSQL stoi w osobnym LXC (10.77.33.101), adres i dane logowania są w .env.
   backend:
     image: ghcr.io/ef1ks/intermanage-backend:${IMAGE_TAG:-latest}
     restart: unless-stopped

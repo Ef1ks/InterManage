@@ -21,7 +21,7 @@ import jakarta.validation.Valid;
 /** Przeniesienie stanu między artykułami z asystenta AI. Stan zlecenia jest przy propozycji w rozmowie. */
 @RestController
 @RequestMapping("/api/stores/{storeId}/stock-transfers")
-@PreAuthorize("hasAuthority('DATA_ENTRY:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
+@PreAuthorize("hasAuthority('ARTICLE_CHANGES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
 public class StockTransferController {
 
     private final StockTransferService service;

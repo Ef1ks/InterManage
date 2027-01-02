@@ -35,7 +35,7 @@ export const KITCHEN_SCOPE: CalculationScope = {
 
 export const SMOKEHOUSE_SCOPE: CalculationScope = {
   scope: 'SMOKEHOUSE',
-  category: 'BUTCHER_PRODUCTION',
+  category: 'SMOKEHOUSE_RECIPES',
   title: 'Receptury wędzarni',
   list: recipePaths.list,
   partner: (id) => `${recipePaths.list}/sklep/${id}`,

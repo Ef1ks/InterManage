@@ -69,6 +69,7 @@
   --color-chat-in: var(--chat-in);
   --color-chat-meta: var(--chat-meta);
   --color-chat-tick: var(--chat-tick);
+  --color-chat-link: var(--chat-link);
   --color-chat-accent: var(--chat-accent);
   --color-chat-accent-hover: var(--chat-accent-hover);
   --color-chat-accent-foreground: var(--chat-accent-foreground);
@@ -121,16 +122,17 @@
   --brand: #c71e2e;
   --brand-hover: #a81826;
   --brand-foreground: #ffffff;
-  /* Czat jak w WhatsAppie: moje dymki zielone, cudze białe, tapeta beżowa, wyświetlone ptaszki niebieskie. */
-  --chat-out: #d9fdd3;
+  /* Czat w kolorach aplikacji: moje dymki i przyciski jak primary, cudze białe, tapeta neutralna. */
+  --chat-out: var(--primary);
   --chat-in: #ffffff;
-  --chat-meta: #54656f;
+  --chat-meta: var(--muted-foreground);
   --chat-tick: #0277b5;
-  --chat-accent: #00805f;
-  --chat-accent-hover: #006e52;
-  --chat-accent-foreground: #ffffff;
-  --chat-wallpaper: #efeae2;
-  --chat-doodle: rgb(92 72 40 / 0.1);
+  --chat-link: #075985;
+  --chat-accent: var(--primary);
+  --chat-accent-hover: var(--primary-hover);
+  --chat-accent-foreground: var(--primary-foreground);
+  --chat-wallpaper: #f1f3f5;
+  --chat-doodle: rgb(11 12 14 / 0.06);
 }
 
 /*
@@ -180,14 +182,15 @@
   --brand: #d62839;
   --brand-hover: #e03a4a;
   --brand-foreground: #ffffff;
-  --chat-out: #144d37;
+  --chat-out: var(--primary);
   --chat-in: #23272b;
-  --chat-meta: #a9b8b1;
+  --chat-meta: var(--muted-foreground);
   --chat-tick: #53bdeb;
-  --chat-accent: #21c063;
-  --chat-accent-hover: #35d077;
-  --chat-accent-foreground: #0b0c0e;
-  --chat-wallpaper: #0f1214;
+  --chat-link: #7dd3fc;
+  --chat-accent: var(--primary);
+  --chat-accent-hover: var(--primary-hover);
+  --chat-accent-foreground: var(--primary-foreground);
+  --chat-wallpaper: #111315;
   --chat-doodle: rgb(255 255 255 / 0.05);
 }
 
@@ -850,6 +853,33 @@ input::-ms-clear {
   }
 }
 
+/*
+ * Mój dymek ma tło primary (czarne, w ciemnym motywie prawie białe), więc wszystko w środku (tekst, cytat, ankieta,
+ * przyciski, ptaszki, linki) dostaje kolory odwrócone względem reszty strony.
+ */
+.chat-mine {
+  --foreground: var(--primary-foreground);
+  --background: var(--primary);
+  --muted: #2c3137;
+  --muted-foreground: #b0b4b6;
+  --border: #505257;
+  --input: #505257;
+  --chat-meta: #b0b4b6;
+  --chat-tick: #53bdeb;
+  --chat-link: #7dd3fc;
+  --chat-accent: var(--primary-foreground);
+  --chat-accent-foreground: var(--primary);
+}
+.dark .chat-mine {
+  --muted: #e2e5e9;
+  --muted-foreground: #505257;
+  --border: #b0b4b6;
+  --input: #b0b4b6;
+  --chat-meta: #505257;
+  --chat-tick: #0277b5;
+  --chat-link: #075985;
+}
+
 .chat-typing-dot {
   animation: chat-typing 1s ease-in-out infinite;
 }
@@ -929,7 +959,7 @@ input::-ms-clear {
 @keyframes chat-message-flash {
   0%,
   30% {
-    background-color: color-mix(in oklab, var(--chat-accent) 32%, transparent);
+    background-color: color-mix(in oklab, var(--chat-accent) 18%, transparent);
   }
   100% {
     background-color: transparent;

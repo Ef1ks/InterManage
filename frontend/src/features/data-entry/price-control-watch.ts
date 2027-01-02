@@ -134,7 +134,7 @@ export function usePriceControlWatcher() {
   const me = useCurrentUser()
   const store = useCurrentStore()
   const queryClient = useQueryClient()
-  const storeId = hasPermission(me, 'DATA_ENTRY') && store ? store.id : null
+  const storeId = hasPermission(me, 'DATA_TOOLS') && store ? store.id : null
   const { data: pending = 0 } = usePriceControlPendingCount(storeId ?? '', storeId !== null)
   // Zmian cen pilnuje agent sklepu (gdy sklep pracuje przez agenta i agent jest online), przeglądarka wraca bez niego.
   const byAgent = useAgentWatches(storeId, 'CTRLPRIX')

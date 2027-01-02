@@ -3,7 +3,6 @@ package com.intermanage.backend.auth.service;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
-import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -22,6 +21,7 @@ import com.intermanage.backend.auth.dto.StoreRoleRequest;
 import com.intermanage.backend.auth.dto.StoreRoleResponse;
 import com.intermanage.backend.auth.dto.StoreRolesResponse;
 import com.intermanage.backend.auth.entity.AppUser;
+import com.intermanage.backend.auth.entity.LegacyPermissions;
 import com.intermanage.backend.auth.entity.PermissionCategory;
 import com.intermanage.backend.auth.entity.PermissionLevel;
 import com.intermanage.backend.auth.entity.Role;
@@ -46,7 +46,7 @@ import tools.jackson.databind.json.JsonMapper;
  * <ul>
  * <li>Właściciel aplikacji stoi ponad wszystkim. Aderon ma w swoim sklepie wszystkie uprawnienia i zarządza każdym,
  * poza właścicielem.</li>
- * <li>Wyżej w hierarchii = zarządza kontami i rangami niżej od siebie (rangi zmienia z {@code STAFF:EDIT}, uprawnienia
+ * <li>Wyżej w hierarchii = zarządza kontami i rangami niżej od siebie (rangi zmienia z {@code HIERARCHY:EDIT}, uprawnienia
  * daje najwyżej takie, jakie ma sam) i zleca im zadania.</li>
  * <li>Rangi poza hierarchią (Księgowość, Kadry) mają tylko uprawnienia: nikim nie zarządzają, a nimi i ich rangami
  * zarządza Aderon i właściciel.</li>
@@ -64,11 +64,13 @@ public class StoreRoleService {
     private final StoreRepository stores;
     private final StorePartnerRepository partners;
     private final StaffPositionRepository positions;
+    private final PermissionModuleService modules;
     private final JsonMapper json;
 
     public StoreRoleService(StoreRoleRepository ranks, UserStoreRoleRepository assignments,
             StoreRoleOfferRepository offers, AppUserRepository users, StoreRepository stores,
-            StorePartnerRepository partners, StaffPositionRepository positions, JsonMapper json) {
+            StorePartnerRepository partners, StaffPositionRepository positions, PermissionModuleService modules,
+            JsonMapper json) {
         this.ranks = ranks;
         this.assignments = assignments;
         this.offers = offers;
@@ -76,6 +78,7 @@ public class StoreRoleService {
         this.stores = stores;
         this.partners = partners;
         this.positions = positions;
+        this.modules = modules;
         this.json = json;
     }
 
@@ -88,18 +91,14 @@ public class StoreRoleService {
 
         public Map<PermissionCategory, PermissionLevel> permissions() {
             if (admin()) {
-                Map<PermissionCategory, PermissionLevel> all = new EnumMap<>(PermissionCategory.class);
-                for (PermissionCategory category : PermissionCategory.values()) {
-                    all.put(category, PermissionLevel.EDIT);
-                }
-                return all;
+                return PermissionCategory.everything();
             }
             return rank == null ? Map.of() : rank.effectivePermissions();
         }
 
-        /** Zmienia rangi niżej od siebie: Aderon i właściciel każdą, inni z {@code STAFF:EDIT}. */
+        /** Zmienia rangi niżej od siebie: Aderon i właściciel każdą, inni z {@code HIERARCHY:EDIT}. */
         public boolean editsHierarchy() {
-            return admin() || permissions().get(PermissionCategory.STAFF) == PermissionLevel.EDIT;
+            return admin() || permissions().get(PermissionCategory.HIERARCHY) == PermissionLevel.EDIT;
         }
 
         /** Czy ta osoba stoi wyżej niż ranga {@code target} ({@code null} = konto bez rangi, czyli najniżej). */
@@ -265,11 +264,14 @@ public class StoreRoleService {
         AppUser by = byId == null ? null : users.getReferenceById(byId);
         int position = 0;
         int outside = OUTSIDE_POSITION;
+        Set<PermissionCategory> withheld = modules.withheld();
         for (StoreRoleDefaults.Definition definition : StoreRoleDefaults.ALL) {
             StoreRole rank = new StoreRole(store, definition.key(), definition.name(), definition.description(),
                     definition.admin(), definition.outsideHierarchy(),
                     definition.outsideHierarchy() ? outside++ : position++, by);
-            rank.replacePermissions(definition.permissions());
+            Map<PermissionCategory, PermissionLevel> permissions = new HashMap<>(definition.permissions());
+            permissions.keySet().removeAll(withheld);
+            rank.replacePermissions(permissions);
             ranks.save(rank);
         }
         ranks.flush();
@@ -297,7 +299,7 @@ public class StoreRoleService {
                 added.add(rank);
             }
             if (!rank.isAdmin()) {
-                rank.replacePermissions(role.getPermissions());
+                rank.replacePermissions(LegacyPermissions.expand(role.getPermissions()));
             }
             result.put(role.getId(), rank);
         }
@@ -335,7 +337,7 @@ public class StoreRoleService {
     public StoreRolesResponse create(UUID storeId, StoreRoleRequest request, UUID actorId) {
         Actor actor = actor(actorId, storeId);
         if (!actor.editsHierarchy()) {
-            throw ApiException.forbidden("Rangi zmienia osoba z edycją Pracowników, Aderon albo właściciel");
+            throw ApiException.forbidden("Rangi zmienia osoba z zarządzaniem Hierarchią, Aderon albo właściciel");
         }
         String name = request.name().strip();
         requireFreeName(storeId, name, null);
@@ -396,7 +398,7 @@ public class StoreRoleService {
     public StoreRolesResponse reorder(UUID storeId, StoreRoleOrderRequest request, UUID actorId) {
         Actor actor = actor(actorId, storeId);
         if (!actor.editsHierarchy()) {
-            throw ApiException.forbidden("Kolejność rang zmienia osoba z edycją Pracowników, Aderon albo właściciel");
+            throw ApiException.forbidden("Kolejność rang zmienia osoba z zarządzaniem Hierarchią, Aderon albo właściciel");
         }
         List<StoreRole> current = hierarchy(storeId);
         Map<UUID, StoreRole> byId = new HashMap<>();
@@ -469,7 +471,12 @@ public class StoreRoleService {
 
     /** Ranga w przesłanej hierarchii (JSON w {@code store_role_offers}). */
     public record OfferRole(String key, String name, String description, boolean admin, boolean outsideHierarchy,
-            int position, Map<PermissionCategory, PermissionLevel> permissions) {
+            int position, Map<PermissionCategory, PermissionLevel> permissions, Boolean modules) {
+
+        /** Propozycja sprzed podziału na moduły ma dawne kategorie: przeliczamy je przy przyjęciu i cofnięciu. */
+        Map<PermissionCategory, PermissionLevel> current() {
+            return Boolean.TRUE.equals(modules) ? permissions : LegacyPermissions.expand(permissions);
+        }
     }
 
     @Transactional
@@ -583,7 +590,7 @@ public class StoreRoleService {
                 rank.setDescription(role.description());
                 rank.setOutsideHierarchy(role.outsideHierarchy());
             }
-            rank.replacePermissions(role.permissions() == null ? Map.of() : role.permissions());
+            rank.replacePermissions(role.permissions() == null ? Map.of() : role.current());
             if (!rank.isAdmin()) {
                 rank.setPosition(role.outsideHierarchy() ? OUTSIDE_POSITION + position : position);
                 position++;
@@ -614,7 +621,7 @@ public class StoreRoleService {
     private List<OfferRole> snapshot(UUID storeId) {
         return ranks.findActive(storeId).stream()
                 .map(rank -> new OfferRole(rank.getKey(), rank.getName(), rank.getDescription(), rank.isAdmin(),
-                        rank.isOutsideHierarchy(), rank.getPosition(), new HashMap<>(rank.getPermissions())))
+                        rank.isOutsideHierarchy(), rank.getPosition(), new HashMap<>(rank.getPermissions()), true))
                 .toList();
     }
 
@@ -647,19 +654,24 @@ public class StoreRoleService {
         return actor.editsHierarchy() && actor.above(rank);
     }
 
-    /** Uprawnienia, które osoba może dać randze: najwyżej własne (Aderon i właściciel dowolne). */
+    /**
+     * Uprawnienia, które osoba może dać randze: najwyżej własne (Aderon i właściciel dowolne). {@code SALES} nie jest
+     * modułem: przysyła je strona otwarta przed podziałem na moduły, więc całość przeliczamy jak dawny zapis.
+     */
     private static Map<PermissionCategory, PermissionLevel> capped(Actor actor,
             Map<PermissionCategory, PermissionLevel> requested) {
+        Map<PermissionCategory, PermissionLevel> wanted = requested.containsKey(PermissionCategory.SALES)
+                ? LegacyPermissions.expand(requested) : requested;
         Map<PermissionCategory, PermissionLevel> own = actor.permissions();
         Map<PermissionCategory, PermissionLevel> result = new HashMap<>();
-        requested.forEach((category, level) -> {
+        wanted.forEach((category, level) -> {
             if (category == null || level == null) {
                 return;
             }
             PermissionLevel max = own.get(category);
             if (max == null || !max.includes(level)) {
                 throw ApiException.forbidden("Nie możesz dać randze uprawnienia „" + category.label() + ": "
-                        + (level == PermissionLevel.EDIT ? "edycja" : "podgląd") + "”, którego sam nie masz");
+                        + (level == PermissionLevel.EDIT ? "zarządzanie" : "użytkowanie") + "”, którego sam nie masz");
             }
             result.put(category, level);
         });

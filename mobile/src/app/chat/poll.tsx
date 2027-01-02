@@ -90,7 +90,7 @@ export default function ChatPollScreen() {
             onValueChange={setMultiple}
             accessibilityLabel="Można wybrać kilka odpowiedzi"
             trackColor={{ true: c.accent, false: t.barMuted }}
-            thumbColor="#ffffff"
+            thumbColor={multiple ? c.accentText : '#ffffff'}
           />
         </View>
         {error ? (

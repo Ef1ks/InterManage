@@ -90,7 +90,7 @@ function Hierarchy({ storeId, data }: { storeId: string; data: StoreRoles }) {
   const outside = data.roles.filter((rank) => rank.outsideHierarchy)
   const mine = data.roles.find((rank) => rank.id === data.myRoleId)
   const myIndex = mine && !mine.admin && !mine.outsideHierarchy ? hierarchy.indexOf(mine) : -1
-  /** Przestawia Aderon i właściciel każdą rangę, pozostali z edycją Pracowników tylko te pod sobą. */
+  /** Przestawia Aderon i właściciel każdą rangę, pozostali z Zarządzaniem Hierarchią tylko te pod sobą. */
   const movable = (rank: StoreRole) => data.admin || (data.canEdit && myIndex >= 0 && hierarchy.indexOf(rank) > myIndex)
 
   const onDragEnd = ({ active, over }: DragEndEvent) => {
@@ -300,6 +300,8 @@ function RankRow({
 }) {
   const { data: categories = [] } = usePermissionCategories()
   const granted = categories.filter((category) => rank.permissions[category.code])
+  const managed = granted.filter((category) => rank.permissions[category.code] === 'EDIT').length
+  const groups = [...new Set(granted.map((category) => category.groupLabel))]
   return (
     <li
       ref={rowRef}
@@ -329,12 +331,8 @@ function RankRow({
           {rank.admin
             ? 'Wszystkie uprawnienia w tym sklepie, bez ustawień firmy'
             : granted.length === 0
-              ? 'Bez dostępu do narzędzi'
-              : granted
-                  .map(
-                    (category) => `${category.label}${rank.permissions[category.code] === 'EDIT' ? ' (edycja)' : ''}`,
-                  )
-                  .join(', ')}
+              ? 'Bez dostępu do modułów'
+              : `${granted.length} z ${categories.length} modułów${managed > 0 ? `, zarządzanie: ${managed}` : ''} · ${groups.join(', ')}`}
         </div>
       </div>
       <span

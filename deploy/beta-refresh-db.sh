@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Podmienia bazę bety na świeżą kopię produkcji. Uruchamiać w LXC Postgresa (192.168.33.110) jako postgres:
+# Podmienia bazę bety na świeżą kopię produkcji. Uruchamiać w LXC Postgresa (10.77.33.101) jako postgres:
 #   sudo -u postgres bash beta-refresh-db.sh
-# Przedtem zatrzymaj backend bety (na 192.168.33.113: cd /opt/intermanage-beta && docker compose stop backend),
+# Przedtem zatrzymaj backend bety (na 10.77.33.102: cd /opt/intermanage-beta && docker compose stop backend),
 # potem go uruchom (docker compose up -d): Flyway dołoży migracje z gałęzi beta, których produkcja jeszcze nie ma.
 # Produkcja jest tylko czytana (pg_dump), nic w niej się nie zmienia.
 set -euo pipefail

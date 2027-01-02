@@ -35,6 +35,11 @@ import jakarta.validation.Valid;
 public class ShelfMapController {
 
     static final String VIEW = "hasAuthority('SHELF_MAP:VIEW') and " + Access.STORE;
+    /** Układ mapy czytają też Daty ważności i Obchody. */
+    static final String ANY_VIEW = "hasAnyAuthority('SHELF_MAP:VIEW', 'SHELF_EXPIRY:VIEW', 'SHELF_ROUNDS:VIEW') and "
+            + Access.STORE;
+    static final String EXPIRY = "hasAuthority('SHELF_EXPIRY:VIEW') and " + Access.STORE;
+    static final String ROUNDS = "hasAuthority('SHELF_ROUNDS:VIEW') and " + Access.STORE;
     static final String EDIT = "hasAuthority('SHELF_MAP:EDIT') and " + Access.STORE;
 
     private final ShelfFeatureService features;
@@ -59,7 +64,7 @@ public class ShelfMapController {
     }
 
     @GetMapping
-    @PreAuthorize(VIEW)
+    @PreAuthorize(ANY_VIEW)
     public ShelfDtos.MapResponse map(@PathVariable UUID storeId) {
         features.require(storeId);
         return service.map(storeId);
@@ -198,7 +203,7 @@ public class ShelfMapController {
     }
 
     @GetMapping("/locations")
-    @PreAuthorize(VIEW)
+    @PreAuthorize(ANY_VIEW)
     public List<ShelfDtos.Location> locations(@PathVariable UUID storeId, @RequestParam String itm8) {
         features.require(storeId);
         return service.locations(storeId, itm8);

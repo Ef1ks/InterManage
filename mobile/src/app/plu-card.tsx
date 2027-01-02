@@ -57,7 +57,7 @@ export default function PluCardScreen() {
   const [photos, setPhotos] = useState<Record<string, string>>({})
   const [error, setError] = useState<string | null>(null)
 
-  const canEdit = !!me && (me.owner || me.permissions.DATA_ENTRY === 'EDIT')
+  const canEdit = !!me && (me.owner || !!me.permissions.ARTICLE_CHANGES)
   if (!store) return <Loading />
 
   const take = async (source: 'camera' | 'library') => {

@@ -31,8 +31,8 @@ import jakarta.validation.Valid;
 public class PluCardController {
 
     private static final String STORE = " and @storeAccess.canAccess(authentication, #storeId)";
-    private static final String VIEW = "hasAuthority('DATA_ENTRY:VIEW')" + STORE;
-    private static final String EDIT = "hasAuthority('DATA_ENTRY:EDIT')" + STORE;
+    private static final String VIEW = "hasAuthority('DATA_TOOLS:VIEW')" + STORE;
+    private static final String EDIT = "hasAuthority('ARTICLE_CHANGES:VIEW')" + STORE;
 
     private final PluCardService service;
 

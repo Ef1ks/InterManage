@@ -25,7 +25,7 @@ public class StockGapController {
     }
 
     @GetMapping
-    @PreAuthorize("hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('REPORT_STOCK_GAPS:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public StockGapReport report(@PathVariable UUID storeId, @ModelAttribute StockGapRequest request) {
         return reportService.report(storeId, request);
     }

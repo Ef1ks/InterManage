@@ -38,6 +38,8 @@ import { SupplierTurnoverReport } from '@/features/sales/SupplierTurnoverReport'
 import { TopSalesReport } from '@/features/sales/TopSalesReport'
 import { ZeroStockReport } from '@/features/sales/ZeroStockReport'
 import { SalesComparisonReport } from '@/features/sales/SalesComparisonReport'
+import { hasPermission, useCurrentUser } from '@/features/auth/api'
+import { reportModule } from '@/features/sales/modules'
 import { salesPaths } from '@/features/sales/paths'
 
 function DeliCostReport({ storeId }: { storeId: string }) {
@@ -134,8 +136,10 @@ export function ReportPanel({
     }) as typeof dataRouter.router,
   }
 
+  const me = useCurrentUser()
   const Report = REPORTS[pathname]
-  if (!Report) return null
+  const category = reportModule(pathname)
+  if (!Report || !category || !hasPermission(me, category)) return null
   return (
     <aside
       aria-label="Raport"

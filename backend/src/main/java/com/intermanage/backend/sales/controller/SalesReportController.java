@@ -92,7 +92,7 @@ public class SalesReportController {
      * {@code REGULAR}) zostawia w wierszach sprzedaż z dni promocji albo całość bez niej.
      */
     @GetMapping("/sales-comparison")
-    @PreAuthorize("(hasAuthority('SALES:VIEW') or (" + STORE_RESULTS_TOTALS + ")) and " + Access.STORE)
+    @PreAuthorize("(hasAnyAuthority('REPORT_COMPARISON:VIEW', 'REPORT_DELI_COSTS:VIEW') or (" + STORE_RESULTS_TOTALS + ")) and " + Access.STORE)
     public SalesComparisonResponse salesComparison(@PathVariable UUID storeId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate previousFrom,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate previousTo,
@@ -111,7 +111,7 @@ public class SalesReportController {
 
     /** Sprzedaż brutto z dni promocji w obu okresach porównania (kafelek nad tabelą). */
     @GetMapping("/sales-comparison/promotions")
-    @PreAuthorize("(hasAuthority('SALES:VIEW') or (" + STORE_RESULTS_PROMOTIONS + ")) and " + Access.STORE)
+    @PreAuthorize("(hasAnyAuthority('REPORT_COMPARISON:VIEW', 'REPORT_DELI_COSTS:VIEW') or (" + STORE_RESULTS_PROMOTIONS + ")) and " + Access.STORE)
     public SalesPromotionShare salesComparisonPromotions(@PathVariable UUID storeId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate previousFrom,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate previousTo,
@@ -213,7 +213,7 @@ public class SalesReportController {
 
     /** Skąd są koszty garmażu: najnowszy raport dokumentów i do którego dnia sięgają wgrane raporty. */
     @GetMapping("/deli-costs")
-    @PreAuthorize("hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAnyAuthority('REPORT_COMPARISON:VIEW', 'REPORT_DELI_COSTS:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public DeliCostsOverview deliCosts(@PathVariable UUID storeId) {
         return deliCostReportService.overview(storeId);
     }
@@ -223,7 +223,7 @@ public class SalesReportController {
      * (koszt i marża tylko przy całym garmażu). {@code parent} jak w porównaniu sprzedaży, w obrębie rejonu 36.
      */
     @GetMapping("/deli-comparison")
-    @PreAuthorize("hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAnyAuthority('REPORT_COMPARISON:VIEW', 'REPORT_DELI_COSTS:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public SalesComparisonResponse deliComparison(@PathVariable UUID storeId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate previousFrom,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate previousTo,
@@ -235,7 +235,7 @@ public class SalesReportController {
 
     /** Wykres w raporcie kosztów garmażu: przy całym garmażu z kosztem protokołów reprezentacji z dnia. */
     @GetMapping("/deli-history")
-    @PreAuthorize("hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAnyAuthority('REPORT_COMPARISON:VIEW', 'REPORT_DELI_COSTS:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public SalesHistoryResponse deliHistory(@PathVariable UUID storeId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,

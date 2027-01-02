@@ -17,7 +17,7 @@ import com.intermanage.backend.promotion.service.PromotionReportService;
 /** Skuteczność promocji (kafelek w Sprzedaży i raportach). */
 @RestController
 @RequestMapping("/api/stores/{storeId}/reports/promotions")
-@PreAuthorize("hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+@PreAuthorize("hasAuthority('REPORT_PROMOTIONS:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
 public class PromotionReportController {
 
     private final PromotionReportService promotionReportService;

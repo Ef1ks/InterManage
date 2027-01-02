@@ -154,6 +154,37 @@ public class CorrectionMacroService {
                 userId);
     }
 
+    /**
+     * „Spróbuj ponownie” po nieudanej korekcie: ta sama korekta od początku, w nowym protokole. Nie po „Zakończ” ani gdy
+     * nie wiadomo, gdzie makro stanęło: druga taka sama korekta odjęłaby towar jeszcze raz.
+     */
+    @Transactional
+    public AgentMacroApi.Job retry(UUID storeId, UUID jobId, UUID userId) {
+        // Dwa kliknięcia naraz: drugie czeka i widzi już zlecenie pierwszego.
+        jobs.lockQueue("agent-macros:" + storeId);
+        AgentMacroJob job = jobs.findByIdAndStoreId(jobId, storeId)
+                .filter(found -> found.getKind() == AgentMacroKind.CORRECTION)
+                .orElseThrow(() -> ApiException.notFound("Nie znaleziono makra"));
+        if (job.getStatus() != AgentMacroStatus.FAILED) {
+            throw ApiException.conflict("Ta korekta nie skończyła się błędem");
+        }
+        if (CorrectionMacro.mayBeClosed(job.getMacro(), job.getResultMessage())) {
+            throw ApiException.conflict("Ta korekta mogła się już zakończyć. Sprawdź protokół w Mercalys");
+        }
+        List<AgentMacroJob> same = job.getReference() != null
+                ? jobs.findByStoreIdAndKindAndReferenceIn(storeId, AgentMacroKind.CORRECTION,
+                        List.of(job.getReference()))
+                : jobs.findByStoreIdAndKindAndReferenceIsNullAndCreatedAtAfter(storeId, AgentMacroKind.CORRECTION,
+                        job.getCreatedAt()).stream().filter(other -> other.getTitle().equals(job.getTitle())).toList();
+        if (same.stream().anyMatch(other -> other.getCreatedAt().isAfter(job.getCreatedAt())
+                && !NOT_TAKEN.contains(other.getStatus()))) {
+            throw ApiException.conflict("Tę korektę zlecono już jeszcze raz");
+        }
+        return macros.correction(storeId, job.getTitle(),
+                CorrectionMacro.again(job.getMacro(), LocalDate.now(StoreTime.ZONE)), job.getReference(),
+                job.getItemCount(), null, userId);
+    }
+
     private static String title(List<CorrectionMacro.Item> items, boolean returned) {
         Set<String> bons = new LinkedHashSet<>();
         items.forEach(item -> bons.add(item.bonNumber()));

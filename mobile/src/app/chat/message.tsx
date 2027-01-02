@@ -10,7 +10,7 @@ import { Loading } from '@/components/ui'
 import { useThread } from '@/lib/chat'
 import { dayLabel, messageTime } from '@/lib/chat-format'
 import { receiptsOf } from '@/lib/chat-receipts'
-import { useChatColors } from '@/lib/chat-themes'
+import { mineColors, useChatColors } from '@/lib/chat-themes'
 import { useTheme } from '@/lib/theme'
 import type { ChatPerson } from '@/lib/types'
 
@@ -31,7 +31,7 @@ export default function ChatMessageInfoScreen() {
     <ScrollView contentContainerStyle={{ padding: 16, gap: 22, paddingBottom: insets.bottom + 24 }}>
       <View style={{ gap: 8 }}>
         <View style={[styles.bubble, { backgroundColor: c.out }]}>
-          <Text numberOfLines={6} style={{ color: c.text, fontSize: 15, lineHeight: 21 }}>
+          <Text numberOfLines={6} style={{ color: mineColors(c).text, fontSize: 15, lineHeight: 21 }}>
             {messageText(message)}
           </Text>
         </View>

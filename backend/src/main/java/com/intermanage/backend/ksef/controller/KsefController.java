@@ -69,7 +69,7 @@ public class KsefController {
      * i ustawienia zostają przy {@code KSEF_INVOICES}.
      */
     private static final String READ =
-            "hasAnyAuthority('KSEF_INVOICES:VIEW', 'DATA_ENTRY:VIEW', 'DOCUMENTS:VIEW', 'SALES:VIEW')"
+            "hasAnyAuthority('KSEF_INVOICES:VIEW', 'DATA_ENTRY:VIEW', 'DOCUMENTS:VIEW', 'REPORT_RECEIPTS:VIEW')"
             + " and @storeAccess.canAccess(authentication, #storeId)";
 
     private final KsefInvoiceService invoiceService;

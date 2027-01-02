@@ -126,6 +126,9 @@ class DeliveryAutomationIntegrationTests {
     @Autowired
     TransactionTemplate transactions;
 
+    @Autowired
+    com.intermanage.backend.ksef.service.KsefInvoiceItemTextService itemTexts;
+
     @MockitoBean
     DeliveryDocumentReader reader;
 
@@ -1461,6 +1464,82 @@ class DeliveryAutomationIntegrationTests {
         assertThat(asked.getFirst().options()).extracting(DeliveryEntryAssistant.SubfamilyOption::path)
                 .contains("30 30_NAPOJE > 3001 PIWO > 300102 PIWO SMAKOWE");
         assertThat(asked.getFirst().options()).allMatch(option -> !option.examples().isEmpty());
+    }
+
+    /**
+     * „Załóż kartotekę” z asystenta liczy się jak nowy artykuł z dostawy: cena sztuki z kartonu, niepewna podrodzina
+     * drugim zapytaniem, dostawca, VAT, cena i kaucja z faktury; z fakturą bez kodów po nazwie, też do sprawdzenia.
+     */
+    @Test
+    void assistantArticleDraftIsFilledLikeDeliveryLine() throws Exception {
+        String nomenclatureImport = jdbc.queryForObject("""
+                insert into nomenclature_imports (store_id, file_name, total_rows, created_count, updated_count,
+                    missing_count)
+                values (?::uuid, 'nomenklatury.pdf', 4, 4, 0, 0) returning id""", String.class, storeId);
+        for (String[] item : new String[][] {{"30", "REGION", "30_NAPOJE"}, {"3001", "FAMILY", "PIWO"},
+                {"300101", "SUBFAMILY", "PIWO JASNE"}, {"300102", "SUBFAMILY", "PIWO SMAKOWE"}}) {
+            jdbc.update("""
+                    insert into nomenclatures (store_id, code, level, name, last_import_id, parent_id)
+                    values (?::uuid, ?, ?, ?, ?::uuid, (select n.id from nomenclatures n
+                        where n.store_id = ?::uuid and n.code = left(?, length(?) - 2)))""",
+                    storeId, item[0], item[1], item[2], nomenclatureImport, storeId, item[0], item[0]);
+        }
+        doAnswer(call -> {
+            SuggestionRequest request = call.getArgument(1);
+            return new SuggestionResponse(true, null, request.items().stream()
+                    .map(item -> new SuggestionResponse.Suggestion(item.key(), null, "PIWO JASNE PUSZKA 500ML", "MARKA",
+                            "L", new BigDecimal("0.500"), false, null, SuggestionStatus.TO_CHECK,
+                            new BigDecimal("0.5"), List.of(
+                                    new SuggestionResponse.Proposal("300101",
+                                            List.of(SuggestionResponse.Source.MODEL)),
+                                    new SuggestionResponse.Proposal("300102",
+                                            List.of(SuggestionResponse.Source.NAMES))),
+                            true))
+                    .toList(), null);
+        }).when(suggestionService).suggest(any(), any(), any());
+        when(assistant.available()).thenReturn(true);
+        when(assistant.subfamilies(any(), any())).thenAnswer(call -> {
+            List<DeliveryEntryAssistant.SubfamilyQuestion> questions = call.getArgument(1);
+            return Map.of(questions.getFirst().no(),
+                    new DeliveryEntryAssistant.SubfamilyChoice("300102", "smak w nazwie"));
+        });
+        invoice("FV 1/2026", "<FaWiersz><NrWierszaFa>4</NrWierszaFa><P_7>PIWO JASNE PUSZKA 0,5L /24/</P_7>"
+                + "<GTIN>5901234123457</GTIN><P_8A>KAR</P_8A><P_8B>2</P_8B><P_9A>48.00</P_9A><P_11>96.00</P_11>"
+                + "<P_12>23</P_12></FaWiersz>", "123.50");
+        invoice("FV 2/2026", "<FaWiersz><NrWierszaFa>4</NrWierszaFa><P_7>CYDR GRUSZK 0,5L</P_7>"
+                + "<GTIN>5900000000489</GTIN>"
+                + "<P_8A>SZT</P_8A><P_8B>10</P_8B><P_9A>2.50</P_9A><P_11>25.00</P_11><P_12>23</P_12></FaWiersz>",
+                "52.50");
+        itemTexts.fillMissing();
+
+        String drafts = "/api/stores/" + storeId + "/new-articles/draft";
+        mvc.perform(post(drafts).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"ean\":\"5901234123457\",\"name\":\"piwo jasne\",\"weighed\":false,\"deposit\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.purchasePrice").value(2))
+                .andExpect(jsonPath("$.subfamilyCode").value("300102"))
+                .andExpect(jsonPath("$.supplierId").value(supplierId))
+                .andExpect(jsonPath("$.vatPercent").value(23))
+                .andExpect(jsonPath("$.salePrice").value(3.49))
+                .andExpect(jsonPath("$.depositCode").value(70))
+                .andExpect(jsonPath("$.checks", org.hamcrest.Matchers.hasItem(
+                        org.hamcrest.Matchers.startsWith("Podrodzinę 300102 wybrało AI"))))
+                .andExpect(jsonPath("$.checks", org.hamcrest.Matchers.hasItem(
+                        org.hamcrest.Matchers.startsWith("Markę MARKA AI wybrało"))));
+
+        // Faktura bez kodów: pozycję wybiera model z faktur pasujących do nazwy.
+        when(assistant.sameProducts(any())).thenAnswer(call -> {
+            List<DeliveryEntryAssistant.LinkQuestion> questions = call.getArgument(0);
+            return questions.getFirst().candidates().stream().filter(item -> item.name().startsWith("CYDR")).findFirst()
+                    .map(item -> Map.of(1, item.itm8())).orElse(Map.of());
+        });
+        mvc.perform(post(drafts).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"ean\":\"5900000000480\",\"name\":\"cydr gruszkowy\",\"weighed\":false,\"deposit\":false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.purchasePrice").value(2.5))
+                .andExpect(jsonPath("$.supplierId").value(supplierId))
+                .andExpect(jsonPath("$.checks", org.hamcrest.Matchers.hasItem(
+                        org.hamcrest.Matchers.containsString("dobrało AI po nazwie"))));
     }
 
     @Test

@@ -23,11 +23,11 @@ import jakarta.validation.constraints.Size;
 
 /**
  * Okazje cenowe (kafelek w Raportach): mocne artykuły, na których można podnieść cenę albo kupić taniej. Uzasadnienia
- * AI to też odczyt raportu (zapisują się tylko jako pamięć odpowiedzi modelu), więc wystarcza {@code SALES:VIEW}.
+ * AI to też odczyt raportu (zapisują się tylko jako pamięć odpowiedzi modelu), więc wystarcza {@code REPORT_PRICE_OPPORTUNITIES:VIEW}.
  */
 @RestController
 @RequestMapping("/api/stores/{storeId}/reports/price-opportunities")
-@PreAuthorize("hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+@PreAuthorize("hasAuthority('REPORT_PRICE_OPPORTUNITIES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
 public class PriceOpportunityController {
 
     private final PriceOpportunityService service;

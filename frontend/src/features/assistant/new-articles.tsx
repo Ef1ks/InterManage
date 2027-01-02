@@ -58,7 +58,7 @@ export function NewArticleQuestion({
 }
 
 function ProposalRow({ storeId, proposal }: { storeId: string; proposal: ArticleProposal }) {
-  const canEdit = useCan('DATA_ENTRY', 'EDIT')
+  const canEdit = useCan('ARTICLE_CHANGES')
   const draft = useNewArticleDraft(storeId)
   const [open, setOpen] = useState(false)
   const { order } = proposal
@@ -144,7 +144,7 @@ export function NewArticleState({
   /** Uprawnienie miejsca, z którego pochodzi zlecenie (kalkulator cen), zamiast Wprowadzania danych. */
   allowed?: boolean
 }) {
-  const canEnterData = useCan('DATA_ENTRY', 'EDIT')
+  const canEnterData = useCan('ARTICLE_CHANGES')
   const canEdit = allowed || canEnterData
   const { retry, confirm, cancel, busy } = useNewArticleActions(storeId)
   const { status } = article

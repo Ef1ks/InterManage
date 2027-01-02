@@ -21,7 +21,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import com.intermanage.backend.auth.entity.PermissionLevel;
 import com.intermanage.backend.auth.repository.AppUserRepository;
 import com.intermanage.backend.auth.repository.UserStoreRoleRepository;
 import com.intermanage.backend.chat.entity.ChatNotice;
@@ -222,10 +221,9 @@ public class NoticeService {
 
     private Set<UUID> recipients(UUID storeId, ChatNoticeKind kind) {
         Set<UUID> result = new LinkedHashSet<>();
-        storeRoles.findActiveInStore(storeId).stream().filter(assigned -> {
-            PermissionLevel level = assigned.getRole().effectivePermissions().get(kind.category());
-            return level != null && level.includes(kind.level());
-        }).forEach(assigned -> result.add(assigned.getUser().getId()));
+        storeRoles.findActiveInStore(storeId).stream()
+                .filter(assigned -> kind.reaches(assigned.getRole().effectivePermissions()))
+                .forEach(assigned -> result.add(assigned.getUser().getId()));
         if (kind.owners()) {
             result.addAll(users.findActiveOwnerIds());
         }

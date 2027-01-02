@@ -15,7 +15,7 @@ export function useSupplierTaskFiles(storeId: string) {
   })
 }
 
-/** Zapamiętuje odpowiedzi dla wszystkich sklepów (`SALES:EDIT`). */
+/** Zapamiętuje odpowiedzi dla wszystkich sklepów (Zarządzanie obrotami). */
 export function useSaveSupplierTaskAnswers(storeId: string) {
   return useMutation({
     mutationFn: (answers: SupplierTaskAnswer[]) =>

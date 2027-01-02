@@ -24,6 +24,7 @@ import com.intermanage.backend.auth.entity.PermissionCategory;
 import com.intermanage.backend.auth.entity.PermissionLevel;
 import com.intermanage.backend.auth.entity.StoreRole;
 import com.intermanage.backend.staff.entity.StaffEmployee;
+import com.intermanage.backend.layout.dto.PageLayoutsResponse;
 import com.intermanage.backend.store.dto.StoreSummary;
 import com.intermanage.backend.store.entity.Store;
 
@@ -38,7 +39,8 @@ public interface UserMapper {
     @Mapping(target = "adminStores", expression = "java(adminStores(user, stores))")
     @Mapping(target = "taskAssignStores", expression = "java(taskAssignStores(user, stores))")
     @Mapping(target = "stores", source = "stores")
-    @Mapping(target = "sidebarOrders", source = "sidebarOrders")
+    @Mapping(target = "pageLayouts", source = "pageLayouts")
+    @Mapping(target = "sidebarOrders", expression = "java(java.util.Map.of())")
     @Mapping(target = "id", source = "user.id")
     @Mapping(target = "background", source = "background")
     @Mapping(target = "avatar", source = "avatar")
@@ -47,7 +49,7 @@ public interface UserMapper {
     @Mapping(target = "shelfMapStores", source = "shelfMapStores")
     @Mapping(target = "teamStores", source = "teamStores")
     @Mapping(target = "downloadNotifications", source = "user.downloadNotifications")
-    MeResponse toMeResponse(AppUser user, List<StoreSummary> stores, Map<UUID, List<String>> sidebarOrders,
+    MeResponse toMeResponse(AppUser user, List<StoreSummary> stores, PageLayoutsResponse pageLayouts,
             BackgroundResponse background, AvatarResponse avatar, Integer idleLockMinutes,
             List<UUID> shelfMapStores, List<UUID> teamStores);
 

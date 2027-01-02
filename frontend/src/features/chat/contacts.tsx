@@ -108,7 +108,7 @@ export function ContactCard({ person, meId }: { person: ChatPerson; meId: string
       },
     )
   return (
-    <span className="-mx-0.5 mt-0.5 flex w-64 max-w-full flex-col gap-2 rounded-md bg-black/5 p-2 no-underline not-italic dark:bg-white/7">
+    <span className="-mx-0.5 mt-0.5 flex w-64 max-w-full flex-col gap-2 rounded-md bg-foreground/8 p-2 no-underline not-italic">
       <button
         type="button"
         onClick={() => openProfile(person.id)}

@@ -49,6 +49,10 @@ public class AiUsage {
     @Column(name = "total_tokens", nullable = false, updatable = false)
     private int totalTokens;
 
+    /** Wyszukiwania Google wykonane przez model przy tym zapytaniu (V348). */
+    @Column(name = "web_searches", nullable = false, updatable = false)
+    private int webSearches;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -56,7 +60,7 @@ public class AiUsage {
     }
 
     public AiUsage(UUID storeId, UUID userId, AiFeature feature, String model, int promptTokens, int outputTokens,
-            int thoughtTokens, int cachedTokens, int totalTokens) {
+            int thoughtTokens, int cachedTokens, int totalTokens, int webSearches) {
         this.storeId = storeId;
         this.userId = userId;
         this.feature = feature;
@@ -66,6 +70,7 @@ public class AiUsage {
         this.thoughtTokens = thoughtTokens;
         this.cachedTokens = cachedTokens;
         this.totalTokens = totalTokens;
+        this.webSearches = webSearches;
         this.createdAt = Instant.now();
     }
 

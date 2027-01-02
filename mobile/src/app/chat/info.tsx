@@ -493,7 +493,7 @@ function PostingRow({ conversation, theme: t }: { conversation: ChatConversation
           }
           accessibilityLabel="Piszą tylko osoby zarządzające"
           trackColor={{ true: c.accent, false: t.barMuted }}
-          thumbColor="#ffffff"
+          thumbColor={adminsOnly ? c.accentText : '#ffffff'}
         />
       </View>
     </Section>

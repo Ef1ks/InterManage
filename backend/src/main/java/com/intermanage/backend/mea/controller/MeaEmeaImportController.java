@@ -24,7 +24,7 @@ import jakarta.validation.Valid;
 
 /**
  * Historia zamówień z eMEA (jednorazowo przy przejściu sklepu na aplikację): przeglądarka zaczyna wczytanie i wysyła
- * zamówienia odczytane z mea.db porcjami. Zmienia dane sklepu, więc wymaga DATA_ENTRY:EDIT; listę wczytań widzi
+ * zamówienia odczytane z mea.db porcjami. Zmienia dane sklepu, więc wymaga MEA_ONLINE:EDIT; listę wczytań widzi
  * każdy, kto pracuje na MEA.
  */
 @RestController
@@ -38,21 +38,21 @@ public class MeaEmeaImportController {
     }
 
     @GetMapping
-    @PreAuthorize("hasAuthority('DATA_ENTRY:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('MEA_ONLINE:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public List<MeaEmeaImportResponse> list(@PathVariable UUID storeId) {
         return service.list(storeId);
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAuthority('DATA_ENTRY:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('MEA_ONLINE:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
     public MeaEmeaImportResponse start(@PathVariable UUID storeId, @Valid @RequestBody MeaEmeaImportStart request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return service.start(storeId, request.fileName(), principal.getId());
     }
 
     @PostMapping("/{importId}/orders")
-    @PreAuthorize("hasAuthority('DATA_ENTRY:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('MEA_ONLINE:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
     public MeaEmeaImportResponse orders(@PathVariable UUID storeId, @PathVariable UUID importId,
             @Valid @RequestBody MeaEmeaOrdersRequest request) {
         return service.add(storeId, importId, request);

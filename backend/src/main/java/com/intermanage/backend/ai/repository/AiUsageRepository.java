@@ -25,6 +25,10 @@ public interface AiUsageRepository extends JpaRepository<AiUsage, UUID> {
             """)
     List<Totals> sumByModel(UUID storeId, Instant from, Instant to);
 
+    /** Wyszukiwania Google wszystkich sklepów od {@code from}. */
+    @Query("select coalesce(sum(u.webSearches), 0) from AiUsage u where u.webSearches > 0 and u.createdAt >= :from")
+    long sumWebSearchesSince(Instant from);
+
     interface Totals {
         String getModel();
 

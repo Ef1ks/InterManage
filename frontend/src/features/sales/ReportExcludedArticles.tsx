@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useCan } from '@/features/auth/api'
+import { EXCLUSION_MODULES } from '@/features/sales/modules'
 import { useExcludeReportArticles, useRemoveReportExcluded, useReportExcludedArticles } from '@/features/sales/api'
 import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
 import { ApiError } from '@/lib/api'
@@ -46,7 +47,7 @@ type Article = { itm8: string; name: string | null }
  * zniknęły z tabeli od razu, zanim raport policzy się od nowa.
  */
 export function useArticleExclusion(storeId: string, report: ArticleExclusionReport) {
-  const canEdit = useCan('SALES', 'VIEW')
+  const canEdit = useCan(EXCLUSION_MODULES[report])
   const exclude = useExcludeReportArticles(storeId, report)
   const remove = useRemoveReportExcluded(storeId, report)
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set())
@@ -133,7 +134,7 @@ export function ReportExcludedDialog({
   const excluded = useReportExcludedArticles(storeId, report)
   const remove = useRemoveReportExcluded(storeId, report)
   const exclude = useExcludeReportArticles(storeId, report)
-  const canEdit = useCan('SALES', 'VIEW')
+  const canEdit = useCan(EXCLUSION_MODULES[report])
   const [open, setOpen] = useState(false)
   const items = excluded.data ?? []
   if (items.length === 0 && !open) return null

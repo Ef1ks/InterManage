@@ -39,6 +39,30 @@ class CorrectionMacroTests {
     }
 
     @Test
+    void failedCorrectionIsRepeatedOnlyBeforeItWasClosed() {
+        String macro = CorrectionMacro.build(List.of(
+                new CorrectionMacro.Item("1152600", "0000099018320", BigDecimal.ONE, BigDecimal.ONE, true)),
+                LocalDate.of(2026, 12, 31), "9", true);
+        String stopped = "Pole straciło kursor.\n\nMakro zatrzymane na linii 216:\n";
+        // Odtwarzacz wstawia numer okna w miejsce tytułu.
+        assertThat(CorrectionMacro.mayBeClosed(macro, stopped
+                + "WEBKEY|ahk_id 0x10320|txtZ6_CodeArticle_TxtBox|^a0000099018320{Enter}")).isFalse();
+        assertThat(CorrectionMacro.mayBeClosed(macro, stopped + "WINOPEN|Mercalys ahk_exe Mercalys.exe|***"))
+                .isFalse();
+        assertThat(CorrectionMacro.mayBeClosed(macro, stopped
+                + "WEBCLICK|ahk_id 0x10320|btnB3_Cloturer_LnkBouton")).isTrue();
+        assertThat(CorrectionMacro.mayBeClosed(macro, stopped + "PDFPRINTALL|ahk_class AcrobatSDIWindow|20000"))
+                .isTrue();
+        assertThat(CorrectionMacro.mayBeClosed(macro, stopped + "WEBCLICK|Les Mousquetaires|Oui")).isTrue();
+        assertThat(CorrectionMacro.mayBeClosed(macro, "Komputer się wyłączył")).isTrue();
+        assertThat(CorrectionMacro.mayBeClosed(macro, null)).isTrue();
+
+        assertThat(CorrectionMacro.again(macro, LocalDate.of(2027, 1, 2))).isEqualTo(CorrectionMacro.build(List.of(
+                new CorrectionMacro.Item("1152600", "0000099018320", BigDecimal.ONE, BigDecimal.ONE, true)),
+                LocalDate.of(2027, 1, 2), "9", true));
+    }
+
+    @Test
     void withoutPrintPdfIsOnlyClosed() {
         String macro = CorrectionMacro.build(List.of(
                 new CorrectionMacro.Item("55", "5900000000002", BigDecimal.ONE, BigDecimal.ONE, true)),

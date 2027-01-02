@@ -171,7 +171,12 @@ GET /layouts/{key} | Układ widoku
 PUT /layouts/{key} | Zapis układu widoku
 
 == Uprawnienia i rangi
-GET /api/permission-categories | Kategorie uprawnień
+GET /api/permission-categories | Moduły do nadania w uprawnieniach
+GET /api/settings/page-layouts | Historia wyglądu i nazw
+POST /api/settings/page-layouts | Zapis wyglądu i nazw
+POST /api/settings/page-layouts/{id}/undo | Cofnięcie zapisu wyglądu i nazw
+GET /api/settings/permission-modules | Nowe moduły czekające na uprawnienia
+POST /api/settings/permission-modules/{module}/review | Ustawienie uprawnień nowego modułu
 GET ~/roles | Rangi sklepu
 POST ~/roles | Nowa ranga
 PUT ~/roles/{roleId} | Zmiana rangi
@@ -1385,7 +1390,6 @@ GET ~/file-locations | Ścieżki folderów
 PUT ~/file-locations | Zapis ścieżek folderów
 GET ~/proto-settings | Ustawienia plików PROTO
 PUT ~/proto-settings | Zapis ustawień plików PROTO
-PUT ~/sidebar-order | Kolejność menu
 
 == Kolejka plików sklepu | ~/file-queue
 GET | Pliki w kolejce

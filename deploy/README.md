@@ -2,16 +2,16 @@
 
 ```
 push na main → GitHub Actions: testy → obrazy ghcr.io/ef1ks/intermanage-{backend,frontend}
-             → Tailscale (subnet router na hoście pve) → SSH do LXC 192.168.33.113 → docker compose pull && up -d
-internet → Cloudflare (HTTPS) → tunel cloudflared w LXC → nginx (web) → /api → backend → PostgreSQL (LXC 192.168.33.110)
+             → Tailscale (subnet router na hoście pve) → SSH do LXC 10.77.33.102 → docker compose pull && up -d
+internet → Cloudflare (HTTPS) → tunel cloudflared w LXC → nginx (web) → /api → backend → PostgreSQL (LXC 10.77.33.101)
 ```
 
-## 0. PostgreSQL (osobny LXC 192.168.33.110)
+## 0. PostgreSQL (osobny LXC 10.77.33.101)
 
 Baza musi przyjmować połączenia z LXC aplikacji: `listen_addresses = '*'` (albo adres LXC) w `postgresql.conf` i w `pg_hba.conf`:
 
 ```
-host  intermanage_prod  intermanage_prod  192.168.33.113/32  scram-sha-256
+host  intermanage_prod  intermanage_prod  10.77.33.102/32  scram-sha-256
 ```
 
 Produkcja ma własną bazę i użytkownika, oddzielnie od bazy, na której pracuje się lokalnie (lokalny `spring-boot:run` nie może migrować produkcji):
@@ -27,7 +27,7 @@ Serwer nie ma otwartych portów na routerze: GitHub wchodzi przez Tailscale, uż
 
 ## 1. Kontener LXC w Proxmoxie
 
-Stały adres `192.168.33.113/24`, DNS z hosta. Docker potrzebuje w Options → Features (albo w `/etc/pve/lxc/<ID>.conf`, kontener wyłączony):
+Stały adres `10.77.33.102/24`, DNS z hosta. Docker potrzebuje w Options → Features (albo w `/etc/pve/lxc/<ID>.conf`, kontener wyłączony):
 
 ```
 features: nesting=1,keyctl=1
@@ -84,8 +84,8 @@ Kopie trafiają do folderu „Intermanage - kopie zapasowe” na Dysku. **Odtwor
 
 ```bash
 gpg --decrypt intermanage_2026-11-01_0300.dump.gpg > baza.dump        # pyta o hasło kopii
-createdb -h 192.168.33.110 -U postgres intermanage_restore              # najlepiej do nowej bazy, potem podmiana
-pg_restore -h 192.168.33.110 -U postgres --no-owner --role=intermanage_prod -d intermanage_restore baza.dump
+createdb -h 10.77.33.101 -U postgres intermanage_restore              # najlepiej do nowej bazy, potem podmiana
+pg_restore -h 10.77.33.101 -U postgres --no-owner --role=intermanage_prod -d intermanage_restore baza.dump
 ```
 
 **Wiadomości i pliki z czatu są w bazie zaszyfrowane kluczem `APP_SECRET_KEY`** (także w kopii). Odtworzona baza pokaże czat tylko z tym samym kluczem, więc przechowuj go razem z hasłem kopii, w bezpiecznym miejscu poza serwerem.
@@ -141,11 +141,11 @@ Usługa `whatsapp` (folder `whatsapp/`, Node + Baileys) łączy się z WhatsApp 
 
 ## 5. Tailscale (dostęp dla GitHub Actions)
 
-1. Host `pve` udostępnia podsieć (`tailscale up --advertise-routes=192.168.33.0/24`). W Machines → pve → Edit route settings trasa `192.168.33.0/24` musi być zatwierdzona.
+1. Host `pve` udostępnia podsieć (`tailscale up --advertise-routes=10.77.33.0/24`). W Machines → pve → Edit route settings trasa `10.77.33.0/24` musi być zatwierdzona.
 2. Admin → Access controls, dopisz tag i dostęp **tylko** do SSH serwera aplikacji (nie do całej podsieci):
    ```json
    "tagOwners": { "tag:ci": ["autogroup:admin"] },
-   "grants": [{ "src": ["tag:ci"], "dst": ["192.168.33.113/32"], "ip": ["22"] }]
+   "grants": [{ "src": ["tag:ci"], "dst": ["10.77.33.102/32"], "ip": ["22"] }]
    ```
 3. Settings → OAuth clients → nowy klient z zakresem **Auth Keys: write** i tagiem `tag:ci`.
 
@@ -158,7 +158,7 @@ Settings → Secrets and variables → Actions:
 | Sekret | Wartość |
 | --- | --- |
 | `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET` | klient OAuth z Tailscale |
-| `DEPLOY_HOST` | `192.168.33.113` |
+| `DEPLOY_HOST` | `10.77.33.102` |
 | `DEPLOY_USER` | `deploy` |
 | `DEPLOY_SSH_KEY` | zawartość prywatnego `intermanage-deploy` |
 
@@ -178,12 +178,12 @@ docker compose logs backend | grep -i owner   # hasło właściciela, jeśli OWN
 
 Zmiany idą najpierw na gałąź `beta`, a po sprawdzeniu merge do `main`. Push na `beta` przechodzi te same testy, buduje obrazy z tagiem sha i `beta` i wdraża je do `/opt/intermanage-beta` na tym samym LXC ([docker-compose.beta.yml](docker-compose.beta.yml): osobny projekt Compose, własny tunel, osobna baza). Beta nie robi zadań w tle produkcji (KSeF, MEA, kopie, raporty kasowe, push, makra serwera) i domyślnie nie wysyła maili.
 
-1. **Baza** (LXC 192.168.33.110), nigdy wspólna z produkcją, bo beta migruje schemat pierwsza:
+1. **Baza** (LXC 10.77.33.101), nigdy wspólna z produkcją, bo beta migruje schemat pierwsza:
    ```sql
    CREATE USER intermanage_beta WITH PASSWORD '...';
    CREATE DATABASE intermanage_beta OWNER intermanage_beta;
    ```
-   W `pg_hba.conf`: `host  intermanage_beta  intermanage_beta  192.168.33.113/32  scram-sha-256`, potem `select pg_reload_conf();`.
+   W `pg_hba.conf`: `host  intermanage_beta  intermanage_beta  10.77.33.102/32  scram-sha-256`, potem `select pg_reload_conf();`.
    Pusta baza wystarczy (Flyway). Kopię produkcji daje [beta-refresh-db.sh](beta-refresh-db.sh) (w LXC Postgresa jako `postgres`, backend bety zatrzymany).
 2. **Serwer:** `mkdir -p /opt/intermanage-beta && chown deploy:deploy /opt/intermanage-beta`, plik `.env` z [.env.beta.example](.env.beta.example), `chmod 600`.
 3. **Cloudflare:** Zero Trust → Networks → Tunnels → nowy tunel `intermanage-beta`, token do `TUNNEL_TOKEN` w `.env` bety, Public Hostname `beta.intermanage.pl` → `HTTP` `web:80`. Osobny tunel, bo w jednym tunelu dwa konektory w różnych sieciach Dockera nie wiedzą, który `web` jest który. Warto dołożyć Zero Trust → Access → Application na `beta.intermanage.pl` (logowanie e-mailem), żeby beta nie była publiczna.

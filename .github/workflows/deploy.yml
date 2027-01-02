@@ -1,4 +1,4 @@
-# Każdy push na main albo beta: testy → obrazy do ghcr.io → wdrożenie na serwer (LXC 192.168.33.113, przez subnet router Tailscale).
+# Każdy push na main albo beta: testy → obrazy do ghcr.io → wdrożenie na serwer (LXC 10.77.33.102, przez subnet router Tailscale).
 # main = produkcja (https://intermanage.pl, /opt/intermanage), beta = https://beta.intermanage.pl (/opt/intermanage-beta).
 # Sekrety repozytorium: TS_OAUTH_CLIENT_ID, TS_OAUTH_SECRET, DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY. Opis: deploy/README.md.
 name: Deploy
@@ -170,7 +170,7 @@ jobs:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
           tags: tag:ci
-          # Serwer jest osiągalny przez subnet router na hoście Proxmox (pve, 192.168.33.0/24).
+          # Serwer jest osiągalny przez subnet router na hoście Proxmox (pve, 10.77.33.0/24).
           args: --accept-routes
 
       - name: Klucz SSH
@@ -189,7 +189,7 @@ jobs:
           done
           tailscale status || true
           tailscale ping --c 3 pve || true
-          echo "::error::Serwer nie odpowiada na SSH przez Tailscale (host pve, trasa 192.168.33.0/24)"
+          echo "::error::Serwer nie odpowiada na SSH przez Tailscale (host pve, trasa 10.77.33.0/24)"
           exit 1
 
       - name: Wdrożenie

@@ -29,7 +29,7 @@ import com.intermanage.backend.produce.service.ProduceService;
 import jakarta.validation.Valid;
 
 /**
- * Kontrola cen zakupów świeżych: jak dostawa z bazy i wprowadzanie danych ({@code DATA_ENTRY:VIEW}), bo ceny warzyw ustala ten, kto
+ * Kontrola cen zakupów świeżych: jak dostawa z bazy i wprowadzanie danych ({@code PRODUCE_PRICES:VIEW}), bo ceny warzyw ustala ten, kto
  * wprowadza dostawy; nowe ceny to pliki i makra dla programu sklepu (praca narzędziem).
  */
 @RestController
@@ -37,7 +37,7 @@ import jakarta.validation.Valid;
 public class ProduceController {
 
     private static final String ACCESS =
-            "hasAuthority('DATA_ENTRY:VIEW') and @storeAccess.canAccess(authentication, #storeId)";
+            "hasAuthority('PRODUCE_PRICES:VIEW') and @storeAccess.canAccess(authentication, #storeId)";
 
     private final ProduceService produce;
 

@@ -45,14 +45,14 @@ public class LowMarginController {
 
     /** Przyjęcia z ostatnich {@code days} dni (domyślnie {@value LowMarginService#PERIOD_DAYS}). */
     @GetMapping
-    @PreAuthorize("hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('REPORT_RECEIPTS:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public LowMarginReport report(@PathVariable UUID storeId, @RequestParam(defaultValue = "30") int days) {
         return lowMarginService.report(storeId, days);
     }
 
     /** Ocena artykułów jednego przyjęcia PZ do kolorów na bonie (marża, promocje, cadencier). */
     @GetMapping("/deliveries/{documentId}")
-    @PreAuthorize("(hasAuthority('SALES:VIEW') or hasAuthority('DOCUMENTS:VIEW'))"
+    @PreAuthorize("(hasAuthority('REPORT_RECEIPTS:VIEW') or hasAuthority('DOCUMENTS:VIEW'))"
             + " and @storeAccess.canAccess(authentication, #storeId)")
     public DeliveryLineHints lineHints(@PathVariable UUID storeId, @PathVariable UUID documentId) {
         return lowMarginService.lineHints(storeId, documentId);
@@ -61,13 +61,13 @@ public class LowMarginController {
     /** Progi marży sklepu (punkty procentowe od wymaganej); zwraca raport po zmianie. */
     /** Cały bon przyjęcia z oceną marży, do rozwinięcia przyjęcia w raporcie. */
     @GetMapping("/deliveries/{documentId}/lines")
-    @PreAuthorize("hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('REPORT_RECEIPTS:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public List<LowMarginReport.Line> bonLines(@PathVariable UUID storeId, @PathVariable UUID documentId) {
         return lowMarginService.bonLines(storeId, documentId);
     }
 
     @PutMapping("/settings")
-    @PreAuthorize("hasAuthority('SALES:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('REPORT_RECEIPTS:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
     public LowMarginReport settings(@PathVariable UUID storeId, @Valid @RequestBody LowMarginSettingsRequest request,
             @RequestParam(defaultValue = "30") int days, @AuthenticationPrincipal AppUserPrincipal principal) {
         return lowMarginService.setGaps(storeId, request.lowGap(), request.highGap(), days, principal.getId());
@@ -75,7 +75,7 @@ public class LowMarginController {
 
     /** Zastępuje listę dostawców, których nie dotyczy marża; zwraca raport po zmianie. */
     @PutMapping("/excluded-suppliers")
-    @PreAuthorize("hasAuthority('SALES:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('REPORT_RECEIPTS:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
     public LowMarginReport excludedSuppliers(@PathVariable UUID storeId,
             @Valid @RequestBody DeliveryReportExcludedSuppliersRequest request,
             @RequestParam(defaultValue = "30") int days, @AuthenticationPrincipal AppUserPrincipal principal) {
@@ -84,7 +84,7 @@ public class LowMarginController {
 
     /** Nowy status wyjaśniania przyjęcia; zwraca historię zmian od najnowszej. */
     @PostMapping("/documents/{documentId}/reviews")
-    @PreAuthorize("hasAuthority('SALES:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('REPORT_RECEIPTS:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
     public List<PriceCheckReviewResponse> review(@PathVariable UUID storeId, @PathVariable UUID documentId,
             @Valid @RequestBody PriceCheckReviewRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {

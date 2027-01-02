@@ -26,7 +26,7 @@ import com.intermanage.backend.sales.service.PeriodSummaryService;
 /** Raport lady: sprzedaż rejonów 24, 36 i 46 w kilku sklepach naraz, z wydrukiem. */
 @RestController
 @RequestMapping("/api/stores/{storeId}/reports/counter")
-@PreAuthorize("hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+@PreAuthorize("hasAuthority('REPORT_COUNTER:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
 public class CounterReportController {
 
     private final CounterReportService service;
@@ -37,6 +37,7 @@ public class CounterReportController {
 
     /** Sklepy do porównania: dostępne użytkownikowi i zaprzyjaźnione z bieżącym. */
     @GetMapping("/stores")
+    @PreAuthorize("hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public List<CounterReport.Option> stores(@PathVariable UUID storeId,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return service.options(storeId, principal.getId());

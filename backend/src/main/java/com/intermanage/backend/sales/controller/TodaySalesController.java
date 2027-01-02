@@ -35,7 +35,7 @@ import com.intermanage.backend.sales.service.TodaySalesService;
 public class TodaySalesController {
 
     private static final String PANEL = "hasAnyAuthority('DASHBOARD:VIEW', 'SALES:VIEW') and " + Access.STORE;
-    private static final String SALES = "hasAuthority('SALES:VIEW') and " + Access.STORE;
+    private static final String SALES = "hasAuthority('REPORT_TODAY_SALES:VIEW') and " + Access.STORE;
     private static final String RUN = "hasAuthority('STORE_AGENT:EDIT') and " + Access.STORE;
 
     private final TodaySalesService today;

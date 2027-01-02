@@ -33,7 +33,7 @@ import jakarta.validation.Valid;
 @RequestMapping("/api/stores/{storeId}/imports/price-files")
 public class PriceFileController {
 
-    private static final String ACCESS = "(hasAuthority('DATA_ENTRY:VIEW') or hasAuthority('IMPORTS:EDIT')) "
+    private static final String ACCESS = "(hasAuthority('DATA_TOOLS:VIEW') or hasAuthority('IMPORTS:EDIT')) "
             + "and @storeAccess.canAccess(authentication, #storeId)";
 
     private final PriceFileService priceFileService;
@@ -43,7 +43,7 @@ public class PriceFileController {
     }
 
     @GetMapping
-    @PreAuthorize("hasAnyAuthority('DATA_ENTRY:VIEW', 'IMPORTS:VIEW') and " + Access.STORE)
+    @PreAuthorize("hasAnyAuthority('DATA_TOOLS:VIEW', 'IMPORTS:VIEW') and " + Access.STORE)
     public PriceFileOverview overview(@PathVariable UUID storeId) {
         return priceFileService.overview(storeId);
     }

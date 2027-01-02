@@ -21,12 +21,14 @@ import com.intermanage.backend.product.service.ArticleStoreLinkService;
 import jakarta.validation.Valid;
 
 /**
- * Połączenia tego samego towaru w różnych sklepach, wspólne dla raportu lady ({@code SALES:EDIT}) i porównania cen
- * mięsa ({@code MEAT_PURCHASES:EDIT}). Raporty same czytają połączenia, więc tu są tylko zmiany.
+ * Połączenia tego samego towaru w różnych sklepach, wspólne dla raportów, cen mięsa i warzyw: łączy osoba z
+ * Zarządzaniem modułu, w którym połączenie się robi. Raporty same czytają połączenia, więc tu są tylko zmiany.
  */
 @RestController
 @RequestMapping("/api/stores/{storeId}/article-links")
-@PreAuthorize("(hasAuthority('SALES:EDIT') or hasAuthority('MEAT_PURCHASES:EDIT'))"
+@PreAuthorize("hasAnyAuthority('REPORT_PERIOD_SALES:EDIT', 'REPORT_COMPARISON:EDIT', 'REPORT_DEPARTMENT_GROWTH:EDIT', "
+        + "'REPORT_TOP_SALES:EDIT', 'REPORT_PRICE_OPPORTUNITIES:EDIT', 'REPORT_STORE_ARTICLES:EDIT', "
+        + "'REPORT_COUNTER:EDIT', 'REPORT_DELI_COSTS:EDIT', 'MEAT_PURCHASES:EDIT', 'PRODUCE_PRICES:EDIT')"
         + " and @storeAccess.canAccess(authentication, #storeId)")
 public class ArticleStoreLinkController {
 

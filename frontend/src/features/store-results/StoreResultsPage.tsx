@@ -147,7 +147,7 @@ function LastDayTiles({ store }: { store: StoreSummary }) {
 
 function DayTiles({ store, day }: { store: StoreSummary; day: string }) {
   const me = useCurrentUser()
-  const canCompare = canInStore(me, store.id, 'SALES')
+  const canCompare = canInStore(me, store.id, 'REPORT_COMPARISON')
   const { open, href, prepare } = useOpenInStore()
   const yearAgo = addDays(day, -YEAR_AGO_DAYS)
   const periods: Periods = { current: { from: day, to: day }, previous: { from: yearAgo, to: yearAgo } }

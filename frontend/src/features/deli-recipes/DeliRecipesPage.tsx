@@ -73,7 +73,7 @@ function Tabs({ store, tab }: { store: StoreSummary; tab: 'recipes' | 'ingredien
 
 /** Te same opcje co w recepturach kuchni, na kalkulacjach receptur wędzarni. */
 function PriceActions({ storeId }: { storeId: string }) {
-  const canEdit = useCan('BUTCHER_PRODUCTION', 'EDIT')
+  const canEdit = useCan('SMOKEHOUSE_RECIPES', 'EDIT')
   const { data: calculations = [] } = useCalculations(storeId)
   const exportFile = useExportCalculations(storeId)
   const changed = useMemo(

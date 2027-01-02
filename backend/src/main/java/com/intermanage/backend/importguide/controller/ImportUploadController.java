@@ -38,7 +38,7 @@ public class ImportUploadController {
      * Raporty wgrywa Import danych (IMPORTS), sprzedaż (cadencier, incydenty) i porównanie dokumentów z raportem
      * z Mercalys (DOCUMENTS, tylko odczyt). Sama wysyłka niczego nie zapisuje.
      */
-    private static final String UPLOAD = "hasAnyAuthority('IMPORTS:EDIT', 'SALES:EDIT', 'DOCUMENTS:VIEW')"
+    private static final String UPLOAD = "hasAnyAuthority('IMPORTS:EDIT', 'REPORT_BASE_PURCHASES:EDIT', 'DOCUMENTS:VIEW')"
             + " and @storeAccess.canAccess(authentication, #storeId)";
 
     private final ChunkedUploads uploads;

@@ -31,6 +31,11 @@ public interface StoreRoleRepository extends JpaRepository<StoreRole, UUID> {
             + " and r.store.id in :storeIds")
     List<StoreRole> findActiveByKeyInStores(String key, Collection<UUID> storeIds);
 
+    /** Rangi wszystkich sklepów (ustawienie nowego modułu). */
+    @EntityGraph(attributePaths = "permissions")
+    @Query("select r from StoreRole r where r.deletedAt is null order by r.store.id, r.position")
+    List<StoreRole> findAllActive();
+
     @Query("select count(r) > 0 from StoreRole r where r.store.id = :storeId")
     boolean existsInStore(UUID storeId);
 

@@ -24,7 +24,7 @@ import com.intermanage.backend.sales.service.PeriodSummaryService.ExportFile;
 /** Sprzedaż dzień po dniu po nomenklaturze i jej wydruk. */
 @RestController
 @RequestMapping("/api/stores/{storeId}/reports/daily-sales")
-@PreAuthorize("hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+@PreAuthorize("hasAuthority('REPORT_DAILY_SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
 public class DailySalesController {
 
     private final DailySalesService service;

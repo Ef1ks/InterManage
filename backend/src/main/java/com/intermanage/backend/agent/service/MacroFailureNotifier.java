@@ -4,6 +4,7 @@ import java.time.Instant;
 
 import org.springframework.stereotype.Service;
 
+import com.intermanage.backend.agent.component.MacroNoticeRetries;
 import com.intermanage.backend.agent.entity.AgentMacroKind;
 import com.intermanage.backend.chat.entity.ChatNoticeKind;
 import com.intermanage.backend.notice.component.Matter;
@@ -25,7 +26,7 @@ public class MacroFailureNotifier {
 
     /** {@code what}: co stanęło, {@code hint}: co trzeba zrobić. W transakcji wołającego. */
     public void notify(Store store, AgentMacroKind kind, String what, String resultMessage, String hint) {
-        String reason = MacroMatters.reason(resultMessage);
+        String reason = MacroNoticeRetries.reason(resultMessage);
         notices.report(new Matter(store.getId(), ChatNoticeKind.MACRO_STORE, kind.name(), what,
                 (reason.length() > 300 ? reason.substring(0, 300) + "…" : reason) + "\n" + hint,
                 ChatNoticeKind.MACRO_STORE.url(), Instant.now()));

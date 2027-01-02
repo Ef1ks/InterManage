@@ -35,7 +35,7 @@ public class StocktakeController {
     }
 
     @GetMapping
-    @PreAuthorize("hasAuthority('INVENTORY:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('STOCKTAKE:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public List<StocktakeSummary> list(@PathVariable UUID storeId) {
         return stocktakeService.list(storeId);
     }
@@ -43,21 +43,21 @@ public class StocktakeController {
     /** Raport całego sklepu albo działu; inwenturę rozpoznaje po numerze i dacie z nagłówka. */
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAuthority('INVENTORY:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('STOCKTAKE:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
     public StocktakeImportResponse importReport(@PathVariable UUID storeId, @RequestParam("file") MultipartFile file,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return stocktakeService.importReport(storeId, file, principal.getId());
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAuthority('INVENTORY:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('STOCKTAKE:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public StocktakeResponse get(@PathVariable UUID storeId, @PathVariable UUID id) {
         return stocktakeService.get(storeId, id);
     }
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @PreAuthorize("hasAuthority('INVENTORY:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('STOCKTAKE:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
     public void delete(@PathVariable UUID storeId, @PathVariable UUID id,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         stocktakeService.delete(storeId, id, principal.getId());
@@ -65,7 +65,7 @@ public class StocktakeController {
 
     @PostMapping("/{id}/restore")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @PreAuthorize("hasAuthority('INVENTORY:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('STOCKTAKE:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
     public void restore(@PathVariable UUID storeId, @PathVariable UUID id) {
         stocktakeService.restore(storeId, id);
     }

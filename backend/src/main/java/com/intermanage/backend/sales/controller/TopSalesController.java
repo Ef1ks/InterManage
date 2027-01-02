@@ -29,7 +29,7 @@ import com.intermanage.backend.sales.service.TopSalesService;
 /** Topy sprzedażowe (kafelek w Sprzedaży i raportach). */
 @RestController
 @RequestMapping("/api/stores/{storeId}/reports/top-sales")
-@PreAuthorize("hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+@PreAuthorize("hasAuthority('REPORT_TOP_SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
 public class TopSalesController {
 
     private final TopSalesService topSalesService;

@@ -165,7 +165,7 @@ function Results({
   lastSaleDate: string
 }) {
   // Panel bywa pokazany dla innego sklepu (Wyniki sklepów): porównanie otwiera się w jego sklepie.
-  const canCompare = canInStore(useCurrentUser(), storeId, 'SALES')
+  const canCompare = canInStore(useCurrentUser(), storeId, 'REPORT_COMPARISON')
   const { open, href, prepare } = useOpenInStore()
   const navigate = (path: string) => open(path, storeId)
   const weeks = weeklyChanges(metric, current, yearAgo, lastSaleDate)

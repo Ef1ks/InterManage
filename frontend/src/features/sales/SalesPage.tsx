@@ -1,7 +1,11 @@
-import { Navigate, Route, Routes } from 'react-router'
+import type { ReactNode } from 'react'
+import { Navigate, Route, Routes, useLocation } from 'react-router'
 
 import { FullPageMessage } from '@/components/FullPageMessage'
 import { PageHeader } from '@/components/PageHeader'
+import { arrangeGroups, useLayoutContent } from '@/components/layout/navigation'
+import { useCurrentUser } from '@/features/auth/api'
+import { EditLayoutButton } from '@/features/page-layout/EditLayoutButton'
 import { ArticleListReport } from '@/features/sales/ArticleListReport'
 import { ArticleMarginsReport, CurrentPromotionsReport } from '@/features/sales/ArticleMarginReports'
 import { ShelfPriceReport } from '@/features/sales/ShelfPriceReport'
@@ -31,6 +35,8 @@ import { ZeroStockReport } from '@/features/sales/ZeroStockReport'
 import { TodaySalesReport } from '@/features/sales/TodaySalesReport'
 import { HourlySalesReport } from '@/features/sales/HourlySalesReport'
 import { TillPriceChangesReport } from '@/features/sales/TillPriceChangesReport'
+import { RequireAuth } from '@/features/auth/RequireAuth'
+import { reportModule } from '@/features/sales/modules'
 import { salesPaths } from '@/features/sales/paths'
 import { storeLabel, useCurrentStore } from '@/features/stores/current-store'
 import type { StoreSummary } from '@/lib/types'
@@ -49,42 +55,58 @@ export function SalesPage() {
   return <StoreReports key={store.id} store={store} />
 }
 
+/** Podstrona raportu: otwiera się tylko z uprawnieniem do tego raportu. */
+function report(path: string, element: ReactNode) {
+  const category = reportModule(`${salesPaths.overview}/${path}`)
+  return (
+    <Route path={path} element={category ? <RequireAuth permission={{ category }}>{element}</RequireAuth> : element} />
+  )
+}
+
 function StoreReports({ store }: { store: StoreSummary }) {
+  const me = useCurrentUser()
+  const group = arrangeGroups(useLayoutContent(me)).find(({ key }) => key === 'sales')
+  const overview = useLocation().pathname === salesPaths.overview
   return (
     <>
-      <PageHeader title="Raporty" description={storeLabel(store)} />
+      <PageHeader
+        fixedName
+        title={group?.label ?? 'Raporty'}
+        description={storeLabel(store)}
+        actions={overview && <EditLayoutButton groupKey="sales" />}
+      />
       <Routes>
         <Route index element={<ReportsGrid storeId={store.id} />} />
-        <Route path="porownanie" element={<SalesComparisonReport storeId={store.id} />} />
-        <Route path="podsumowanie" element={<PeriodSummaryReport storeId={store.id} />} />
-        <Route path="topy" element={<TopSalesReport storeId={store.id} />} />
-        <Route path="sprzedaz-okresu" element={<PeriodSalesReport storeId={store.id} />} />
-        <Route path="sprzedaz-dzienna" element={<DailySalesReport storeId={store.id} />} />
-        <Route path="sprzedaz-dzisiaj" element={<TodaySalesReport storeId={store.id} />} />
-        <Route path="sprzedaz-godzinowa" element={<HourlySalesReport storeId={store.id} />} />
-        <Route path="zmiany-cen-na-kasie" element={<TillPriceChangesReport storeId={store.id} />} />
-        <Route path="raport-lady" element={<CounterReport storeId={store.id} />} />
-        <Route path="koszty-garmazu" element={<SalesComparisonReport key="deli" storeId={store.id} kind="deli" />} />
-        <Route path="zakup-bazowy-poza-baza" element={<PriceCheckReport storeId={store.id} />} />
-        <Route path="przeplacone-artykuly" element={<OverpaymentReport storeId={store.id} />} />
-        <Route path="ceny-zakupu-w-sklepach" element={<PurchasePriceReport storeId={store.id} />} />
-        <Route path="za-niskie-marze" element={<LowMarginReport storeId={store.id} />} />
-        <Route path="marze-artykulow" element={<ArticleMarginsReport storeId={store.id} />} />
-        <Route path="aktualne-promocje" element={<CurrentPromotionsReport storeId={store.id} />} />
-        <Route path="ceny-na-polce" element={<ShelfPriceReport storeId={store.id} />} />
-        <Route path="gratisy" element={<GratisReport storeId={store.id} />} />
-        <Route path="protokoly" element={<ProtocolReport storeId={store.id} />} />
-        <Route path="obroty-dostawcow" element={<SupplierTurnoverReport storeId={store.id} />} />
-        <Route path="wiernosc" element={<LoyaltyReport storeId={store.id} />} />
-        <Route path="promocje" element={<PromotionReport storeId={store.id} />} />
-        <Route path="zerowki" element={<ZeroStockReport storeId={store.id} />} />
-        <Route path="niesprzedajace-sie" element={<SlowMovingReport storeId={store.id} />} />
-        <Route path="braki" element={<StockGapReport storeId={store.id} />} />
-        <Route path="brakujacy-asortyment" element={<MissingAssortmentReport storeId={store.id} />} />
-        <Route path="lista-artykulow" element={<ArticleListReport storeId={store.id} />} />
-        <Route path="ujemne-stany" element={<NegativeStockReport storeId={store.id} />} />
-        <Route path="okazje-cenowe" element={<PriceOpportunityReport storeId={store.id} />} />
-        <Route path="dzialy-na-tle-sklepu" element={<DepartmentGrowthReport storeId={store.id} />} />
+        {report('porownanie', <SalesComparisonReport storeId={store.id} />)}
+        {report('podsumowanie', <PeriodSummaryReport storeId={store.id} />)}
+        {report('topy', <TopSalesReport storeId={store.id} />)}
+        {report('sprzedaz-okresu', <PeriodSalesReport storeId={store.id} />)}
+        {report('sprzedaz-dzienna', <DailySalesReport storeId={store.id} />)}
+        {report('sprzedaz-dzisiaj', <TodaySalesReport storeId={store.id} />)}
+        {report('sprzedaz-godzinowa', <HourlySalesReport storeId={store.id} />)}
+        {report('zmiany-cen-na-kasie', <TillPriceChangesReport storeId={store.id} />)}
+        {report('raport-lady', <CounterReport storeId={store.id} />)}
+        {report('koszty-garmazu', <SalesComparisonReport key="deli" storeId={store.id} kind="deli" />)}
+        {report('zakup-bazowy-poza-baza', <PriceCheckReport storeId={store.id} />)}
+        {report('przeplacone-artykuly', <OverpaymentReport storeId={store.id} />)}
+        {report('ceny-zakupu-w-sklepach', <PurchasePriceReport storeId={store.id} />)}
+        {report('za-niskie-marze', <LowMarginReport storeId={store.id} />)}
+        {report('marze-artykulow', <ArticleMarginsReport storeId={store.id} />)}
+        {report('aktualne-promocje', <CurrentPromotionsReport storeId={store.id} />)}
+        {report('ceny-na-polce', <ShelfPriceReport storeId={store.id} />)}
+        {report('gratisy', <GratisReport storeId={store.id} />)}
+        {report('protokoly', <ProtocolReport storeId={store.id} />)}
+        {report('obroty-dostawcow', <SupplierTurnoverReport storeId={store.id} />)}
+        {report('wiernosc', <LoyaltyReport storeId={store.id} />)}
+        {report('promocje', <PromotionReport storeId={store.id} />)}
+        {report('zerowki', <ZeroStockReport storeId={store.id} />)}
+        {report('niesprzedajace-sie', <SlowMovingReport storeId={store.id} />)}
+        {report('braki', <StockGapReport storeId={store.id} />)}
+        {report('brakujacy-asortyment', <MissingAssortmentReport storeId={store.id} />)}
+        {report('lista-artykulow', <ArticleListReport storeId={store.id} />)}
+        {report('ujemne-stany', <NegativeStockReport storeId={store.id} />)}
+        {report('okazje-cenowe', <PriceOpportunityReport storeId={store.id} />)}
+        {report('dzialy-na-tle-sklepu', <DepartmentGrowthReport storeId={store.id} />)}
         <Route path="*" element={<Navigate to={salesPaths.overview} replace />} />
       </Routes>
     </>

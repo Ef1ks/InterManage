@@ -203,7 +203,7 @@ export function SaleFixQuestion({
   proposals: SaleFixProposal[]
   onDecline: () => void
 }) {
-  const canEdit = useCan('DATA_ENTRY', 'EDIT')
+  const canEdit = useCan('ARTICLE_CHANGES')
   const { create } = useSaleFixActions(storeId)
   const many = proposals.length > 1
   const onlyBlocks = proposals.every(({ fix }) => blocks(fix))
@@ -303,7 +303,7 @@ function SaleFixTile({
   request: SaleFixRequest
   proposals: SaleFixProposal[]
 }) {
-  const canEdit = useCan('DATA_ENTRY', 'EDIT')
+  const canEdit = useCan('ARTICLE_CHANGES')
   const { retry, restore, cancel } = useSaleFixActions(storeId)
   const busy = retry.isPending || restore.isPending || cancel.isPending
   const { tone, icon: Icon, label } = statusOf(request)

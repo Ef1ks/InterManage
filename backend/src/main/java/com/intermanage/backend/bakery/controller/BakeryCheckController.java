@@ -67,7 +67,7 @@ import jakarta.validation.Valid;
 public class BakeryCheckController {
 
     private static final String ACCESS =
-            "hasAuthority('DATA_ENTRY:VIEW') and @storeAccess.canAccess(authentication, #storeId)";
+            "hasAuthority('BAKERY_CHECK:VIEW') and @storeAccess.canAccess(authentication, #storeId)";
 
     private final BakeryCheckService service;
     private final BakeryComparisonService comparison;

@@ -19,7 +19,7 @@ import com.intermanage.backend.sales.service.SupplierTurnoverService;
 /** Obroty z dostawcami (kafelek w Sprzedaży i raportach). */
 @RestController
 @RequestMapping("/api/stores/{storeId}/reports/supplier-turnover")
-@PreAuthorize("hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+@PreAuthorize("hasAuthority('REPORT_SUPPLIER_TURNOVER:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
 public class SupplierTurnoverController {
 
     private final SupplierTurnoverService supplierTurnoverService;
@@ -30,6 +30,7 @@ public class SupplierTurnoverController {
 
     /** Dostawcy z przyjęć PZ sklepu, od ostatniej dostawy. */
     @GetMapping("/suppliers")
+    @PreAuthorize("hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public List<TurnoverSupplier> suppliers(@PathVariable UUID storeId) {
         return supplierTurnoverService.suppliers(storeId);
     }

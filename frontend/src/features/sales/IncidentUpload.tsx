@@ -18,7 +18,7 @@ const dateTimeFormat = new Intl.DateTimeFormat('pl-PL', { dateStyle: 'short', ti
  * pliku (`10023_RRMMDD_…_INCYDENTY.xlsx`), więc nazwy z systemu nie zmieniamy. Wgrywa osoba z edycją sprzedaży.
  */
 export function IncidentUpload({ storeId, incidentDays }: { storeId: string; incidentDays: number }) {
-  const canEdit = useCan('SALES', 'EDIT')
+  const canEdit = useCan('REPORT_BASE_PURCHASES', 'EDIT')
   const overview = useIncidents(storeId)
   const upload = useImportIncidents(storeId)
   const [rejectedFile, setRejectedFile] = useState<string | null>(null)

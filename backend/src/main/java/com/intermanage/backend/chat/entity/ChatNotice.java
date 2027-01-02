@@ -22,6 +22,8 @@ import jakarta.persistence.Table;
 @Table(name = "chat_notices")
 public class ChatNotice {
 
+    public static final int DETAIL_LENGTH = 500;
+
     @Id
     @UuidGenerator(style = UuidGenerator.Style.VERSION_7)
     private UUID id;
@@ -39,7 +41,7 @@ public class ChatNotice {
     @Column(nullable = false, updatable = false, length = 300)
     private String label;
 
-    @Column(updatable = false, length = 500)
+    @Column(updatable = false, length = DETAIL_LENGTH)
     private String detail;
 
     @Column(nullable = false, updatable = false, length = 300)
@@ -73,7 +75,7 @@ public class ChatNotice {
         this.kind = kind;
         this.subjectId = subjectId;
         this.label = shortened(label, 300);
-        this.detail = detail == null || detail.isBlank() ? null : shortened(detail.strip(), 500);
+        this.detail = detail == null || detail.isBlank() ? null : shortened(detail.strip(), DETAIL_LENGTH);
         this.url = url;
         this.createdAt = createdAt;
     }

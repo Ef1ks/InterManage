@@ -1,15 +1,22 @@
 package com.intermanage.backend;
 
+import java.util.EnumMap;
+import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import com.intermanage.backend.auth.entity.LegacyPermissions;
+import com.intermanage.backend.auth.entity.PermissionCategory;
+import com.intermanage.backend.auth.entity.PermissionLevel;
+
 /**
  * Konta testowe w hierarchii sklepu. Testy opisują uprawnienia jak dawniej rolą ({@link #role}: JSON
  * {@code {"SALES":"VIEW"}}), a {@link #join} daje kontu dostęp do sklepu i rangę w nim z uprawnieniami tej roli
- * (ranga o kluczu {@code legacy:<id roli>}, najniżej w hierarchii sklepu).
+ * (ranga o kluczu {@code legacy:<id roli>}, najniżej w hierarchii sklepu). Dawne nazwy ({@code SALES}, {@code DATA_ENTRY})
+ * rozkładają się na moduły jak w migracji V349, więc testy sprawdzają też, że nikt nie stracił dostępu.
  */
 final class TestRanks {
 
@@ -51,9 +58,13 @@ final class TestRanks {
                                         from role_permissions where role_id = ?::uuid)
                                + (select count(*) from store_roles where store_id = ?::uuid),
                         now(), now())""", rankId, storeId, key, name, roleId, storeId);
-        jdbc.update("""
-                insert into store_role_permissions (store_role_id, category, level)
-                select ?::uuid, category, level from role_permissions where role_id = ?::uuid""", rankId, roleId);
+        Map<PermissionCategory, PermissionLevel> legacy = new EnumMap<>(PermissionCategory.class);
+        jdbc.query("select category, level from role_permissions where role_id = ?::uuid", row -> {
+            legacy.put(PermissionCategory.valueOf(row.getString(1)), PermissionLevel.valueOf(row.getString(2)));
+        }, roleId);
+        LegacyPermissions.expand(legacy).forEach((module, level) -> jdbc.update(
+                "insert into store_role_permissions (store_role_id, category, level) values (?::uuid, ?, ?)", rankId,
+                module.name(), level.name()));
         return rankId;
     }
 

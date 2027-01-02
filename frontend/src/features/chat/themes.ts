@@ -3,12 +3,13 @@ import type { CSSProperties } from 'react'
 import type { ChatTheme } from '@/lib/types'
 
 /**
- * Motywy czatu (tło rozmowy) jak w WhatsAppie. Te same klucze i kolory w aplikacji mobilnej (mobile/src/lib/chat-themes.ts).
- * Kolory są stonowane, żeby dymki (zielone moje, białe cudze) dalej się odróżniały, osobno dla jasnego i ciemnego motywu.
+ * Motywy czatu (tło rozmowy) jak w WhatsAppie. Te same klucze w aplikacji mobilnej (mobile/src/lib/chat-themes.ts);
+ * „Domyślny” i „Gładki” mają tam tło z jej motywu.
+ * Kolory są stonowane, żeby dymki (moje w kolorze primary, cudze białe) dalej się odróżniały, osobno dla jasnego i ciemnego motywu.
  */
 export const CHAT_THEMES: { key: ChatTheme; label: string; light: string; dark: string }[] = [
-  { key: 'DEFAULT', label: 'Domyślny', light: '#efeae2', dark: '#0f1214' },
-  { key: 'DOODLE', label: 'Gładki', light: '#efeae2', dark: '#0f1214' },
+  { key: 'DEFAULT', label: 'Domyślny', light: '#f1f3f5', dark: '#111315' },
+  { key: 'DOODLE', label: 'Gładki', light: '#f1f3f5', dark: '#111315' },
   { key: 'SAND', label: 'Piasek', light: '#f3e6c8', dark: '#2b2418' },
   { key: 'PEACH', label: 'Brzoskwinia', light: '#fbd9c2', dark: '#2f1f14' },
   { key: 'ROSE', label: 'Róż', light: '#f5d3da', dark: '#2f181d' },

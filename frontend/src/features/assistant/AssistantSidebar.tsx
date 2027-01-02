@@ -87,7 +87,7 @@ export function CodeLinksButton({
   iconOnly?: boolean
   className?: string
 }) {
-  const canView = useCan('DATA_ENTRY')
+  const canView = useCan('DATA_TOOLS')
   const links = useCodeLinks(storeId, canView)
   const [open, setOpen] = useState(false)
   if (!canView) return null
@@ -118,7 +118,7 @@ export function NewArticlesButton({
   iconOnly?: boolean
   className?: string
 }) {
-  const canView = useCan('DATA_ENTRY')
+  const canView = useCan('DATA_TOOLS')
   const articles = useNewArticles(storeId, canView)
   const [open, setOpen] = useState(false)
   if (!canView) return null

@@ -20,7 +20,7 @@ export const CORRECTION_MACRO_CONFIG = {
   /** Po numerze bonu i pierwszym Enterze program wyszukuje cały dokument; drugi Enter dopiero po tej przerwie. */
   afterBon: 800,
   /** Po drugim Enterze, przed EAN-em. */
-  afterBonSkip: 100,
+  afterBonSkip: 400,
   /**
    * Najdłużej tyle makro czeka, aż Mercalys wczyta artykuł po EAN-ie (cena z bonu w polu), wyczyści wiersz po bonie
    * i przyjmie ilość i cenę. Dłużej = makro staje z komunikatem, zamiast pisać w złe pola.

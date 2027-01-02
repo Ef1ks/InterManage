@@ -416,7 +416,7 @@ function IndexCell({ value }: { value: number | null }) {
  * kilka wierszy wierności albo żaden (wybór tego sklepu). Do rozstrzygnięcia ten zakup się nie liczy.
  */
 function CategorySettings({ storeId, status }: { storeId: string; status: LoyaltyStatus }) {
-  const canEdit = useCan('SALES', 'EDIT')
+  const canEdit = useCan('REPORT_LOYALTY', 'EDIT')
   const pending = status.categories.filter((category) => category.needsSetting)
   const counted = status.categories.filter((category) => !category.needsSetting)
   const waiting =

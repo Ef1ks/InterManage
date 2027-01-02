@@ -1,5 +1,5 @@
 # MeshCentral (https://mesh.intermanage.pl): zdalny dostęp do komputerów sklepów (pulpit, pliki, terminal).
-# Osobny stos na tym samym LXC (192.168.33.113), w /opt/meshcentral obok config.json. Workflow wdrożenia go
+# Osobny stos na tym samym LXC (10.77.33.102), w /opt/meshcentral obok config.json. Workflow wdrożenia go
 # nie kopiuje ani nie restartuje; instalacja i aktualizacja ręcznie, patrz deploy/README.md, sekcja 9.
 name: meshcentral
 

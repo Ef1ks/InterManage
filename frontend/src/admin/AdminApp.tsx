@@ -9,14 +9,16 @@ import { AdminLoginsPage } from '@/admin/AdminLoginsPage'
 import { AdminLogsPage } from '@/admin/AdminLogsPage'
 import { AdminRequestsPage } from '@/admin/AdminRequestsPage'
 import { AdminServerPage } from '@/admin/AdminServerPage'
+import { AppErrorPage } from '@/components/AppErrorPage'
 import { StoresPage } from '@/features/settings/StoresPage'
 import { UsersPage } from '@/features/settings/UsersPage'
 
 const createRouter = () =>
   createBrowserRouter([
-    { path: '/logowanie', element: <AdminLoginPage /> },
+    { path: '/logowanie', element: <AdminLoginPage />, errorElement: <AppErrorPage /> },
     {
       element: <AdminLayout />,
+      errorElement: <AppErrorPage />,
       children: [
         { path: '/', element: <AdminHomePage /> },
         { path: '/konta', element: <UsersPage /> },

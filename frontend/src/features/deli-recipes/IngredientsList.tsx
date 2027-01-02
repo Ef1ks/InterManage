@@ -18,7 +18,7 @@ type Filter = 'all' | 'no-article'
 
 /** Składniki wszystkich wyrobów, każda nazwa raz: tu najszybciej przypina się je do artykułów. */
 export function IngredientsList({ store }: { store: StoreSummary }) {
-  const canEdit = useCan('BUTCHER_PRODUCTION', 'EDIT')
+  const canEdit = useCan('SMOKEHOUSE_RECIPES', 'EDIT')
   const { data, isPending, isError, refetch } = useRecipeIngredients(store.id)
   const { text, setText, debounced } = useSearchParamText('szukaj')
   const [params, setParams] = useSearchParams()

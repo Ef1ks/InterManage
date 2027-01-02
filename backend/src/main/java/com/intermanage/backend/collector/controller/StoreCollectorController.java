@@ -33,10 +33,10 @@ import com.intermanage.backend.collector.service.CollectorNightSyncService;
 import com.intermanage.backend.collector.service.StoreCollectorService;
 import com.intermanage.backend.common.component.StoreTime;
 
-/** Kolektory sklepu: kod parowania daje dostęp do kartoteki, więc lista i zmiany to {@code INVENTORY:EDIT}. */
+/** Kolektory sklepu: kod parowania daje dostęp do kartoteki, więc lista i zmiany to {@code COLLECTOR_DEVICES:VIEW}. */
 @RestController
 @RequestMapping("/api/stores/{storeId}/collectors")
-@PreAuthorize("hasAuthority('INVENTORY:EDIT') and " + Access.STORE)
+@PreAuthorize("hasAuthority('COLLECTOR_DEVICES:VIEW') and " + Access.STORE)
 public class StoreCollectorController {
 
     private static final DateTimeFormatter FILE_TIME = DateTimeFormatter.ofPattern("yyyyMMdd-HHmm");

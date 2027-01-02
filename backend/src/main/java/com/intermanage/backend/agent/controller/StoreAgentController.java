@@ -40,7 +40,7 @@ public class StoreAgentController {
 
     private static final String VIEW = "hasAuthority('STORE_AGENT:VIEW') and " + Access.STORE;
     private static final String EDIT = "hasAuthority('STORE_AGENT:EDIT') and " + Access.STORE;
-    private static final String FEATURES = "hasAuthority('DATA_ENTRY:EDIT') and " + Access.STORE;
+    private static final String FEATURES = "hasAuthority('DATA_TOOLS:EDIT') and " + Access.STORE;
 
     private final StoreAgentService service;
     private final StoreAgentFeatureService features;

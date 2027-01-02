@@ -62,7 +62,7 @@ export function MessageText(props: Props) {
       </View>
     )
   if (!isLong(body)) return content
-  return <Collapsible color={props.theme.infoText}>{content}</Collapsible>
+  return <Collapsible color={props.colors.link}>{content}</Collapsible>
 }
 
 function Collapsible({ color, children }: { color: string; children: ReactNode }) {
@@ -85,7 +85,7 @@ function BlockView({ block, trailing, ...props }: Omit<Props, 'body'> & { block:
   switch (block.type) {
     case 'code':
       return (
-        <View style={[styles.codeBlock, { backgroundColor: props.colors.insetOut }]}>
+        <View style={[styles.codeBlock, { backgroundColor: props.colors.inset }]}>
           <Text style={{ fontFamily: MONO, fontSize: 13, lineHeight: 18, color: props.color }}>{block.text}</Text>
         </View>
       )
@@ -135,7 +135,7 @@ function Inlines({ parts, ...props }: Omit<Props, 'body' | 'trailing'> & { parts
     if (part.type === 'text') return <Leaf key={index} text={part.text} {...props} />
     if (part.type === 'code') {
       return (
-        <Text key={index} style={{ fontFamily: MONO, fontSize: 13.5, backgroundColor: props.colors.insetOut }}>
+        <Text key={index} style={{ fontFamily: MONO, fontSize: 13.5, backgroundColor: props.colors.inset }}>
           {part.text}
         </Text>
       )
@@ -154,6 +154,7 @@ function Leaf({
   meId,
   mentionsMe,
   theme: t,
+  colors: c,
   struck,
   onLongPress,
 }: Omit<Props, 'body' | 'trailing'> & { text: string }): ReactNode {
@@ -167,7 +168,7 @@ function Leaf({
       key={key}
       style={{
         fontWeight: '700',
-        ...(toMe.has(part.slice(1)) ? { color: t.warnText, backgroundColor: t.warnBg } : { color: t.infoText }),
+        ...(toMe.has(part.slice(1)) ? { color: t.warnText, backgroundColor: t.warnBg } : { color: c.link }),
       }}
     >
       {part}
@@ -182,7 +183,7 @@ function Leaf({
               accessibilityRole="link"
               onPress={() => void Linking.openURL(piece.href!).catch(() => undefined)}
               onLongPress={onLongPress}
-              style={{ color: t.infoText, textDecorationLine: 'underline' }}
+              style={{ color: c.link, textDecorationLine: 'underline' }}
             >
               {piece.text}
             </Text>

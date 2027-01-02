@@ -24,6 +24,8 @@ Moduł `market` (V326, 27.12.2026), wymaga RetiloDo 1.49 i ARetilo 1.22.0. Kompu
 
 Wyłączony Market makro uruchamia **skrótem z pulpitu** (użytkownika albo wspólnego), bo tylko wtedy startuje jego aktualizacja; `Forcom.Market.exe` z folderu otwiera się bez niej. Skrót musi mieć w nazwie „Market” albo „Forcom” i prowadzić do programu w `Market3` lub nazywać się po prostu „Market” / „Market 3.0”. Bez skrótu makro uruchamia program z folderu, jak wcześniej. Na start razem z aktualizacją czeka do 15 minut. Działającego Marketu makro nie zamyka, więc aktualizacja wchodzi dopiero przy następnym uruchomieniu.
 
+**Baza Marketu jeszcze nie działa** (RetiloDo 1.59, 2.01.2027): przy starcie Market potrafi pokazać okno „Nie udało się uruchomić systemowej usługi bazy danych. Sprawdź, czy usługa OracleServiceXE nie jest wyłączona.” (`MessageBoxView`), najpewniej gdy komputer dopiero wstał. Makro zamyka okno, czeka minutę i uruchamia Market od nowa, najwyżej 5 razy, także gdy okno stało już przed makrem. Potem kończy się błędem z radą: uruchomić ponownie komputer albo zgłosić serwisowi. Samej usługi RetiloDo nie włącza, bo działa bez praw administratora. Sprawdzone na makiecie, w sklepie czeka na test.
+
 ## Import (`MarketImportService`)
 
 - Agent wysyła plik pod kluczem `521-RRRR-MM-DD`; raport za inny dzień niż w kluczu jest odrzucany. Nowy odczyt dnia zastępuje poprzedni.

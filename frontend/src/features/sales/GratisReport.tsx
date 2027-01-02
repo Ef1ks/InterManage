@@ -132,7 +132,7 @@ export function GratisReport({ storeId }: { storeId: string }) {
   const me = useCurrentUser()
   const embedded = useContext(EmbeddedReportContext)
   const [params] = useSearchParams()
-  const several = !embedded && me.stores.filter((store) => canInStore(me, store.id, 'SALES')).length > 1
+  const several = !embedded && me.stores.filter((store) => canInStore(me, store.id, 'REPORT_GRATIS')).length > 1
   return several && params.get(VIEW_PARAM) !== STORE_VIEW ? (
     <StoresGratisReport storeId={storeId} />
   ) : (

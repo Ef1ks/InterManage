@@ -22,12 +22,12 @@ import com.intermanage.backend.promotion.service.PromotionRequestService;
 import jakarta.validation.Valid;
 
 /**
- * Promocje zakładane z asystenta AI oraz zmiany ceny z asystenta i z karty artykułu. Poza {@code DATA_ENTRY:EDIT} serwis wymaga rangi Kierownik albo wyższej. Stan
+ * Promocje zakładane z asystenta AI oraz zmiany ceny z asystenta i z karty artykułu. Poza {@code ARTICLE_CHANGES:VIEW} serwis wymaga rangi Kierownik albo wyższej. Stan
  * zlecenia jest przy propozycji w rozmowie, a zmiany ceny artykułu także w {@code /article}.
  */
 @RestController
 @RequestMapping("/api/stores/{storeId}/promotion-requests")
-@PreAuthorize("hasAuthority('DATA_ENTRY:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
+@PreAuthorize("hasAuthority('ARTICLE_CHANGES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
 public class PromotionRequestController {
 
     private final PromotionRequestService service;
@@ -38,7 +38,7 @@ public class PromotionRequestController {
 
     /** Okno „Zmień cenę” na karcie artykułu: obecne ceny, wymagana marża i stan ostatniej zmiany. */
     @GetMapping("/article")
-    @PreAuthorize("hasAuthority('DATA_ENTRY:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('DATA_TOOLS:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public PriceChangeArticle article(@PathVariable UUID storeId, @RequestParam String itm8,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return service.priceArticle(storeId, itm8, principal.getId());

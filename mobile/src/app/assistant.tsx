@@ -22,6 +22,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { AnswerText, ArticleFacts, CheckedData } from '@/components/assistant-answer'
 import { AnswerTable, ReportCard } from '@/components/assistant-data'
+import { WebResultCard } from '@/components/assistant-web'
 import {
   Action,
   ProposalProvider,
@@ -127,7 +128,7 @@ import { declinedQuestions, pendingQuestions, type PendingQuestion } from '@/lib
 import { suggestions, type Suggestion } from '@/lib/assistant-suggestions'
 import { useAuth } from '@/lib/auth'
 import { PDF_TYPE, pickDocuments, pickImages } from '@/lib/chat-images'
-import { chatThemeColors, useChatColors } from '@/lib/chat-themes'
+import { chatThemeColors, mineColors, useChatColors } from '@/lib/chat-themes'
 import { addDays, date, dayOf, shortDate, timeOf } from '@/lib/format'
 import { onLiveMessage } from '@/lib/live'
 import { setAssistantStore, setAssistantVisible } from '@/lib/push'
@@ -253,8 +254,8 @@ function AssistantChat({ storeId, opened }: { storeId: string; opened: string | 
   const [quickError, setQuickError] = useState<string | null>(null)
   const [scanning, setScanning] = useState<'code' | 'target' | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
-  const canEdit = !!me && (me.owner || me.permissions.DATA_ENTRY === 'EDIT')
-  const canUse = !!me && (me.owner || !!me.permissions.DATA_ENTRY)
+  const canEdit = !!me && (me.owner || !!me.permissions.ARTICLE_CHANGES)
+  const canUse = !!me && (me.owner || !!me.permissions.DATA_TOOLS)
   const canEditNotes = !!me && (me.owner || me.permissions.TRANSFERS === 'EDIT')
   const canSeeNotes = !!me && (me.owner || !!me.permissions.TRANSFERS)
 
@@ -1077,6 +1078,9 @@ const MessageRow = memo(function MessageRow({
           <Text style={[styles.time, { color: c.meta }]}>{timeOf(message.createdAt)}</Text>
         </View>
       ) : null}
+      {message.webResults?.map((result, index) => (
+        <WebResultCard key={index} result={result} />
+      ))}
       {message.reports?.map((report, index) => (
         <ReportCard
           key={report.path}
@@ -1209,7 +1213,7 @@ function Question({
   files: string[]
   onPhoto: (photo: ViewedPhoto) => void
 }) {
-  const c = useChatColors()
+  const c = mineColors(useChatColors())
   const { text, codes } = splitCodes(content)
   return (
     <View style={[styles.bubble, styles.question, { backgroundColor: c.out, opacity: time ? 1 : 0.8 }]}>
@@ -1223,17 +1227,13 @@ function Question({
               accessibilityRole="imagebutton"
               accessibilityLabel={`Powiększ zdjęcie ${index + 1}`}
             >
-              <Image
-                source={photo}
-                style={[styles.questionPhoto, { backgroundColor: c.insetOut }]}
-                contentFit="cover"
-              />
+              <Image source={photo} style={[styles.questionPhoto, { backgroundColor: c.inset }]} contentFit="cover" />
             </Pressable>
           ))}
         </View>
       ) : null}
       {documents > 0 ? (
-        <View style={[styles.document, { backgroundColor: c.insetOut }]}>
+        <View style={[styles.document, { backgroundColor: c.inset }]}>
           <FileIcon color={c.accent} size={20} />
           <Text style={{ color: c.text, fontSize: 14, fontWeight: '600' }}>
             {documents === 1 ? 'Skan PDF' : `Skany PDF: ${documents}`}
@@ -1241,7 +1241,7 @@ function Question({
         </View>
       ) : null}
       {files.map((name, index) => (
-        <View key={index} style={[styles.document, { backgroundColor: c.insetOut }]}>
+        <View key={index} style={[styles.document, { backgroundColor: c.inset }]}>
           <FileIcon color={c.accent} size={20} />
           <Text style={{ color: c.text, fontSize: 14, fontWeight: '600', flexShrink: 1 }}>{name}</Text>
         </View>
@@ -1259,14 +1259,14 @@ function Question({
 
 /** Kody wysłane z pytaniem: sama liczba, lista po dotknięciu. */
 function QuestionCodes({ codes }: { codes: string[] }) {
-  const c = useChatColors()
+  const c = mineColors(useChatColors())
   const [open, setOpen] = useState(false)
   return (
     <Pressable
       onPress={() => setOpen((current) => !current)}
       accessibilityRole="button"
       accessibilityState={{ expanded: open }}
-      style={[styles.document, { backgroundColor: c.insetOut, alignItems: 'flex-start' }]}
+      style={[styles.document, { backgroundColor: c.inset, alignItems: 'flex-start' }]}
     >
       <ScanIcon color={c.accent} size={18} />
       <View style={{ gap: 4 }}>

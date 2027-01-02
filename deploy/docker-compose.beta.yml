@@ -4,7 +4,7 @@
 name: intermanage-beta
 
 services:
-  # Osobna baza intermanage_beta w tym samym LXC Postgresa (192.168.33.110): migracje z bety nie mogą dotknąć produkcji.
+  # Osobna baza intermanage_beta w tym samym LXC Postgresa (10.77.33.101): migracje z bety nie mogą dotknąć produkcji.
   backend:
     image: ghcr.io/ef1ks/intermanage-backend:${IMAGE_TAG:-beta}
     restart: unless-stopped

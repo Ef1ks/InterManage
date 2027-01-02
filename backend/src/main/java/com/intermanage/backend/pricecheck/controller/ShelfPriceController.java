@@ -26,7 +26,7 @@ public class ShelfPriceController {
 
     /** {@code minGap}: dopuszczalne odchylenie marży od wymaganej w punktach procentowych (domyślnie 0). */
     @GetMapping
-    @PreAuthorize("hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    @PreAuthorize("hasAuthority('REPORT_SHELF_PRICES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
     public ShelfPriceReport report(@PathVariable UUID storeId, @RequestParam(required = false) BigDecimal minGap) {
         return service.report(storeId, minGap);
     }

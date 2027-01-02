@@ -36,10 +36,10 @@ import jakarta.validation.Valid;
 public class PluPriorityController {
 
     private static final String VIEW =
-            "hasAuthority('DATA_ENTRY:VIEW') and @storeAccess.canAccess(authentication, #storeId)";
+            "hasAuthority('PLU_PRIORITY:VIEW') and @storeAccess.canAccess(authentication, #storeId)";
 
     private static final String EDIT =
-            "hasAuthority('DATA_ENTRY:EDIT') and @storeAccess.canAccess(authentication, #storeId)";
+            "hasAuthority('PLU_PRIORITY:EDIT') and @storeAccess.canAccess(authentication, #storeId)";
 
     private final PluPriorityService service;
 

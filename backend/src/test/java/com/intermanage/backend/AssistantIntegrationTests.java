@@ -562,7 +562,7 @@ class AssistantIntegrationTests {
                 "find_in_other_stores", "check_code", "propose_code_link", "propose_code_delete", "propose_promo_codes",
                 "propose_new_article", "propose_plu_code", "propose_promotions", "propose_price_changes",
                 "propose_sale_fix", "propose_stock_transfer", "propose_article_delete", "ask_choice",
-                "read_document");
+                "read_document", "search_web", "read_web_page");
 
         // Rozmowa innej osoby jest niewidoczna.
         String reply = mvc.perform(post(url("/ask")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
@@ -1210,14 +1210,18 @@ class AssistantIntegrationTests {
         mvc.perform(post(newArticles + "/draft").cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
                         .content(draftRequest))
                 .andExpect(status().isOk())
-                // Bez AI: nazwa z opakowania, nie z innego sklepu; jego podrodzina to tylko propozycja.
+                // Bez AI: nazwa z opakowania, nie z innego sklepu; jego podrodzina i ceny są do sprawdzenia.
                 .andExpect(jsonPath("$.name").value("NAPOJ ENER MANGO PUSZKA 500ML"))
                 .andExpect(jsonPath("$.brand").value("Marka"))
                 .andExpect(jsonPath("$.unit").value("L"))
                 .andExpect(jsonPath("$.netContent").value(0.5))
-                .andExpect(jsonPath("$.subfamilyCode").doesNotExist())
+                .andExpect(jsonPath("$.subfamilyCode").value("660101"))
                 .andExpect(jsonPath("$.subfamilyProposals[0]").value("660101"))
                 .andExpect(jsonPath("$.purchasePrice").value(5))
+                .andExpect(jsonPath("$.vatPercent").value(23))
+                .andExpect(jsonPath("$.salePrice").value(9.99))
+                .andExpect(jsonPath("$.checks", org.hamcrest.Matchers.hasItem(
+                        org.hamcrest.Matchers.startsWith("Podrodzina 660101 jak w sklepie"))))
                 .andExpect(jsonPath("$.deposit").value(true))
                 .andExpect(jsonPath("$.notes[0]").value(org.hamcrest.Matchers.containsString("ma ten towar")));
         // Towar z innego sklepu opisuje AI jak we Wprowadzaniu danych.

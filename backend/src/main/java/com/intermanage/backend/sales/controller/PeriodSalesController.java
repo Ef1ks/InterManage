@@ -26,7 +26,7 @@ import com.intermanage.backend.sales.service.PeriodSummaryService.ExportFile;
 /** Sprzedaż za okres po nomenklaturze z filtrami, artykuły podrodziny i wydruk do wybranego poziomu. */
 @RestController
 @RequestMapping("/api/stores/{storeId}/reports/period-sales")
-@PreAuthorize("hasAuthority('SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+@PreAuthorize("hasAuthority('REPORT_PERIOD_SALES:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
 public class PeriodSalesController {
 
     private final PeriodSalesService service;
