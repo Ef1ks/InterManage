@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { createBrowserRouter, Navigate, type RouteObject, RouterProvider, useLocation } from 'react-router'
 
+import { AppErrorPage } from '@/components/AppErrorPage'
 import { AppLayout } from '@/components/layout/AppLayout'
 import { MOVED_GROUP_PATHS, NAV_GROUP_PATHS } from '@/components/layout/navigation'
 import { AccountPage } from '@/features/auth/AccountPage'
@@ -430,6 +431,6 @@ const routes: RouteObject[] = [
 let router: ReturnType<typeof createBrowserRouter> | undefined
 
 export function App() {
-  router ??= createBrowserRouter(routes)
+  router ??= createBrowserRouter([{ errorElement: <AppErrorPage />, children: routes }])
   return <RouterProvider router={router} />
 }

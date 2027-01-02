@@ -27,6 +27,10 @@ sealed partial class Player
     /// <summary>Komunikat „nie ma danych za ten dzień” (sklep zamknięty); „Brak połączenia” to dalej błąd.</summary>
     static readonly Regex MarketNoData = new Regex("brak (danych|wierszy|pozycji|elementów|sprzedaży)|nie ma danych|nie znaleziono", RegexOptions.IgnoreCase);
 
+    /// <summary>Market wystartował przed swoją bazą danych (usługa Oracle).</summary>
+    static readonly Regex MarketDatabaseDown = new Regex("OracleService|usługi bazy danych", RegexOptions.IgnoreCase);
+    const int MarketDatabaseRetries = 5;
+
     /// <summary>Okna otwierane przez raporty, od wierzchniego.</summary>
     static readonly string[] MarketReportForms = { "PdfDocumentView", "HourlySalesBrowserView", "DeliveryOfGoodsOrderReportView", "HourlySaleFilterView", "DatePeriodFilterView" };
 
@@ -205,30 +209,36 @@ sealed partial class Player
         var started = false;
         if (Win.Find(MarketExe) == IntPtr.Zero)
         {
-            // Aktualizację Marketu uruchamia tylko skrót z pulpitu; sam program z folderu startuje w starej wersji.
-            var path = MarketShortcut();
-            if (path != "")
-                Notify("Uruchamiam Market skrótem z pulpitu…");
-            else
-            {
-                path = App.Setting("MarketPath");
-                if (path == "" || !File.Exists(path))
-                    path = MarketDefaultPath;
-                if (!File.Exists(path))
-                    return "Market jest wyłączony, a na pulpicie nie ma jego skrótu ani na dysku pliku " + path + ". Uruchom Market ręcznie.";
-                Notify("Uruchamiam Market bez aktualizacji, bo na pulpicie nie ma jego skrótu…");
-            }
-            try { App.Launch(path); }
-            catch (Exception error) { return "Nie udało się uruchomić Marketu (" + path + "): " + error.Message; }
+            var problem = MarketLaunch();
+            if (problem != "")
+                return problem;
             started = true;
         }
 
         var submitted = 0L; // hasło idzie tylko raz: kolejne złe próby mogłyby zablokować konto
         var readySince = 0L;
         var restores = 0;
+        var restarts = 0;
         var deadline = Tick + (started ? 900000 : 60000); // po starcie Market może najpierw pobierać aktualizację
         while (true)
         {
+            var database = MarketDatabaseError();
+            if (database != IntPtr.Zero)
+            {
+                if (restarts >= MarketDatabaseRetries)
+                    return "Baza danych Marketu nie działa, mimo " + restarts + " ponownych uruchomień Marketu. Uruchom ponownie komputer, "
+                        + "a jeśli to nie pomoże, zgłoś serwisowi, że usługa OracleServiceXE jest wyłączona.";
+                restarts++;
+                var problem = MarketRestart(database, restarts);
+                if (problem != "")
+                    return problem;
+                // Market startuje od nowa: znowu może pobierać aktualizację i zapyta o hasło, którego jeszcze nie odrzucił.
+                started = true;
+                submitted = 0;
+                readySince = 0;
+                deadline = Tick + 900000;
+                continue;
+            }
             var message = MarketMessage();
             if (message != "")
                 return message;
@@ -249,6 +259,8 @@ sealed partial class Player
                 if (submitted == 0)
                 {
                     var problem = MarketLogin(marketLogin, marketPassword);
+                    if (problem != "" && MarketDatabaseError() != IntPtr.Zero)
+                        continue;
                     if (problem != "")
                         return problem;
                     submitted = Tick;
@@ -284,6 +296,49 @@ sealed partial class Player
         if (running != "" && running != App.Setting("MarketPath"))
             App.SaveSetting("MarketPath", running);
         return "";
+    }
+
+    string MarketLaunch()
+    {
+        // Aktualizację Marketu uruchamia tylko skrót z pulpitu; sam program z folderu startuje w starej wersji.
+        var path = MarketShortcut();
+        if (path != "")
+            Notify("Uruchamiam Market skrótem z pulpitu…");
+        else
+        {
+            path = App.Setting("MarketPath");
+            if (path == "" || !File.Exists(path))
+                path = MarketDefaultPath;
+            if (!File.Exists(path))
+                return "Market jest wyłączony, a na pulpicie nie ma jego skrótu ani na dysku pliku " + path + ". Uruchom Market ręcznie.";
+            Notify("Uruchamiam Market bez aktualizacji, bo na pulpicie nie ma jego skrótu…");
+        }
+        try { App.Launch(path); }
+        catch (Exception error) { return "Nie udało się uruchomić Marketu (" + path + "): " + error.Message; }
+        return "";
+    }
+
+    /// <summary>
+    /// Okno „Nie udało się uruchomić systemowej usługi bazy danych (OracleServiceXE)” przy starcie Marketu; zero = nie ma.
+    /// Zwykle znaczy tyle, że komputer dopiero wstał i baza jeszcze się uruchamia.
+    /// </summary>
+    static IntPtr MarketDatabaseError()
+    {
+        var window = MarketForm(MarketMessageForm);
+        return window != IntPtr.Zero && MarketDatabaseDown.IsMatch(MarketMessageText(window)) ? window : IntPtr.Zero;
+    }
+
+    /// <summary>Zamyka okno błędu bazy, czeka minutę i uruchamia Market od nowa, o ile sam się wyłączył i nikt go nie włączył.</summary>
+    string MarketRestart(IntPtr error, int attempt)
+    {
+        Notify("Baza danych Marketu jeszcze nie działa. Próbuję ponownie za minutę (" + attempt + " z " + MarketDatabaseRetries + ")…");
+        var problem = MarketClickIn(error, "btnCancel");
+        if (problem != "")
+            return problem;
+        var until = Tick + 60000;
+        while (Tick < until)
+            Pause(500);
+        return Win.Find(MarketExe) == IntPtr.Zero ? MarketLaunch() : "";
     }
 
     /// <summary>

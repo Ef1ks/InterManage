@@ -73,8 +73,9 @@ public class NewArticleController {
     @GetMapping("/price")
     @PreAuthorize(VIEW)
     public NewArticlePrice price(@PathVariable UUID storeId, @RequestParam(required = false) UUID supplierId,
-            @RequestParam String subfamily, @RequestParam BigDecimal unitNet, @RequestParam BigDecimal vat) {
-        return new NewArticlePrice(drafts.price(storeId, supplierId, subfamily, unitNet, vat));
+            @RequestParam String subfamily, @RequestParam BigDecimal unitNet, @RequestParam BigDecimal vat,
+            @RequestParam(required = false) String name) {
+        return new NewArticlePrice(drafts.price(storeId, supplierId, subfamily, unitNet, vat, name));
     }
 
     @PostMapping

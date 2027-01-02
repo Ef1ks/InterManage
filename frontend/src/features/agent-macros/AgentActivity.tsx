@@ -254,6 +254,7 @@ function JobRow({
   newest: boolean
 }) {
   const [busy, setBusy] = useState(false)
+  const [asking, setAsking] = useState(false)
   const waiting = job.status === 'OFFERED' || job.status === 'QUEUED'
   // Aktualizacja danych po błędzie rusza od miejsca, w którym stanęła: tylko raporty, których sklep dziś nie wgrał.
   const canResumeUpdate = newest && failed(job) && job.kind === 'DATA_UPDATE'
@@ -276,6 +277,7 @@ function JobRow({
       job.kind === 'PRICE_CONTROL' ||
       job.kind === 'PROMO_ENTRY' ||
       job.kind === 'PROTOCOL' ||
+      job.kind === 'CORRECTION' ||
       job.kind === 'INVENTORY_LOAD' ||
       job.kind === 'SALE_FIX' ||
       job.kind === 'PENDING_LABELS')
@@ -398,12 +400,28 @@ function JobRow({
             <Button
               size="sm"
               loading={busy}
-              onClick={() =>
-                act(() => (job.kind === 'PENDING_LABELS' ? runPendingLabels(storeId) : retryMacro(storeId, job.id)))
-              }
+              onClick={() => {
+                // Korekta idzie od początku w nowym protokole, więc najpierw pytanie o poprzedni.
+                if (job.kind === 'CORRECTION' && !asking) return setAsking(true)
+                setAsking(false)
+                void act(() =>
+                  job.kind === 'PENDING_LABELS' ? runPendingLabels(storeId) : retryMacro(storeId, job.id),
+                )
+              }}
             >
-              Spróbuj ponownie
+              {asking ? 'Tak, ponów' : 'Spróbuj ponownie'}
             </Button>
+          )}
+          {asking && canRetry && (
+            <>
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => setAsking(false)}>
+                Anuluj
+              </Button>
+              <p className="basis-full text-xs">
+                Makro wpisze całą korektę od początku, w nowym protokole. Sprawdź w Mercalys, czy nikt jej już nie
+                dokończył, a niedokończony protokół usuń.
+              </p>
+            </>
           )}
           {canResumeUpdate && canEdit && (
             <RemoteMacroButton

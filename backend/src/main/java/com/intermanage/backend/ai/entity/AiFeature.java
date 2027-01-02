@@ -24,6 +24,8 @@ public enum AiFeature {
     LEAFLET_NAME_CHECK,
     /** Asystent AI: odpowiedzi na pytania o sprzedaż, zakupy i marżę przez narzędzia aplikacji. */
     ASSISTANT,
+    /** Asystent AI: wyszukiwanie w internecie (Google) i odczyt podanej strony. */
+    WEB_SEARCH,
     /** Kalendarz sezonowości warzyw i owoców: rodzaje z całej gamy, ich sezon i trwałość. */
     PRODUCE_CALENDAR,
     /** Odczyt skanu formularza zamówienia garmażu z ilościami wpisanymi długopisem (MM z asystenta). */

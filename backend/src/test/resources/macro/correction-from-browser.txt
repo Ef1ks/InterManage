@@ -15,7 +15,7 @@ WEBENSURE|Mercalys|txtZ19_NumBL_TxtBox|btnB3_Detail_LnkBouton
 WEBKEY|Mercalys|txtZ19_NumBL_TxtBox|^a1076600{Enter}
 SLEEP|800
 KEY|{Enter}
-SLEEP|100
+SLEEP|400
 WEBVALUE|Mercalys|txpZ16_PAUnitaireHT_TxtBox|^0*(,0*)?$|20000
 WEBKEY|Mercalys|txtZ6_CodeArticle_TxtBox|^a0000012345678{Enter}
 WEBVALUE|Mercalys|txpZ16_PAUnitaireHT_TxtBox|^(?!-?0*(,0*)?$)-?[0-9 \x{A0}]+(,[0-9]+)?$|20000
@@ -32,7 +32,7 @@ SLEEP|500
 WEBKEY|Mercalys|txtZ19_NumBL_TxtBox|^a1076601{Enter}
 SLEEP|800
 KEY|{Enter}
-SLEEP|100
+SLEEP|400
 WEBVALUE|Mercalys|txpZ16_PAUnitaireHT_TxtBox|^0*(,0*)?$|20000
 WEBKEY|Mercalys|txtZ6_CodeArticle_TxtBox|^a5900000000002{Enter}
 SLEEP|800
@@ -49,7 +49,7 @@ SLEEP|500
 WEBKEY|Mercalys|txtZ19_NumBL_TxtBox|^a1076600{Enter}
 SLEEP|800
 KEY|{Enter}
-SLEEP|100
+SLEEP|400
 WEBVALUE|Mercalys|txpZ16_PAUnitaireHT_TxtBox|^0*(,0*)?$|20000
 WEBKEY|Mercalys|txtZ6_CodeArticle_TxtBox|^a0000099999999{Enter}
 SLEEP|800

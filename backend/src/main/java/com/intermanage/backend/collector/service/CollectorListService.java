@@ -110,15 +110,16 @@ public class CollectorListService {
     /**
      * Lista z kolektora: wiersz na linię, pola oddzielone tabulatorem (ITM8, zeskanowany kod, główny EAN, nazwa, marka,
      * wpisana ilość, ilość w jednostce głównego kodu, numer). Ta sama lista drugi raz (urwane potwierdzenie) jest pomijana.
+     * Zwraca, czy lista jest nowa; wiadomość o niej wysyła {@link #announce}, gdy wiadomo, co z niej powstało.
      */
     @Transactional
-    public void receive(CollectorContext context, UUID id, String started, String name, String text) {
+    public boolean receive(CollectorContext context, UUID id, String started, String name, String text) {
         CollectorList existing = lists.findById(id).orElse(null);
         if (existing != null) {
             if (!existing.getCollector().getId().equals(context.collectorId())) {
                 throw ApiException.conflict("Ta lista jest już z innego kolektora");
             }
-            return;
+            return false;
         }
         List<CollectorListLine> parsed = parse(id, text);
         StoreCollector collector = collectors.findById(context.collectorId())
@@ -126,8 +127,34 @@ public class CollectorListService {
         String listName = listName(name);
         lists.saveAndFlush(new CollectorList(id, collector, started(started), listName, parsed.size()));
         lines.saveAll(parsed);
-        live.publish(context.storeId(), "collector-lists", Map.of("action", "received", "id", id.toString(),
-                "collector", collector.getName(), "name", listName == null ? "" : listName, "lines", parsed.size()));
+        return true;
+    }
+
+    /**
+     * Co kolektor zamówił razem z listą: {@code error} = nie powstało i dlaczego, {@code macro} = „ok” albo powód, dla
+     * którego makro nie ruszyło ({@code null} = bez makra), {@code inventory} = trwająca inwentura.
+     */
+    public record Ordered(CollectorListOutput output, String error, String macro, String inventory) {
+    }
+
+    /** Powiadomienie o liście z kolektora; {@code ordered} puste = sama lista, czeka na wybór w Danych z kolektorów. */
+    @Transactional(readOnly = true)
+    public void announce(CollectorContext context, UUID listId, Ordered ordered) {
+        CollectorList list = collectorList(context, listId);
+        Map<String, Object> fields = new LinkedHashMap<>();
+        fields.put("action", "received");
+        fields.put("id", listId.toString());
+        fields.put("collector", list.getCollector().getName());
+        fields.put("name", list.getName() == null ? "" : list.getName());
+        fields.put("lines", list.getLineCount());
+        if (ordered != null) {
+            fields.put("output", ordered.output().name());
+            fields.put("label", ordered.output().label());
+            fields.put("error", ordered.error());
+            fields.put("macro", ordered.macro());
+            fields.put("inventory", ordered.inventory());
+        }
+        live.publish(context.storeId(), "collector-lists", fields);
     }
 
     /** Login w nazwie plików zamówionych z kolektora (kolektor nie ma logowania osoby). */

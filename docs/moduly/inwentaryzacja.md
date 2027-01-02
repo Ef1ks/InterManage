@@ -37,7 +37,7 @@ Strona `/inwentaryzacja` (menu Magazyn i dane, od 2026-12-27, V329): trwająca i
 
 - Moduł `inventory`: `store_inventories` (V329, `StoreInventory`), `StoreInventoryService`, API `/api/stores/{storeId}/inventories`. Odczyt `INVENTORY:VIEW`, wpisanie numeru, zmiana i zakończenie `INVENTORY:EDIT`.
 - Wczytanie: `POST /api/stores/{storeId}/collector-files/{id}/load` z liczbą kopii (`DATA_ENTRY:VIEW`), `InventoryLoadService`; stan makra przy pliku liczy `InventoryLoads` (`CollectorFile.load`).
-- **Ponowienie po błędzie:** makro ma dwa kroki (`#STEP`), drugi zaczyna się tuż przed „Tak” w „Przetworzyć plik ponownie?”. Błąd przed nim = „Spróbuj ponownie” od razu; błąd po nim = „sprawdź w Mercalys” i osobne potwierdzenie, bo ilości mogły już wejść.
+- **Ponowienie po błędzie:** makro ma dwa kroki (`#STEP`), drugi zaczyna się tuż przed „Tak” w „Przetworzyć plik ponownie?”. Błąd przed nim = „Spróbuj ponownie” od razu; błąd po nim = „sprawdź w Mercalys” i osobne potwierdzenie, bo ilości mogły już wejść. O makrze, które stanęło, Retilo pisze na czacie (2.01.2027, `MacroMatters`, patrz `czat.md`), z tą samą zasadą ponowienia.
 - Testy: `InventoryMacroTests`, `InventoryIntegrationTests`.
 
 ## Makro

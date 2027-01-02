@@ -22,6 +22,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { AnswerText, ArticleFacts, CheckedData } from '@/components/assistant-answer'
 import { AnswerTable, ReportCard } from '@/components/assistant-data'
+import { WebResultCard } from '@/components/assistant-web'
 import {
   Action,
   ProposalProvider,
@@ -1077,6 +1078,9 @@ const MessageRow = memo(function MessageRow({
           <Text style={[styles.time, { color: c.meta }]}>{timeOf(message.createdAt)}</Text>
         </View>
       ) : null}
+      {message.webResults?.map((result, index) => (
+        <WebResultCard key={index} result={result} />
+      ))}
       {message.reports?.map((report, index) => (
         <ReportCard
           key={report.path}

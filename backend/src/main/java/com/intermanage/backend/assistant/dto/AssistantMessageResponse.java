@@ -34,6 +34,7 @@ public record AssistantMessageResponse(
         Set<AssistantQuestionKind> answered,
         List<AssistantReport> reports,
         List<AssistantTable> tables,
+        List<AssistantWebResult> webResults,
         List<AssistantToolCall> toolCalls,
         Integer totalTokens,
         Instant createdAt) {

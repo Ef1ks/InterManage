@@ -874,14 +874,55 @@ sealed class UiNode : IPageObject
     /// </summary>
     public string EnterText(string value) => Enter(value, true, "{Tab}", (shown, text) => shown == text);
 
+    /// <summary>
+    /// Wpis przerwany, bo pole zniknęło albo oddało kursor, zanim poszedł Tab albo Enter. Nic nie zostało zatwierdzone, więc
+    /// po wczytaniu strony można pisać od nowa w tym samym polu nowej strony (korekta bonu 1152600, 31.12.2026: Mercalys
+    /// przeładował wiersz po numerze bonu dopiero w trakcie wpisywania kodu artykułu).
+    /// </summary>
+    public bool LostField { get; private set; }
+
+    /// <summary>Wartości pozostałych pól tekstowych strony sprzed wpisu, po id.</summary>
+    public Dictionary<string, string> OtherFields()
+    {
+        var fields = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var node in All)
+        {
+            if (node != this && node.IsTextField && node.Id != "" && !Ahk.Eq(node.Id, Id))
+                fields[node.Id] = node.Value;
+        }
+        return fields;
+    }
+
+    /// <summary>
+    /// Pole, do którego trafiła część przerwanego wpisu: jego wartość się zmieniła i jest kawałkiem wpisu. "" = nie ma
+    /// takiego. Zera nie liczymy, bo puste pola liczbowe Mercalys same pokazują 0,00.
+    /// </summary>
+    public string StrayField(Dictionary<string, string> before, string keys)
+    {
+        var entry = PlainEntry.Match(keys);
+        var text = entry.Success ? entry.Groups["text"].Value : keys;
+        foreach (var field in OtherFields())
+        {
+            var value = Regex.Replace(field.Value.Trim(), @",0+$", "");
+            if (Regex.IsMatch(value, "[^0]") && text.IndexOf(value, StringComparison.OrdinalIgnoreCase) >= 0
+                && !(before.TryGetValue(field.Key, out var earlier) && earlier == field.Value))
+                return field.Key;
+        }
+        return "";
+    }
+
     string Enter(string text, bool replace, string end, Func<string, string, bool> same)
     {
+        LostField = false;
         var shown = "";
         for (var attempt = 1; attempt <= 3; attempt++)
         {
             // Pola z kursorem nie ustawiamy drugi raz: na Mercalysie kursor wtedy z niego wychodził (strona sprawdza datę).
             if (attempt > 1 && (!Win.Activate(Window, 2000) || !HasFocus() && !TryFocus()))
+            {
+                LostField = true;
                 return "Pole " + Describe() + " straciło kursor przy poprawianiu wpisu \"" + text + "\".";
+            }
             if (attempt == 3)
                 SetValue(text);
             else

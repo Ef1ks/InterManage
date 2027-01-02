@@ -4198,6 +4198,7 @@ export type AiFeature =
   | 'DELIVERY_INVOICE_PICK'
   | 'LEAFLET_NAME_CHECK'
   | 'ASSISTANT'
+  | 'WEB_SEARCH'
   | 'PRODUCE_CALENDAR'
   | 'ORDER_FORM_SCAN'
   | 'DOCUMENT_SCAN'
@@ -7146,7 +7147,14 @@ export type ChatNoticeItem = {
   url: string
   doneAt: string | null
   doneBy: string | null
+  /** Ponowienie już czeka albo działa na komputerze sklepu. */
+  progress?: string | null
+  /** Ponowienie tego, co stanęło; `null` = nie da się z wiadomości. */
+  retry?: ChatNoticeRetry | null
 }
+
+/** `path` po `/stores/{storeId}/`, `confirm`: o co zapytać przed wysłaniem. */
+export type ChatNoticeRetry = { path: string; label: string; confirm: string | null }
 
 /** Ankieta: pytanie jest treścią wiadomości, `voters` = ile osób zagłosowało. */
 export type ChatPoll = { multiple: boolean; voters: number; options: ChatPollOption[] }

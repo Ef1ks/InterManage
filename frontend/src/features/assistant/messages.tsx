@@ -1,5 +1,5 @@
 import { type ReactNode } from 'react'
-import { FileTextIcon, PanelRightOpenIcon } from 'lucide-react'
+import { FileTextIcon, GlobeIcon, PanelRightOpenIcon } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { dayLabel, messageTime } from '@/features/chat/format'
@@ -7,7 +7,7 @@ import { formatMoney, formatPercent, formatPrice, formatQuantity } from '@/featu
 import { cn } from '@/lib/utils'
 
 import { AnswerTable, ReportTiles } from './answer-data'
-import type { AssistantArticle, AssistantMessage } from './api'
+import type { AssistantArticle, AssistantMessage, AssistantWebResult } from './api'
 import { DeletionTiles } from './article-deletions'
 import { CodeTiles } from './code-links'
 import { NewArticleTiles } from './new-articles'
@@ -192,6 +192,9 @@ export function AnswerBlock({
           )}
         </div>
       )}
+      {message.webResults.map((result, index) => (
+        <WebResult key={index} result={result} />
+      ))}
       {onOpenReport && <ReportTiles reports={message.reports} openReport={openReport} onOpen={onOpenReport} />}
       {message.tables.map((table) => (
         <AnswerTable key={table.title} table={table} />
@@ -239,6 +242,54 @@ export function AnswerBlock({
         </details>
       )}
     </div>
+  )
+}
+
+/**
+ * Informacja z internetu, osobno od danych sklepu. Tekst, źródła i podpowiedzi Google stoją razem i bez zmian, bo tego
+ * wymagają warunki Google; ich HTML siedzi w ramce bez skryptów i bez dostępu do aplikacji.
+ */
+function WebResult({ result }: { result: AssistantWebResult }) {
+  return (
+    <section
+      aria-label={`Z internetu: ${result.subject}`}
+      className="w-full max-w-[min(42rem,95%)] overflow-hidden rounded-lg bg-chat-in text-[0.9rem] shadow-xs"
+    >
+      <header className="flex items-center gap-2 border-b px-3 py-2">
+        <GlobeIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+        <h3 className="shrink-0 text-sm font-medium">Z internetu</h3>
+        <span className="min-w-0 truncate text-sm text-muted-foreground" title={result.subject}>
+          {result.subject}
+        </span>
+      </header>
+      <div className="px-3 py-2.5 wrap-anywhere">
+        <RichText text={result.text} trailing={null} />
+        <p className="mt-3 text-sm text-muted-foreground">Źródła</p>
+        <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          {result.sources.map((source) => (
+            <li key={source.url} className="max-w-full">
+              <a
+                href={source.url}
+                target="_blank"
+                rel="noreferrer"
+                className="block truncate py-0.5 underline underline-offset-4 hover:no-underline"
+              >
+                {source.title}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </div>
+      {result.suggestions && (
+        <iframe
+          title="Podpowiedzi wyszukiwania Google"
+          sandbox="allow-popups allow-popups-to-escape-sandbox"
+          referrerPolicy="no-referrer"
+          srcDoc={`<!doctype html><base target="_blank"><style>body{margin:0}</style>${result.suggestions}`}
+          className="block h-16 w-full"
+        />
+      )}
+    </section>
   )
 }
 

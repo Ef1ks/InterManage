@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.net.URLEncoder;
@@ -31,6 +32,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 
 import com.intermanage.backend.auth.security.JwtService;
@@ -156,6 +158,40 @@ class InventoryIntegrationTests {
                 .andExpect(jsonPath("$.total").value(0));
         mvc.perform(get(inventories + "/" + inventory + "/articles?search=maslo").cookie(owner))
                 .andExpect(jsonPath("$.total").value(1));
+    }
+
+    @Test
+    void collectorNotificationSaysWhatTheListBecame() throws Exception {
+        String key = newCollector();
+        MvcResult stream = mvc.perform(get("/api/stores/" + storeId + "/live").cookie(owner))
+                .andExpect(request().asyncStarted()).andReturn();
+        send(key, UUID.randomUUID().toString(), "Nabial", "1", "2");
+        assertThat(received(stream, 1).getFirst()).contains("\"output\":\"INVENTORY\"")
+                .contains("\"label\":\"Inwentaryzacja\"").contains("\"macro\":\"Nie ma");
+
+        open(48, Duration.ofHours(1));
+        String id = UUID.randomUUID().toString();
+        send(key, id, "Zaplecze", "0", "3");
+        assertThat(received(stream, 2).getLast()).contains("\"name\":\"Zaplecze\"").contains("\"macro\":\"ok\"")
+                .contains("\"inventory\":\"48 Testowa\"");
+        // Urwane potwierdzenie: ta sama lista nie daje drugiego powiadomienia, następna daje.
+        send(key, id, "Zaplecze", "0", "3");
+        send(key, UUID.randomUUID().toString(), "Chlodnia", "0", "1");
+        assertThat(received(stream, 3)).hasSize(3);
+    }
+
+    /** Wiadomości na żywo o listach z kolektora, gdy jest ich już {@code count} (strumień pisze inny wątek). */
+    private static List<String> received(MvcResult stream, int count) throws Exception {
+        List<String> found = List.of();
+        for (int i = 0; i < 100; i++) {
+            found = stream.getResponse().getContentAsString(StandardCharsets.UTF_8).lines()
+                    .filter(line -> line.contains("\"action\":\"received\"")).toList();
+            if (found.size() >= count) {
+                return found;
+            }
+            Thread.sleep(50);
+        }
+        throw new AssertionError("Wiadomości: " + found);
     }
 
     @Test

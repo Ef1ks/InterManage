@@ -5,7 +5,7 @@ import { useAlertSummary } from '@/admin/alerts-api'
 import { useAdminLogout, useAdminSession } from '@/admin/api'
 import { LoadingPanel } from '@/components/LoadingPanel'
 import { Button } from '@/components/ui/button'
-import { useMe } from '@/features/auth/api'
+import { SignedInAccountContext, useMe } from '@/features/auth/api'
 import { cn } from '@/lib/utils'
 
 const NAV = [
@@ -81,7 +81,9 @@ export function AdminLayout() {
         </div>
       </header>
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
-        <Outlet />
+        <SignedInAccountContext value={me.data}>
+          <Outlet />
+        </SignedInAccountContext>
       </main>
     </div>
   )

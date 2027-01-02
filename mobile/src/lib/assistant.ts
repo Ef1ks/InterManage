@@ -172,6 +172,10 @@ export type NewArticleDraft = {
   depositCode: number | null
   weighed: boolean
   notes: string[]
+  /** Te z `notes`, które osoba ma sprawdzić. */
+  checks: string[]
+  /** Nazwa do ceny sugerowanej (podobne artykuły, cena z banderoli). */
+  priceName: string | null
 }
 
 export type NewArticleRequest = {
@@ -226,6 +230,16 @@ export type AssistantTable = {
   columns: AssistantColumn[]
   rows: { itm8: string | null; cells: AssistantCell[] }[]
   total: AssistantCell[] | null
+}
+
+/** Informacja z internetu; `suggestions`: HTML podpowiedzi Google, pokazywany bez zmian (wymóg Google). */
+export type AssistantWebResult = {
+  kind: 'SEARCH' | 'PAGE'
+  /** Szukane hasło albo adres strony. */
+  subject: string
+  text: string
+  sources: { url: string; title: string }[]
+  suggestions: string | null
 }
 
 /** Raport policzony dla telefonu; `rowCount`: ile wierszy ma cały (`table` jest ucięta przy długich). */
@@ -284,6 +298,8 @@ export type AssistantMessage = {
   /** Serwer sprzed raportów w rozmowie ich nie wysyła. */
   reports?: AssistantReport[]
   tables?: AssistantTable[]
+  /** Serwer sprzed szukania w internecie tego nie wysyła. */
+  webResults?: AssistantWebResult[]
   toolCalls: { name: string; summary: string }[]
   /** Puste przy szybkim poleceniu: model nie był pytany. */
   totalTokens?: number | null
@@ -607,17 +623,24 @@ export function useDepositKinds(storeId: string) {
   })
 }
 
-export type PriceInputs = { supplierId: string | null; subfamily: string; unitNet: number; vat: number }
+export type PriceInputs = {
+  supplierId: string | null
+  subfamily: string
+  unitNet: number
+  vat: number
+  name: string | null
+}
 
 /** Cena sugerowana brutto do danych formularza; bez kompletu nie pyta. */
 export function useSuggestedPrice(storeId: string, inputs: PriceInputs | null) {
   return useQuery({
     queryKey: ['stores', storeId, 'new-articles', 'price', inputs],
     queryFn: () => {
-      const { supplierId, subfamily, unitNet, vat } = inputs!
+      const { supplierId, subfamily, unitNet, vat, name } = inputs!
       const supplier = supplierId ? `&supplierId=${supplierId}` : ''
+      const named = name ? `&name=${encodeURIComponent(name)}` : ''
       return api<{ suggested: number | null }>(
-        `/stores/${storeId}/new-articles/price?subfamily=${subfamily}&unitNet=${unitNet}&vat=${vat}${supplier}`,
+        `/stores/${storeId}/new-articles/price?subfamily=${subfamily}&unitNet=${unitNet}&vat=${vat}${supplier}${named}`,
       )
     },
     enabled: inputs !== null,

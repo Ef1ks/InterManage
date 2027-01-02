@@ -93,6 +93,10 @@ public class AssistantMessage {
     @Column(name = "data_tables", updatable = false, columnDefinition = "text")
     private String dataTables;
 
+    /** Informacje z internetu (JSON, V348); po 2 latach znikają ({@code AssistantWebCleanup}). */
+    @Column(name = "web_results", columnDefinition = "text")
+    private String webResults;
+
     /** Pytania, na które osoba odpowiedziała „Nie” albo które już załatwiła ({@link AssistantQuestionKind}). */
     @Column(name = "answered", length = 200)
     private String answered;
@@ -110,7 +114,7 @@ public class AssistantMessage {
             String toolCalls, String codeProposals, String articleProposals, String pluProposals,
             String promoProposals, String saleFixProposals, String transferProposals, String deleteProposals,
             String protocolProposals, String transferNotes, String choice, String reports, String dataTables,
-            Integer totalTokens) {
+            String webResults, Integer totalTokens) {
         this.conversationId = conversationId;
         this.role = role;
         this.content = content;
@@ -128,6 +132,7 @@ public class AssistantMessage {
         this.choice = choice;
         this.reports = reports;
         this.dataTables = dataTables;
+        this.webResults = webResults;
         this.totalTokens = totalTokens;
         this.createdAt = Instant.now();
     }
@@ -202,6 +207,10 @@ public class AssistantMessage {
 
     public String getDataTables() {
         return dataTables;
+    }
+
+    public String getWebResults() {
+        return webResults;
     }
 
     public Set<AssistantQuestionKind> getAnswered() {

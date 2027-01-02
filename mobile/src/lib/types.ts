@@ -626,7 +626,14 @@ export type ChatNoticeItem = {
   url: string
   doneAt: string | null
   doneBy: string | null
+  /** Ponowienie już czeka albo działa na komputerze sklepu. */
+  progress?: string | null
+  /** Ponowienie tego, co stanęło; `null` = nie da się z wiadomości. */
+  retry?: ChatNoticeRetry | null
 }
+
+/** `path` po `/stores/{storeId}/`, `confirm`: o co zapytać przed wysłaniem. */
+export type ChatNoticeRetry = { path: string; label: string; confirm: string | null }
 
 export type ChatMessage = {
   /** Sprawy do załatwienia (rozmowa „Retilo”); treść wiadomości mówi to samo zwykłym tekstem. */

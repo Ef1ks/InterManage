@@ -65,6 +65,17 @@ export function useFinishNotice() {
   })
 }
 
+/** „Spróbuj ponownie” przy makrze, które stanęło; wiadomość pokazuje potem, że makro czeka albo działa. */
+export function useRetryNotice() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ storeId, path }: { storeId: string; path: string }) =>
+      api<unknown>(`/stores/${storeId}/${path}`, { method: 'POST' }),
+    // Też po odmowie: ktoś mógł ponowić albo dokończyć sprawę wcześniej.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: [...KEY, 'thread'] }),
+  })
+}
+
 export function useConversations(storeId: string | undefined) {
   return useQuery({
     queryKey: conversationsKey(storeId),

@@ -1,9 +1,9 @@
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native'
 
 import { CheckIcon } from '@/components/icons'
 import { showError, showSnack } from '@/components/Snackbar'
 import { useAuth } from '@/lib/auth'
-import { useFinishNotice } from '@/lib/chat'
+import { useFinishNotice, useRetryNotice } from '@/lib/chat'
 import { doneAtLabel } from '@/lib/chat-format'
 import type { ChatColors } from '@/lib/chat-themes'
 import { isMatterScreen, openMatter } from '@/lib/notices'
@@ -44,7 +44,7 @@ export function NoticeCard({
       {notice.items.map((item) => (
         <NoticeRow key={item.id} item={item} notice={notice} theme={t} colors={c} onLongPress={onLongPress} />
       ))}
-      {notice.computerOnly && !notice.doneAt ? (
+      {notice.computerOnly && !notice.doneAt && !notice.items.some((item) => item.retry || item.progress) ? (
         <Text style={[styles.hint, { color: c.meta }]}>Załatwisz to na komputerze.</Text>
       ) : null}
       {manual ? (
@@ -81,6 +81,24 @@ function NoticeRow({
   onLongPress?: () => void
 }) {
   const { me, selectStore } = useAuth()
+  const run = useRetryNotice()
+  const { retry } = item
+  const start = (path: string) =>
+    run.mutate(
+      { storeId: notice.storeId, path },
+      {
+        onSuccess: () => showSnack('Makro zlecone na komputer sklepu'),
+        onError: showError('Nie udało się ponowić makra'),
+      },
+    )
+  const askRetry = () => {
+    if (!retry) return
+    if (!retry.confirm) return start(retry.path)
+    Alert.alert('Ponowić makro?', retry.confirm, [
+      { text: 'Anuluj', style: 'cancel' },
+      { text: 'Tak, ponów', onPress: () => start(retry.path) },
+    ])
+  }
   const open = () =>
     openMatter({ screen: notice.mobileUrl, page: item.url, storeId: notice.storeId }, me?.stores ?? [], selectStore)
   return (
@@ -95,6 +113,34 @@ function NoticeRow({
               {item.doneBy ? `Zrobione: ${item.doneBy}` : 'Załatwione'}, {doneAtLabel(item.doneAt)}
             </Text>
           </View>
+        ) : null}
+        {item.progress && !item.doneAt ? (
+          <View style={styles.progress}>
+            <ActivityIndicator size="small" color={c.accent} />
+            <Text style={[styles.progressText, { color: c.text }]}>{item.progress}</Text>
+          </View>
+        ) : null}
+        {retry && !item.doneAt ? (
+          <Pressable
+            disabled={run.isPending}
+            onPress={askRetry}
+            onLongPress={onLongPress}
+            delayLongPress={350}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel={`${retry.label}: ${item.label}`}
+            style={({ pressed }) => [
+              styles.open,
+              styles.retry,
+              { backgroundColor: c.accent, opacity: pressed || run.isPending ? 0.75 : 1 },
+            ]}
+          >
+            {run.isPending ? (
+              <ActivityIndicator size="small" color={c.accentText} />
+            ) : (
+              <Text style={[styles.openText, { color: c.accentText }]}>{retry.label}</Text>
+            )}
+          </Pressable>
         ) : null}
       </View>
       {isMatterScreen(notice.mobileUrl) && !item.doneAt ? (
@@ -139,6 +185,9 @@ const styles = StyleSheet.create({
   },
   doneText: { flexShrink: 1, fontSize: 12.5, fontWeight: '600' },
   open: { minHeight: 36, justifyContent: 'center', borderRadius: 18, paddingHorizontal: 14 },
+  retry: { alignSelf: 'flex-start', alignItems: 'center', marginTop: 6 },
+  progress: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
+  progressText: { flexShrink: 1, fontSize: 13, fontWeight: '600' },
   openText: { fontSize: 14, fontWeight: '700' },
   hint: { fontSize: 12.5, marginBottom: 2 },
   manual: {

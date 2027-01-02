@@ -62,6 +62,10 @@ export type NewArticleDraft = {
   weighed: boolean
   byPiece: boolean
   notes: string[]
+  /** Te z `notes`, które osoba ma sprawdzić. */
+  checks: string[]
+  /** Nazwa do ceny sugerowanej (podobne artykuły, cena z banderoli). */
+  priceName: string | null
 }
 
 export type NewArticleRequest = {
@@ -135,16 +139,17 @@ export function useNewArticleDraft(storeId: string) {
   })
 }
 
-export type PriceInputs = { supplierId: string; subfamily: string; unitNet: number; vat: number }
+export type PriceInputs = { supplierId: string; subfamily: string; unitNet: number; vat: number; name: string | null }
 
 /** Cena sugerowana brutto do bieżących danych formularza; bez kompletu nie pyta. */
 export function useSuggestedPrice(storeId: string, inputs: PriceInputs | null) {
   return useQuery({
     queryKey: ['stores', storeId, 'new-articles', 'price', inputs],
     queryFn: () => {
-      const { supplierId, subfamily, unitNet, vat } = inputs!
+      const { supplierId, subfamily, unitNet, vat, name } = inputs!
       const params = new URLSearchParams({ subfamily, unitNet: String(unitNet), vat: String(vat) })
       if (supplierId) params.set('supplierId', supplierId)
+      if (name) params.set('name', name)
       return api<{ suggested: number | null }>(`${path(storeId)}/price?${params}`)
     },
     enabled: inputs !== null,

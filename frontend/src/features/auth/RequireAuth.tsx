@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router'
 
 import { FullPageMessage } from '@/components/FullPageMessage'
-import { hasPermission, useMe } from '@/features/auth/api'
+import { hasPermission, SignedInAccountContext, useMe } from '@/features/auth/api'
 import type { PermissionCategory, PermissionLevel } from '@/lib/types'
 
 type Props = {
@@ -55,5 +55,5 @@ export function RequireAuth({ children, ownerOnly, permission, anyCategory, allo
     )
   }
 
-  return children
+  return <SignedInAccountContext value={me}>{children}</SignedInAccountContext>
 }

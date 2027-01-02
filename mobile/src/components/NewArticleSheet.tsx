@@ -153,7 +153,7 @@ function NewArticleForm({
   const [purchase, setPurchase] = useState(priceText(draft.purchasePrice))
   // Cena sugerowana liczy się po wyjściu z pola ceny zakupu, nie przy każdej cyfrze.
   const [settledPurchase, setSettledPurchase] = useState(draft.purchasePrice)
-  const [sale, setSale] = useState(priceText(draft.salePrice))
+  const [typedSale, setSale] = useState<string | null>(null)
   // Towar z kaucją, której rodzaju serwer nie poznał: trzeba wybrać, „Bez kaucji” nie jest domyślne.
   const [deposit, setDeposit] = useState<string | null>(
     draft.depositCode !== null ? String(draft.depositCode) : draft.deposit ? null : NO_DEPOSIT,
@@ -166,9 +166,16 @@ function NewArticleForm({
     useSuggestedPrice(
       storeId,
       subfamily && vat && settledPurchase
-        ? { supplierId, subfamily, unitNet: settledPurchase, vat: Number(vat) }
+        ? { supplierId, subfamily, unitNet: settledPurchase, vat: Number(vat), name: draft.priceName }
         : null,
     ).data?.suggested ?? null
+  // Cena idzie za zmianą zakupu, podrodziny, dostawcy i VAT, dopóki osoba nie wpisze swojej.
+  const inputsChanged =
+    settledPurchase !== draft.purchasePrice ||
+    subfamily !== draft.subfamilyCode ||
+    supplierId !== draft.supplierId ||
+    vat !== (draft.vatPercent === null ? '' : String(draft.vatPercent))
+  const sale = typedSale ?? priceText(inputsChanged && suggested !== null ? suggested : draft.salePrice)
 
   const create = useMutation({
     mutationFn: (request: NewArticleRequest) => proposalApi.createNewArticle(storeId, request),
@@ -220,6 +227,7 @@ function NewArticleForm({
     [depositKinds.data],
   )
 
+  const sources = draft.notes.filter((note) => !draft.checks.includes(note))
   const purchasePrice = parsePrice(purchase)
   const salePrice = parsePrice(sale)
   const content = parsePrice(netContent)
@@ -270,9 +278,19 @@ function NewArticleForm({
       contentContainerStyle={{ padding: 20, gap: 16, paddingBottom: insets.bottom + 24 }}
       keyboardShouldPersistTaps="handled"
     >
-      {draft.notes.length > 0 ? (
+      {draft.checks.length > 0 ? (
+        <Card style={{ backgroundColor: t.warnBg, borderColor: t.warnBg }}>
+          <Text style={{ color: t.warnText, fontSize: 15, fontWeight: '600' }}>Do sprawdzenia</Text>
+          {draft.checks.map((check) => (
+            <Text key={check} style={{ color: t.warnText, fontSize: 14, lineHeight: 20 }}>
+              {check}
+            </Text>
+          ))}
+        </Card>
+      ) : null}
+      {sources.length > 0 ? (
         <Card>
-          {draft.notes.map((note) => (
+          {sources.map((note) => (
             <Muted key={note} style={{ lineHeight: 18 }}>
               {note}
             </Muted>

@@ -7,7 +7,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import com.intermanage.backend.importguide.component.ReportSaveMacro;
 
@@ -53,7 +55,7 @@ public final class CorrectionMacro {
 
     /** Czasy jak w {@code CORRECTION_MACRO_CONFIG}. */
     private static final int AFTER_BON = 800;
-    private static final int AFTER_BON_SKIP = 100;
+    private static final int AFTER_BON_SKIP = 400;
     private static final int LOAD = 20000;
     private static final int AFTER_EAN = 800;
     private static final int AFTER_QUANTITY = 300;
@@ -63,6 +65,9 @@ public final class CorrectionMacro {
     /** Wartość różna od zera (0,000, 0,00 i puste pole to wiersz bez wczytanego artykułu). */
     private static final String NON_ZERO = "^(?!-?0*(,0*)?$)-?[0-9 \\x{A0}]+(,[0-9]+)?$";
     private static final String ZERO_OR_EMPTY = "^0*(,0*)?$";
+
+    /** Linia makra, na której stanął odtwarzacz. */
+    private static final Pattern STOPPED = Pattern.compile("Makro zatrzymane na linii \\d+:\\s*\\n([^\\r\\n]+)");
 
     private static final Pattern BON = Pattern.compile("[0-9A-Za-z/.\\-]{1,30}");
     private static final Pattern CODE = Pattern.compile("\\d{8,14}");
@@ -195,6 +200,51 @@ public final class CorrectionMacro {
         return String.join("\r\n", out) + "\r\n";
     }
 
+    /**
+     * Czy makro, które stanęło, mogło już zakończyć protokół: ponowione wpisałoby korektę drugi raz. Linię błędu
+     * porównujemy z makrem bez okna (odtwarzacz wstawia w nie numer okna); nieznana linia = mogło.
+     */
+    public static boolean mayBeClosed(String macro, String resultMessage) {
+        Matcher stopped = STOPPED.matcher(resultMessage == null ? "" : resultMessage);
+        if (macro == null || !stopped.find()) {
+            return true;
+        }
+        String line = stopped.group(1).strip();
+        if (line.startsWith("WINOPEN|")) {
+            return false;
+        }
+        List<String> lines = macro.lines().map(CorrectionMacro::withoutWindow).toList();
+        int close = lines.indexOf(withoutWindow("WEBCLICK|" + WINDOW + "|" + CLOSE_BUTTON));
+        int last = lines.lastIndexOf(withoutWindow(line));
+        return close < 0 || last < 0 || last >= close;
+    }
+
+    private static String withoutWindow(String line) {
+        String[] parts = line.strip().split("\\|", 3);
+        return parts.length < 3 ? line.strip() : parts[0] + "||" + parts[2];
+    }
+
+    /** Makro nieudanej korekty od początku, z dzisiejszym terminem płatności. */
+    public static String again(String macro, LocalDate today) {
+        String[] day = String.format("%02d %02d %02d", today.getDayOfMonth(), today.getMonthValue(),
+                today.getYear() % 100).split(" ");
+        return macro.lines().map(line -> {
+            if (line.startsWith("WEBKEY|" + WINDOW + "|" + DUE_DATE_FIELD + "|")) {
+                return dueDateKeys(day[0], day[1], day[2]);
+            }
+            return line.startsWith("WEBVALUE|" + WINDOW + "|" + DUE_DATE_FIELD + "|")
+                    ? dueDateCheck(day[0], day[1], day[2]) : line;
+        }).collect(Collectors.joining("\r\n")) + "\r\n";
+    }
+
+    private static String dueDateKeys(String day, String month, String year) {
+        return "WEBKEY|" + WINDOW + "|" + DUE_DATE_FIELD + "|^a" + day + month + year + "{Tab}";
+    }
+
+    private static String dueDateCheck(String day, String month, String year) {
+        return "WEBVALUE|" + WINDOW + "|" + DUE_DATE_FIELD + "|^" + day + "/?" + month + "/?(20)?" + year + "$";
+    }
+
     /** {@code supplierCode}: numer dostawcy protokołu (typ 10), {@code null} bez dostawcy. */
     private static List<String> startLines(LocalDate today, String type, String supplierCode) {
         String day = String.format("%02d", today.getDayOfMonth());
@@ -211,14 +261,14 @@ public final class CorrectionMacro {
             out.add("WEBKEY|" + WINDOW + "|" + SUPPLIER_FIELD + "|^a" + supplierCode + "{Enter}");
             out.add("SLEEP|" + AFTER_CONFIRM_SLEEP_MS);
         }
-        out.add("WEBKEY|" + WINDOW + "|" + DUE_DATE_FIELD + "|^a" + day + month + year + "{Tab}");
+        out.add(dueDateKeys(day, month, year));
         out.add("WEBVALUE|" + WINDOW + "|" + TYPE_FIELD + "|^0*" + type + "$");
         if (supplierCode != null) {
             out.add("WEBVALUE|" + WINDOW + "|" + SUPPLIER_FIELD + "|^0*" + supplierCode.replaceFirst("^0+", "")
                     + "$");
         }
         out.addAll(List.of(
-                "WEBVALUE|" + WINDOW + "|" + DUE_DATE_FIELD + "|^" + day + "/?" + month + "/?(20)?" + year + "$",
+                dueDateCheck(day, month, year),
                 "WEBCLICK|" + WINDOW + "|" + APPROVE_BUTTON,
                 "WEBWAIT|" + DIALOG + "|Oui|" + CREATE_TEXT + "|" + PAGE_TIMEOUT_MS,
                 "WEBCLICK|" + DIALOG + "|Oui",

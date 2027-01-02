@@ -182,12 +182,8 @@ export function useLiveEvents() {
             invalidate('collector-files')
             invalidate('inventories')
             if (message.action === 'received' && hearsCollectors) {
-              announce(
-                `Dane z kolektora: ${text(message.name) ?? text(message.collector) ?? ''}`,
-                `Pozycji: ${String(message.lines)}. Wybierz protokół w Kolektory, Dane z kolektorów.`,
-                `collector-list:${String(message.id)}`,
-                'success',
-              )
+              const { title, body, tone } = collectorList(message)
+              announce(title, body, `collector-list:${String(message.id)}`, tone)
             }
             if (message.action === 'promotion' && hearsCollectors) {
               announce(
@@ -410,12 +406,53 @@ function notifyAgent(storeId: string, message: LiveMessage) {
   }
 }
 
+/** Lista z kolektora: co z niej powstało i co dzieje się dalej, a nie samo „przyszła”. */
+function collectorList(message: LiveMessage): { title: string; body: string; tone: Tone } {
+  const name = text(message.name) ?? text(message.collector) ?? ''
+  const lines = `Pozycji: ${String(message.lines)}.`
+  const output = text(message.output)
+  if (!output) {
+    return {
+      title: `Dane z kolektora: ${name}`,
+      body: `${lines} Wybierz, co z nich zrobić, w Kolektory, Dane z kolektorów.`,
+      tone: 'success',
+    }
+  }
+  const label = text(message.label) ?? ''
+  const other = output === 'INVENTORY' || output === 'ORDER' || output === 'TRANSFER'
+  const title = `${other ? label : `Protokół „${label}”`} z kolektora: ${name}`
+  const error = text(message.error)
+  if (error) {
+    return { title, body: `${lines} Wymaga dokończenia: ${error}`, tone: 'warning' }
+  }
+  const macro = text(message.macro)
+  if (macro && macro !== 'ok') {
+    return { title, body: `${lines} Makro nie ruszyło: ${macro}`, tone: 'warning' }
+  }
+  return { title, body: `${lines} ${collectorNext(output, macro === 'ok', text(message.inventory))}`, tone: 'success' }
+}
+
+function collectorNext(output: string, macro: boolean, inventory: string | undefined) {
+  if (!macro && output !== 'TRANSFER') return 'Komputer sklepu zapisze plik, a wczytasz go w Mercalys.'
+  if (output === 'INVENTORY') {
+    return `Komputer sklepu wczyta ją do inwentury${inventory ? ` ${inventory}` : ''}.`
+  }
+  return `Komputer sklepu wprowadzi ${output === 'TRANSFER' ? 'ją' : 'go'} w Mercalys.`
+}
+
+/** Makra, które zleca kolektor: nikt nie ma ich okna na ekranie, więc powiadomienie mówi też o starcie. */
+const COLLECTOR_MACROS = ['INVENTORY_LOAD', 'PROTOCOL', 'PROMO_ENTRY']
+
 /** Koniec makra na komputerze sklepu; osoba, która zapisała plik makra serwera, ma własne powiadomienie z ponowieniem. */
 function notifyMacro(storeId: string, message: LiveMessage, resumes: boolean) {
   const title = text(message.title) ?? 'Makro'
   const tag = `agent-macro:${String(message.id)}`
   const computer = text(message.computer)
+  const fromCollector = !message.userId && COLLECTOR_MACROS.includes(String(message.kind))
   switch (message.status) {
+    case 'RUNNING':
+      if (fromCollector) announce(`W trakcie: ${title}`, computer, tag)
+      break
     case 'DONE':
       announce(`Zakończone: ${title}`, computer, tag, 'success')
       break
@@ -430,7 +467,7 @@ function notifyMacro(storeId: string, message: LiveMessage, resumes: boolean) {
       break
     case 'NO_COMPUTER':
       // Zmiana cen i ITM8 z cadencier ponawiają się same, więc nie ma na co reagować.
-      if (message.kind === 'PRODUCT_FILES') {
+      if (message.kind === 'PRODUCT_FILES' || fromCollector) {
         announce(`Makro nie ruszyło: ${title}`, text(message.message), tag, 'warning')
       }
       break

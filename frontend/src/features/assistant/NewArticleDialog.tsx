@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { InfoIcon } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { InfoIcon, TriangleAlertIcon } from 'lucide-react'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
 
@@ -207,10 +207,22 @@ function NewArticleForm({
           subfamily: values.subfamilyCode,
           unitNet: purchase,
           vat: Number(values.vatPercent),
+          name: draft.priceName,
         }
       : null,
   )
   const suggested = suggestedPrice.data?.suggested ?? null
+  // Cena idzie za zmianą zakupu, podrodziny, dostawcy i VAT, dopóki osoba nie wpisze swojej.
+  const inputsChanged =
+    purchase !== draft.purchasePrice ||
+    values.subfamilyCode !== (draft.subfamilyCode ?? '') ||
+    values.supplierId !== (draft.supplierId ?? '') ||
+    values.vatPercent !== (draft.vatPercent === null ? '' : String(draft.vatPercent))
+  useEffect(() => {
+    if (inputsChanged && suggested !== null && !getFieldState('salePrice').isDirty) {
+      setValue('salePrice', inputNumber(suggested))
+    }
+  }, [inputsChanged, suggested, getFieldState, setValue])
   const sale = positive(values.salePrice)
   const typedPurchase = positive(values.purchasePrice)
   const margin =
@@ -223,6 +235,8 @@ function NewArticleForm({
     { value: NO_DEPOSIT, label: 'Bez kaucji' },
     ...(depositKinds.data ?? []).map((kind) => ({ value: String(kind.code), label: depositKindLabel(kind) })),
   ]
+
+  const sources = draft.notes.filter((note) => !draft.checks.includes(note))
 
   const number = (message: string) => (text: string) => positive(text) !== null || message
 
@@ -261,9 +275,20 @@ function NewArticleForm({
 
   return (
     <Form onSubmit={submit} error={formError}>
-      {draft.notes.length > 0 && (
+      {draft.checks.length > 0 && (
+        <div className="flex items-start gap-2.5 rounded-xl bg-amber-200 px-3 py-2.5 text-sm text-amber-950 dark:bg-amber-400/25 dark:text-amber-100">
+          <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
+          <div>
+            <p className="font-medium">Do sprawdzenia</p>
+            {draft.checks.map((check) => (
+              <p key={check}>{check}</p>
+            ))}
+          </div>
+        </div>
+      )}
+      {sources.length > 0 && (
         <FormNote icon={<InfoIcon aria-hidden />}>
-          {draft.notes.map((note) => (
+          {sources.map((note) => (
             <span key={note} className="block">
               {note}
             </span>

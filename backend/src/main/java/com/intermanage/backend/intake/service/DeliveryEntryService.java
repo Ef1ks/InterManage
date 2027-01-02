@@ -1740,6 +1740,76 @@ public class DeliveryEntryService {
         return price(true, cadencier, unitNet, vat, subfamily, null, pricing(storeId, supplierId)).suggested();
     }
 
+    /**
+     * Zakup nowego artykułu z pozycji faktury, policzony jak w podglądzie dostawy: cena za sztukę (waga paczki, karton,
+     * wielopak, na końcu AI). {@code unitNet} pusty = nie wiadomo, ile sztuk jest w opakowaniu. {@code checks}: do
+     * sprawdzenia przez osobę.
+     */
+    public record NewArticlePurchase(BigDecimal unitNet, Integer pack, String packSource, List<String> checks) {
+    }
+
+    public NewArticlePurchase newArticlePurchase(UUID storeId, String sellerNip, String ean,
+            DataEntryService.InvoiceLine line) {
+        Draft draft = new Draft(1, line, List.of());
+        draft.ean = ean;
+        draft.product = null;
+        draft.candidates = blank(draft.row.invoiceName()) ? List.of()
+                : links.suggestions(storeId, draft.row.invoiceName(), sellerNip).stream().limit(LINK_CANDIDATES)
+                        .toList();
+        weightInvoiced(storeId, List.of(draft));
+        packs(storeId, List.of(draft));
+        boolean piece = pieceOrKg(draft.row.invoiceUnit());
+        List<String> checks = new ArrayList<>(draft.flags);
+        if (!piece && draft.pack == null) {
+            checks.add("Jednostka „" + draft.row.invoiceUnit() + "” po " + money(draft.row.unitNet())
+                    + " zł: nie wiadomo, ile sztuk jest w opakowaniu, więc wpisz cenę zakupu sztuki");
+            return new NewArticlePurchase(null, null, null, checks);
+        }
+        return new NewArticlePurchase(piece ? draft.row.unitNet() : draft.pieceNet(), piece ? 1 : draft.pack,
+                draft.packSource, checks);
+    }
+
+    /** Podrodzina nowego artykułu z kilku niepewnych propozycji: drugie zapytanie jak w podglądzie dostawy. */
+    public DeliveryEntryAssistant.SubfamilyChoice newArticleSubfamily(UUID storeId, String sellerName,
+            String sellerNip, SubfamilyResolver.Item item) {
+        return subfamilyResolver.resolve(storeId, sellerName, sellerNip, List.of(item)).get(item.no());
+    }
+
+    /** Cena sprzedaży nowego artykułu z podglądu dostawy i uwagi do niej. */
+    public record NewArticleSale(BigDecimal price, String source, List<String> checks) {
+    }
+
+    /**
+     * Cena nowego artykułu jak w podglądzie dostawy: marża albo stała cena dostawcy, marża nomenklatury, a przy zakupie
+     * z wyprzedaży cena podobnych artykułów i cena z banderoli. {@code name}: nazwa z faktury albo z opakowania, po niej
+     * szukamy podobnych; pusta = sama marża.
+     */
+    public NewArticleSale newArticleSale(UUID storeId, UUID supplierId, String subfamily, BigDecimal unitNet,
+            BigDecimal vat, String name) {
+        Supplier supplier = supplierId == null ? null : suppliers.findInStore(storeId, supplierId).orElse(null);
+        Pricing pricing = pricing(storeId, supplierId);
+        Clearance clearance = blank(name) ? null : clearance(unitNet, subfamily, similar(storeId,
+                supplier == null ? null : supplier.getNip(), supplier == null ? null : supplier.getCode(), name,
+                List.of()));
+        Price price = banderole(normalPrice(price(false, null, unitNet, vat, subfamily, null, pricing), clearance,
+                vat, subfamily, pricing), name, unitNet, vat);
+        List<String> checks = new ArrayList<>();
+        BigDecimal margin = price.salePrice() != null && unitNet != null && vat != null
+                ? Margin.percent(price.salePrice(), vat, unitNet, 2) : null;
+        if (margin != null && margin.signum() < 0) {
+            checks.add("Cena sprzedaży poniżej ceny zakupu");
+        }
+        if (clearance != null) {
+            checks.add(clearance.flag());
+        } else if (price.source() == null || !price.source().startsWith("Cena z banderoli")) {
+            String high = highMargin(margin, requiredMargin(subfamily, pricing), false);
+            if (high != null) {
+                checks.add(high);
+            }
+        }
+        return new NewArticleSale(price.salePrice(), price.source(), checks);
+    }
+
     private Pricing pricing(UUID storeId, UUID supplierId) {
         BigDecimal fixed = null;
         BigDecimal supplierDefault = null;

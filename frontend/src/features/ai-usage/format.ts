@@ -26,6 +26,7 @@ export const AI_FEATURE_LABELS: Record<AiFeature, string> = {
   DELIVERY_INVOICE_PICK: 'Przyjęcie dostaw: wybór faktury ze zdjęcia',
   LEAFLET_NAME_CHECK: 'Opracowanie gazetki: sprawdzanie artykułów',
   ASSISTANT: 'Asystent AI: pytania o sprzedaż i zakupy',
+  WEB_SEARCH: 'Asystent: szukanie w internecie',
   PRODUCE_CALENDAR: 'Zamówienie warzyw: kalendarz sezonowości',
   ORDER_FORM_SCAN: 'Asystent: skan formularza zamówienia',
   DOCUMENT_SCAN: 'Asystent: odczyt dokumentu',

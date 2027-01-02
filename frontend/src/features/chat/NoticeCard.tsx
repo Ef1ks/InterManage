@@ -1,13 +1,15 @@
-import { ArrowRightIcon, CheckIcon, MonitorIcon, Undo2Icon } from 'lucide-react'
+import { ArrowRightIcon, CheckIcon, MonitorIcon, RotateCwIcon, Undo2Icon } from 'lucide-react'
+import { useState } from 'react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
 
+import { Spinner } from '@/components/Spinner'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { inStore } from '@/features/stores/current-store'
-import type { ChatMessage, ChatNotice, ChatNoticeItem } from '@/lib/types'
+import type { ChatMessage, ChatNotice, ChatNoticeItem, ChatNoticeRetry } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
-import { useFinishNotice } from './api'
+import { useFinishNotice, useRetryNotice } from './api'
 import { showError } from './errors'
 import { doneAtLabel } from './format'
 
@@ -45,7 +47,7 @@ export function NoticeCard({ message, notice }: { message: ChatMessage; notice: 
           <NoticeRow key={item.id} item={item} storeId={notice.storeId} />
         ))}
       </ul>
-      {notice.computerOnly && !notice.doneAt && (
+      {notice.computerOnly && !notice.doneAt && !notice.items.some((item) => item.retry || item.progress) && (
         <p className="mt-2 flex items-center gap-1.5 text-xs text-chat-meta sm:hidden">
           <MonitorIcon aria-hidden className="size-3.5 shrink-0" />
           Załatwisz to na komputerze.
@@ -79,6 +81,48 @@ export function NoticeCard({ message, notice }: { message: ChatMessage; notice: 
   )
 }
 
+/** Ponowienie makra; gdy trzeba coś najpierw sprawdzić w Mercalys, pytanie rozwija się w tym samym miejscu. */
+function RetryButton({ retry, label, storeId }: { retry: ChatNoticeRetry; label: string; storeId: string }) {
+  const run = useRetryNotice()
+  const [asking, setAsking] = useState(false)
+  const start = () =>
+    run.mutate(
+      { storeId, path: retry.path },
+      {
+        onSuccess: () => toast.success('Makro zlecone na komputer sklepu', { description: label }),
+        onError: showError('Nie udało się ponowić makra'),
+        onSettled: () => setAsking(false),
+      },
+    )
+  if (asking) {
+    return (
+      <div className="mt-2 grid gap-2 rounded-lg bg-amber-200 p-2.5 text-amber-950 dark:bg-amber-900 dark:text-amber-50">
+        <p className="text-[0.82rem]">{retry.confirm}</p>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" loading={run.isPending} onClick={start}>
+            Tak, ponów
+          </Button>
+          <Button size="sm" variant="outline" disabled={run.isPending} onClick={() => setAsking(false)}>
+            Anuluj
+          </Button>
+        </div>
+      </div>
+    )
+  }
+  return (
+    <Button
+      size="sm"
+      className="mt-2"
+      loading={run.isPending}
+      aria-label={`${retry.label}: ${label}`}
+      onClick={() => (retry.confirm ? setAsking(true) : start())}
+    >
+      <RotateCwIcon />
+      {retry.label}
+    </Button>
+  )
+}
+
 function NoticeRow({ item, storeId }: { item: ChatNoticeItem; storeId: string }) {
   return (
     <li className="flex items-start gap-3 py-2">
@@ -93,11 +137,24 @@ function NoticeRow({ item, storeId }: { item: ChatNoticeItem; storeId: string })
             {item.doneBy ? `Zrobione: ${item.doneBy}` : 'Załatwione'}, {doneAtLabel(item.doneAt)}
           </p>
         )}
+        {item.progress && !item.doneAt && (
+          <p className="mt-1.5 flex items-center gap-1.5 text-xs font-medium">
+            <Spinner className="size-3.5 shrink-0" />
+            {item.progress}
+          </p>
+        )}
+        {item.retry && !item.doneAt && <RetryButton retry={item.retry} label={item.label} storeId={storeId} />}
       </div>
       <Link
         to={inStore(item.url, storeId)}
         aria-label={`Otwórz: ${item.label}`}
-        className={cn(buttonVariants({ variant: item.doneAt ? 'ghost' : 'default', size: 'sm' }), 'shrink-0')}
+        className={cn(
+          buttonVariants({
+            variant: item.doneAt ? 'ghost' : item.retry || item.progress ? 'outline' : 'default',
+            size: 'sm',
+          }),
+          'shrink-0',
+        )}
       >
         Otwórz
         {!item.doneAt && <ArrowRightIcon />}

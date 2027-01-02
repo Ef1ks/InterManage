@@ -42,17 +42,19 @@ public class ChatExtras {
     private final ChatMessagePinRepository pins;
     private final ChatConversationStateRepository states;
     private final ChatNoticeMessageRepository notices;
+    private final NoticeRetries retries;
     private final ChatCrypto crypto;
 
     public ChatExtras(ChatStarRepository stars, ChatPollOptionRepository options, ChatPollVoteRepository votes,
             ChatMessagePinRepository pins, ChatConversationStateRepository states,
-            ChatNoticeMessageRepository notices, ChatCrypto crypto) {
+            ChatNoticeMessageRepository notices, NoticeRetries retries, ChatCrypto crypto) {
         this.stars = stars;
         this.options = options;
         this.votes = votes;
         this.pins = pins;
         this.states = states;
         this.notices = notices;
+        this.retries = retries;
         this.crypto = crypto;
     }
 
@@ -104,6 +106,8 @@ public class ChatExtras {
         Map<UUID, ChatNotice> known = notices.findNotices(all.stream()
                         .map(ChatNoticeMessageRepository.Item::getNoticeId).distinct().toList()).stream()
                 .collect(Collectors.toMap(ChatNotice::getId, Function.identity()));
+        Map<UUID, NoticeRetries.State> states = retries.states(known.values().stream()
+                .filter(notice -> notice.getResolvedAt() == null).toList());
         Map<UUID, List<ChatNoticeMessageRepository.Item>> itemsOf = all.stream()
                 .collect(Collectors.groupingBy(ChatNoticeMessageRepository.Item::getMessageId));
         Map<UUID, ChatDtos.Notice> result = new HashMap<>();
@@ -120,16 +124,19 @@ public class ChatExtras {
                     message.getStore().getNumber(), title,
                     about.size() == 1 ? about.getFirst().getUrl() : message.getKind().url(),
                     message.getKind().mobileUrl(), message.getKind().computerOnly(),
-                    items.stream().map(item -> item(known.get(item.getNoticeId()), item.getNote())).toList(),
+                    items.stream().map(item -> item(known.get(item.getNoticeId()), item.getNote(),
+                            states.get(item.getNoticeId()))).toList(),
                     last == null ? null : last.getResolvedAt(), last == null ? null : doneBy(last),
                     byHand && !done, byHand && done && about.stream().anyMatch(ChatNotice::isByHand)));
         }
         return result;
     }
 
-    private static ChatDtos.NoticeItem item(ChatNotice notice, String note) {
-        return new ChatDtos.NoticeItem(notice.getId(), notice.getLabel(), note != null ? note : notice.getDetail(),
-                notice.getUrl(), notice.getResolvedAt(), doneBy(notice));
+    private static ChatDtos.NoticeItem item(ChatNotice notice, String note, NoticeRetries.State state) {
+        String detail = state != null && state.detail() != null ? state.detail() : notice.getDetail();
+        return new ChatDtos.NoticeItem(notice.getId(), notice.getLabel(), note != null ? note : detail,
+                notice.getUrl(), notice.getResolvedAt(), doneBy(notice), state == null ? null : state.progress(),
+                state == null ? null : state.retry());
     }
 
     private static String doneBy(ChatNotice notice) {

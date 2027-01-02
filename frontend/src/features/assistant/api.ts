@@ -84,6 +84,16 @@ export type AssistantTable = {
   total: AssistantCell[] | null
 }
 
+/** Informacja z internetu; `suggestions`: HTML podpowiedzi Google, pokazywany bez zmian (wymóg Google). */
+export type AssistantWebResult = {
+  kind: 'SEARCH' | 'PAGE'
+  /** Szukane hasło albo adres strony. */
+  subject: string
+  text: string
+  sources: { url: string; title: string }[]
+  suggestions: string | null
+}
+
 export type AssistantToolCall = { name: string; summary: string }
 
 export type AssistantMessage = {
@@ -111,6 +121,7 @@ export type AssistantMessage = {
   answered: QuestionKind[]
   reports: AssistantReport[]
   tables: AssistantTable[]
+  webResults: AssistantWebResult[]
   toolCalls: AssistantToolCall[]
   totalTokens: number | null
   createdAt: string

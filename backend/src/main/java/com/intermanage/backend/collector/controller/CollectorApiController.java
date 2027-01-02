@@ -27,6 +27,7 @@ import com.intermanage.backend.collector.component.CollectorProgram;
 import com.intermanage.backend.collector.service.CollectorCatalogService;
 import com.intermanage.backend.collector.service.CollectorFileService;
 import com.intermanage.backend.collector.entity.CollectorFile;
+import com.intermanage.backend.collector.entity.CollectorListOutput;
 import com.intermanage.backend.collector.entity.CollectorPromotion;
 import com.intermanage.backend.collector.service.CollectorListService;
 import com.intermanage.backend.collector.service.CollectorLogService;
@@ -255,7 +256,11 @@ public class CollectorApiController {
         } else {
             protocol = CollectorListService.protocolKind(output);
         }
-        lists.receive(collector, id, started, name, lines);
+        CollectorListOutput wanted = protocol != null ? CollectorListOutput.of(protocol)
+                : file == null ? null : CollectorListOutput.valueOf(file.name());
+        boolean received = lists.receive(collector, id, started, name, lines);
+        // Powtórzona wysyłka, z której wszystko już powstało, nie daje drugiego powiadomienia.
+        boolean news = received || wanted != null && !lists.hasOutput(id, wanted);
         Map<String, String> values = describe(collector);
         if (protocol == ProtocolKind.TRANSFER) {
             values.putAll(transfer(collector, id, target, print));
@@ -289,7 +294,17 @@ public class CollectorApiController {
                 values.put("macro", inventoryMacro(collector, inventory, print));
             }
         }
+        if (news) {
+            lists.announce(collector, id, wanted == null ? null : ordered(collector, wanted, values));
+        }
         return text(values);
+    }
+
+    private CollectorListService.Ordered ordered(CollectorContext collector, CollectorListOutput output,
+            Map<String, String> answer) {
+        String outcome = answer.get("output");
+        return new CollectorListService.Ordered(output, "ok".equals(outcome) ? null : outcome, answer.get("macro"),
+                output == CollectorListOutput.INVENTORY ? inventories.label(collector.storeId()) : null);
     }
 
     /** MM ma zawsze komplet plików i makro; {@code output} mówi, co trzeba dokończyć w aplikacji. */

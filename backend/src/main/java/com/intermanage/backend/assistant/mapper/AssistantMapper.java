@@ -26,6 +26,7 @@ import com.intermanage.backend.assistant.dto.AssistantTable;
 import com.intermanage.backend.assistant.dto.AssistantToolCall;
 import com.intermanage.backend.assistant.dto.AssistantTransferNotes;
 import com.intermanage.backend.assistant.dto.AssistantTransferProposal;
+import com.intermanage.backend.assistant.dto.AssistantWebResult;
 import com.intermanage.backend.assistant.entity.AssistantConversation;
 import com.intermanage.backend.assistant.entity.AssistantMessage;
 import com.intermanage.backend.sales.dto.SalesArticleResponse;
@@ -64,6 +65,7 @@ public interface AssistantMapper {
     @Mapping(target = "answered", source = "message.answered")
     @Mapping(target = "reports", source = "reports")
     @Mapping(target = "tables", source = "tables")
+    @Mapping(target = "webResults", source = "webResults")
     AssistantMessageResponse toMessage(AssistantMessage message, List<UUID> photos, List<UUID> documents,
             List<AssistantFile> files, List<AssistantArticle> articles,
             List<AssistantCodeProposal> codeProposals, List<AssistantArticleProposal> articleProposals,
@@ -71,7 +73,7 @@ public interface AssistantMapper {
             List<AssistantSaleFixProposal> saleFixProposals, List<AssistantTransferProposal> transferProposals,
             List<AssistantDeleteProposal> deleteProposals, List<AssistantProtocolProposal> protocolProposals,
             AssistantTransferNotes transferNotes, AssistantChoice choice, List<AssistantReport> reports,
-            List<AssistantTable> tables, List<AssistantToolCall> toolCalls);
+            List<AssistantTable> tables, List<AssistantWebResult> webResults, List<AssistantToolCall> toolCalls);
 
     @Mapping(target = "itm8", source = "article.itm8")
     @Mapping(target = "ean", source = "article.ean")

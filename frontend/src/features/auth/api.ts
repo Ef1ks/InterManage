@@ -1,4 +1,4 @@
-import { useCallback, useContext } from 'react'
+import { createContext, useCallback, useContext } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { api, ApiError } from '@/lib/api'
@@ -59,9 +59,17 @@ export function useMe() {
   })
 }
 
+/**
+ * Konto, z którym RequireAuth wyświetlił stronę. Po wygaśnięciu sesji albo blokadzie konto znika z pamięci zapytań
+ * chwilę wcześniej, niż RequireAuth przejdzie na logowanie, a strona może się w tym czasie jeszcze raz narysować.
+ */
+export const SignedInAccountContext = createContext<Me | null>(null)
+
 /** Dla komponentów renderowanych wewnątrz RequireAuth, gdzie użytkownik na pewno jest zalogowany. */
 export function useCurrentUser(): Me {
-  const { data } = useMe()
+  const { data: current } = useMe()
+  const signedIn = useContext(SignedInAccountContext)
+  const data = current ?? signedIn
   if (!data) throw new Error('useCurrentUser poza RequireAuth')
   return data
 }

@@ -31,6 +31,88 @@ export type Release = {
 
 export const CHANGELOG: Release[] = [
   {
+    date: '2027-01-02',
+    changes: [
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Logowanie',
+        text: 'Gdy sesja wygaśnie albo konto się zablokuje, otwarta strona zawsze przechodzi na logowanie. Wcześniej czasem pojawiał się zamiast tego angielski komunikat o błędzie.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        text: 'Gdy strona przestanie działać przez nieoczekiwany błąd, widać komunikat po polsku z przyciskami „Odśwież stronę” i „Przejdź na start”.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Czat',
+        text: 'Gdy makro inwentaryzacji stanie, Retilo pisze o tym na czacie i w powiadomieniu na telefonie. „Spróbuj ponownie” jest tylko wtedy, gdy ilości na pewno nie weszły do Mercalys. W innym razie wiadomość prosi, żeby najpierw to sprawdzić.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Kolektory',
+        text: 'Powiadomienie o liście z kolektora mówi, co to jest (inwentaryzacja, protokół, MM albo zamówienie) i co dzieje się dalej, np. że komputer sklepu wczyta ją do trwającej inwentury. Osobno widać, że makro z kolektora ruszyło albo nie ruszyło i dlaczego.',
+      },
+      {
+        kind: 'fixed',
+        area: 'RetiloDo',
+        topic: 'Market',
+        text: 'Gdy Market przy uruchamianiu pokaże błąd o niedziałającej bazie danych, makro zamyka okno i próbuje ponownie co minutę, do 5 razy. Dopiero potem kończy się błędem i podpowiada, co zrobić.',
+      },
+    ],
+  },
+  {
+    date: '2027-01-01',
+    title: 'Asystent szuka w internecie i sam wypełnia nowe artykuły',
+    changes: [
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Czat',
+        text: 'Wiadomość od Retilo o makrze, które stanęło, ma przycisk „Spróbuj ponownie” albo „Wznów od kroku”. Po kliknięciu widać w niej, że makro czeka lub działa, a po kolejnym błędzie jego nowy powód. Korektę bonu też można ponowić, o ile makro nie zdążyło jej zakończyć.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja mobilna',
+        topic: 'Czat',
+        text: 'Makro, które stanęło, można ponowić z telefonu, prosto z wiadomości od Retilo.',
+      },
+      {
+        kind: 'fixed',
+        area: 'RetiloDo',
+        topic: 'Korekty',
+        text: 'Makro korekty nie staje już z błędem „straciło kursor”, gdy Mercalys odświeży stronę w trakcie wpisywania. Wpisuje wartość jeszcze raz. Dotyczy też innych makr.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: '„Załóż kartotekę” wypełnia się tak jak nowy artykuł w przyjęciu dostaw: cena sztuki policzona z kartonu, podrodzina, dostawca, VAT, kaucja i cena sprzedaży. Szuka też na fakturach bez kodów kreskowych. To, co wymaga Twojej decyzji, stoi na górze w ramce „Do sprawdzenia”.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja mobilna',
+        topic: 'Asystent AI',
+        text: 'Formularz nowej kartoteki ma ramkę „Do sprawdzenia”, a cena sprzedaży sama przelicza się po zmianie ceny zakupu, dostawcy lub podrodziny.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Asystent szuka w internecie, gdy go o to poprosisz, np. „znajdź w internecie, kto robi ten produkt”. Bez takiej prośby korzysta tylko z danych sklepu. Czyta też stronę, której adres wkleisz. Takie informacje stoją osobno w bloku „Z internetu” ze źródłami. Sprzedaż i inne dane sklepu nie są tam wysyłane.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja mobilna',
+        topic: 'Asystent AI',
+        text: 'Informacje z internetu w odpowiedziach asystenta, w osobnym bloku ze źródłami.',
+      },
+    ],
+  },
+  {
     date: '2026-12-31',
     title: 'Anomalie inwentaryzacji i sprawy na czacie',
     changes: [
