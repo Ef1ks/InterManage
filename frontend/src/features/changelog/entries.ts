@@ -34,6 +34,12 @@ export const CHANGELOG: Release[] = [
     date: '2027-01-02',
     changes: [
       {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Pulpit',
+        text: 'Na górze Pulpitu jest sekcja „Najczęściej używane”: cztery moduły ostatnio otwierane na tym komputerze.',
+      },
+      {
         kind: 'changed',
         area: 'Aplikacja',
         topic: 'Hierarchia i rangi',

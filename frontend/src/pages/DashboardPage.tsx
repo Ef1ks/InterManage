@@ -5,6 +5,7 @@ import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/ca
 import { hasPermission, useCurrentUser } from '@/features/auth/api'
 import { AttentionCard } from '@/features/dashboard/AttentionCard'
 import { PresenceCard } from '@/features/dashboard/PresenceCard'
+import { RecentModules } from '@/features/dashboard/RecentModules'
 import { TodayCard } from '@/features/dashboard/TodayCard'
 import { StoreResultsPanel } from '@/features/dashboard/StoreResultsPanel'
 import { OtherStoresCard } from '@/features/store-results/StoreGoalMini'
@@ -41,6 +42,8 @@ export function DashboardPage() {
   return (
     <>
       <PageHeader title={`Witaj, ${me.displayName}`} description={`Rola: ${me.roleName}`} />
+
+      <RecentModules me={me} />
 
       {/* Obok siebie, a gdy sklep nie ma sprzedaży w trakcie dnia albo konto nie widzi liderów, jeden panel na całość. */}
       {store && (showResults || me.seesTeam) ? (

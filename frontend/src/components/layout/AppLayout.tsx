@@ -52,6 +52,7 @@ import { ChatDock } from '@/features/chat/ChatDock'
 import { dockReserved, useChatDockLayout } from '@/features/chat/dock'
 import { useChatNotifications, useFaviconBadge } from '@/features/chat/notifications'
 import { usePriceFileWatcher } from '@/features/data-entry/price-files'
+import { useRememberModule } from '@/features/dashboard/recent-modules'
 import { DownloadUpdatesBanner } from '@/features/downloads/DownloadUpdatesBanner'
 import { useCurrentStore, useStoreFromAddress } from '@/features/stores/current-store'
 import { AppWindowsBar } from '@/features/windows/AppWindows'
@@ -268,7 +269,9 @@ function Sidebar() {
   const me = useCurrentUser()
   const { pathname } = useLocation()
   const groups = useNavGroups(me)
-  const current = locate(groups, pathname)?.group
+  const here = locate(groups, pathname)
+  const current = here?.group
+  useRememberModule(me.id, here?.item?.key)
 
   return (
     // Minimalna szerokość: przy rozszerzaniu paska treść od razu ma docelowy układ i odsłania się, zamiast się ściskać.
